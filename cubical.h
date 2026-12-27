@@ -2,19 +2,39 @@
    de Bruijn levels, DNF splitting, coe, and hcom with per-former
    computation rules (Type, Pi, Path/Ext, Cube, Record/RSort, closed
    Data). Uses fixed bounded storage; exceeding a limit fails closed. */
-enum { MAX_DNF=64, COF_NODES=DEPTH+2 };
+enum { MAX_DNF=64, COF_NODES=DEPTH+2, COF_POOL=4096 };
 typedef struct {
     bool active;
     unsigned env;                 /* de Bruijn context length equations refer to */
     uint16_t parent[COF_NODES];   /* 0=POINT(0), 1=POINT(1), 2+lvl=dim var at level lvl */
+    uint64_t assumed[DEPTH/64];   /* assumed cofibration variables by de Bruijn level */
 } CofCtx;
 
+static Id head(Id x,unsigned d);
 static CofCtx cur_cof;
+static CofCtx cof_pool[COF_POOL];
+static unsigned cof_used;
+static Id nondim_id;
 
+static CofCtx *cof_alloc(unsigned n) {
+    if(n>COF_POOL-cof_used) fail("cofibration limit");
+    CofCtx *p=cof_pool+cof_used;
+    cof_used+=n;
+    return p;
+}
 static void cof_init(CofCtx *c,unsigned env) {
     c->active=false;
     c->env=env;
     for(unsigned i=0;i<COF_NODES;i++) c->parent[i]=(uint16_t)i;
+    for(unsigned i=0;i<DEPTH/64;i++) c->assumed[i]=0;
+}
+static void cof_assume_var(CofCtx *c,unsigned lvl) {
+    if(lvl>=DEPTH) fail("cofibration limit");
+    c->assumed[lvl>>6] |= (1ULL<<(lvl&63));
+    c->active=true;
+}
+static bool cof_is_assumed(const CofCtx *c,unsigned lvl) {
+    return lvl<DEPTH && ((c->assumed[lvl>>6]>>(lvl&63))&1ULL)!=0;
 }
 static unsigned cof_find(CofCtx *c,unsigned x) {
     while(c->parent[x]!=x) {
@@ -34,6 +54,7 @@ static bool cof_add_eq(CofCtx *c,unsigned a,unsigned b) {
     return true;
 }
 static bool dim_to_node(Id r,unsigned env,unsigned *out) {
+    r=head(r,0);
     Term e=t[r];
     if(e.k==POINT && e.a<=1) { *out=e.a; return true; }
     if(e.k==VAR && e.a<env && !ctx[env-1-e.a]) {
@@ -46,6 +67,9 @@ static bool dim_to_node(Id r,unsigned env,unsigned *out) {
 }
 static bool cof_dims_equal(CofCtx *c,Id a,Id b,unsigned env) {
     if(a==b) return true;
+    a=head(a,0);
+    b=head(b,0);
+    if(a==b) return true;
     if(t[a].k==t[b].k && (t[a].k==POINT || t[a].k==VAR) && t[a].a==t[b].a) return true;
     if(!c || !c->active || c->env!=env) return false;
     unsigned na=0, nb=0;
@@ -53,6 +77,7 @@ static bool cof_dims_equal(CofCtx *c,Id a,Id b,unsigned env) {
     return cof_find(c,na)==cof_find(c,nb);
 }
 static bool cof_entails(CofCtx *c,Id phi,unsigned env) {
+    phi=head(phi,0);
     Term e=t[phi];
     switch(e.k) {
     case COF_TOP: return true;
@@ -60,11 +85,17 @@ static bool cof_entails(CofCtx *c,Id phi,unsigned env) {
     case COF_EQ: return cof_dims_equal(c,e.a,e.b,env);
     case COF_AND: return cof_entails(c,e.a,env) && cof_entails(c,e.b,env);
     case COF_OR: return cof_entails(c,e.a,env) || cof_entails(c,e.b,env);
+    case VAR: {
+        if(!c || !c->active || c->env!=env || e.a>=env) return false;
+        return cof_is_assumed(c,env-1-e.a);
+    }
     default: return false;
     }
 }
 /* Compute surviving consistent DNF clauses of phi under base. */
-static unsigned cof_dnf(CofCtx *base,Id phi,unsigned env,CofCtx *out,unsigned cap) {
+static unsigned cof_dnf(CofCtx *base,Id phi,unsigned env,CofCtx *out,unsigned cap,unsigned d) {
+    step(d);
+    phi=head(phi,d+1);
     Term e=t[phi];
     if(e.k==COF_BOT) return 0;
     if(e.k==COF_TOP) {
@@ -83,26 +114,54 @@ static unsigned cof_dnf(CofCtx *base,Id phi,unsigned env,CofCtx *out,unsigned ca
         out[0]=tmp;
         return 1;
     }
+    if(e.k==VAR) {
+        if(e.a>=env) fail("invalid cofibration");
+        if(!cap) fail("cofibration limit");
+        CofCtx tmp=*base;
+        tmp.env=env;
+        cof_assume_var(&tmp,env-1-e.a);
+        out[0]=tmp;
+        return 1;
+    }
     if(e.k==COF_OR) {
-        unsigned n1=cof_dnf(base,e.a,env,out,cap);
-        unsigned n2=cof_dnf(base,e.b,env,out+n1,cap-n1);
+        unsigned n1=cof_dnf(base,e.a,env,out,cap,d+1);
+        unsigned n2=cof_dnf(base,e.b,env,out+n1,cap-n1,d+1);
         return n1+n2;
     }
     if(e.k==COF_AND) {
-        CofCtx left[MAX_DNF];
-        unsigned nl=cof_dnf(base,e.a,env,left,MAX_DNF);
+        unsigned mark=cof_used;
+        CofCtx *left=cof_alloc(MAX_DNF);
+        unsigned nl=cof_dnf(base,e.a,env,left,MAX_DNF,d+1);
         unsigned total=0;
         for(unsigned i=0;i<nl;i++) {
-            unsigned nr=cof_dnf(&left[i],e.b,env,out+total,cap-total);
+            unsigned nr=cof_dnf(&left[i],e.b,env,out+total,cap-total,d+1);
             total+=nr;
         }
+        cof_used=mark;
         return total;
     }
     fail("invalid cofibration");
 }
+static bool cof_implies(CofCtx *base,Id phi,Id psi,unsigned env,unsigned d) {
+    unsigned mark=cof_used;
+    CofCtx *clauses=cof_alloc(MAX_DNF);
+    unsigned nc=cof_dnf(base,phi,env,clauses,MAX_DNF,d+1);
+    bool ok=true;
+    for(unsigned i=0;i<nc;i++) {
+        if(!cof_entails(&clauses[i],psi,env)) { ok=false; break; }
+    }
+    cof_used=mark;
+    return ok;
+}
+static bool cof_equiv(CofCtx *base,Id phi,Id psi,unsigned env,unsigned d) {
+    return cof_implies(base,phi,psi,env,d) && cof_implies(base,psi,phi,env,d);
+}
 static CofCtx cof_push_env(unsigned env) {
     CofCtx saved=cur_cof;
-    if(env<DEPTH) cur_cof.parent[2+env]=(uint16_t)(2+env);
+    if(env<DEPTH) {
+        cur_cof.parent[2+env]=(uint16_t)(2+env);
+        cur_cof.assumed[env>>6] &= ~(1ULL<<(env&63));
+    }
     cur_cof.env=env+1;
     return saved;
 }
@@ -140,7 +199,7 @@ static Id coerce_ctor_fields(Id r,Id s,Id sort,Data *sd,Id lvlchain,Id *ps_z,Id 
     Data *c=&data[t[ctor].b];
     unsigned nf=c->fields;
     unsigned lvls[FIELDS];
-    unsigned nl=lvlchain ? collect_levels(lvlchain,lvls) : 0;
+    unsigned nl=lvlchain ? collect_levels(lvlchain,lvls,FIELDS) : 0;
     Id cvals[FIELDS];
     for(unsigned f=0;f<nf;f++) {
         Id fline=walk(c->domain[f],sd->nparam+f,false,1,d+1);
@@ -187,7 +246,10 @@ static Id swap01(Id x,unsigned base,unsigned d) {
         Id a=swap01(e.a,base,d+1);
         return a==e.a ? x : node(e.k,a,e.b);
     }
-    if(e.k==LAPPLY) return x;
+    if(e.k==LAPPLY) {
+        Id a=swap01(e.a,base,d+1);
+        return a==e.a ? x : node(LAPPLY,a,e.b);
+    }
     if(e.k==COE || e.k==FCOE) {
         Term rs=t[e.a], ba=t[e.b];
         Id r=swap01(rs.a,base,d+1), s=swap01(rs.b,base,d+1);
@@ -436,7 +498,7 @@ static Id reduce_tcoe(Id x,unsigned d) {
     Id rargs[2*FIELDS], rhead=0;
     appl_args(c->result,rargs,2*FIELDS,&rhead,NULL);
     unsigned lvls[FIELDS];
-    unsigned nl=lvlchain ? collect_levels(lvlchain,lvls) : 0;
+    unsigned nl=lvlchain ? collect_levels(lvlchain,lvls,FIELDS) : 0;
     Id Jz[FIELDS], ps_z1[FIELDS], L_out[FIELDS], ps_s1[FIELDS];
     for(unsigned j=0;j<sd->nparam;j++) {
         ps_z1[j]=walk(pargs[j],1,false,1,d+1);

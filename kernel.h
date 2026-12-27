@@ -105,7 +105,7 @@ static unsigned level_join(unsigned a,unsigned b) {
     return level_intern(fa->c>fb->c?fa->c:fb->c,vars,offs,n);
 }
 static bool level_leq(unsigned a,unsigned b) {
-    if(a==LARGE) return false;
+    if(a==LARGE || b==LARGE) return false;
     LevelForm *fa=&levels[a], *fb=&levels[b];
     if(fa->c>fb->c) {
         bool ok=false;
@@ -246,12 +246,12 @@ static Id subst_levels(Id x,unsigned *atoms,unsigned *vals,unsigned n,unsigned d
 }
 /* Level argument chain (ENDS of LEVEL nodes, last argument first)
    collected in argument order. */
-static unsigned collect_levels(Id chain,unsigned *out) {
+static unsigned collect_levels(Id chain,unsigned *out,unsigned max) {
     unsigned rev[DEPTH];
     unsigned n=0;
     for(Id c=chain;c;) {
         if(t[c].k!=ENDS) fail("bad level arguments");
-        if(n>=DEPTH) fail("level argument limit");
+        if(n>=DEPTH || n>=max) fail("level argument limit");
         if(t[t[c].a].k!=LEVEL) fail("bad level arguments");
         rev[n++]=t[t[c].a].a;
         c=t[c].b;
@@ -264,7 +264,7 @@ static bool level_chain(Id x,unsigned *out,unsigned *n) {
     Id h=x;
     while(t[h].k==APP) h=t[h].a;
     if(t[h].k!=LAPPLY) { *n=0; return false; }
-    *n=collect_levels(t[h].b,out);
+    *n=collect_levels(t[h].b,out,FIELDS);
     return true;
 }
 /* Lift variables by segment. bound[r] is the first index of segment
@@ -358,7 +358,7 @@ static Id head(Id x,unsigned d) {
             if(t[t[x].a].k==GLOBAL) {
                 Data *s=&data[t[t[x].a].b];
                 unsigned lvls[FIELDS];
-                unsigned nl=collect_levels(t[x].b,lvls);
+                unsigned nl=collect_levels(t[x].b,lvls,FIELDS);
                 if(nl!=s->nlevel) fail("level argument arity");
                 x=subst_levels(global_body[t[t[x].a].b],s->levelatom,lvls,nl,d+1);
                 continue;
@@ -412,6 +412,8 @@ static bool equal(Id x,Id y,unsigned d) {
     x=head(x,0);
     y=head(y,0);
     Term a=t[x], b=t[y];
+    if(a.k>=COF_TOP && a.k<=COF_OR && b.k>=COF_TOP && b.k<=COF_OR)
+        return cof_equiv(&cur_cof,x,y,cur_cof.env,d+1);
     if(a.k!=b.k) {
         /* Both sides are already checked at the same type. Compare an
            introduction with a neutral by its eliminations, under a fresh
@@ -427,7 +429,19 @@ static bool equal(Id x,Id y,unsigned d) {
             if(arity==1) args=var(0);
             else for(unsigned k=arity;k;k--) args=node(ENDS,var(k-1),args);
             Id applied=node(a.k==LAM ? APP : AT,raised,args);
-            return equal(a.b,applied,d+1);
+            unsigned be=cur_cof.env;
+            bool is_dim=(a.k==PLAM) || ((a.a&1u)!=0);
+            CofCtx saved_cof=cur_cof;
+            Id saved_ctx[DEPTH];
+            for(unsigned i=0;i<arity && be+i<DEPTH;i++) {
+                saved_ctx[i]=ctx[be+i];
+                ctx[be+i]=is_dim ? 0 : nondim_id;
+                cur_cof=cof_push_env(be+i);
+            }
+            bool ok=equal(a.b,applied,d+1);
+            for(unsigned i=0;i<arity && be+i<DEPTH;i++) ctx[be+i]=saved_ctx[i];
+            cur_cof=saved_cof;
+            return ok;
         }
         if(a.k==REC) {
             for(Id r=x;t[r].a;r=t[r].b) {
@@ -439,15 +453,89 @@ static bool equal(Id x,Id y,unsigned d) {
         return false;
     }
     if(a.k==INTERVAL) return true;
-    if(a.k==LAM) return (a.a&1u)==(b.a&1u) && equal(a.b,b.b,d+1);
-    if(a.k==CUBE || a.k==PLAM) return a.a==b.a && equal(a.b,b.b,d+1);
+    if(a.k==LAM) {
+        if((a.a&1u)!=(b.a&1u)) return false;
+        unsigned be=cur_cof.env;
+        Id sc=be<DEPTH ? ctx[be] : 0;
+        if(be<DEPTH) ctx[be]=(a.a&1u) ? 0 : nondim_id;
+        CofCtx saved_cof=cof_push_env(be);
+        bool ok=equal(a.b,b.b,d+1);
+        if(be<DEPTH) ctx[be]=sc;
+        cur_cof=saved_cof;
+        return ok;
+    }
+    if(a.k==CUBE || a.k==PLAM) {
+        if(a.a!=b.a) return false;
+        unsigned be=cur_cof.env;
+        unsigned arity=a.a+1;
+        CofCtx saved_cof=cur_cof;
+        Id saved_ctx[DEPTH];
+        for(unsigned i=0;i<arity && be+i<DEPTH;i++) {
+            saved_ctx[i]=ctx[be+i];
+            ctx[be+i]=0;
+            cur_cof=cof_push_env(be+i);
+        }
+        bool ok=equal(a.b,b.b,d+1);
+        for(unsigned i=0;i<arity && be+i<DEPTH;i++) ctx[be+i]=saved_ctx[i];
+        cur_cof=saved_cof;
+        return ok;
+    }
+    if(a.k==PI || a.k==ROW || a.k==PATH) {
+        if(a.k==ROW && (!a.a || !b.a)) return a.a==b.a;
+        if(!equal(a.a,b.a,d+1)) return false;
+        unsigned be=cur_cof.env;
+        bool is_dim=(a.k==PATH) || (a.k==PI && t[head(a.a,0)].k==INTERVAL);
+        Id sc=be<DEPTH ? ctx[be] : 0;
+        if(be<DEPTH) ctx[be]=is_dim ? 0 : nondim_id;
+        CofCtx saved_cof=cof_push_env(be);
+        bool ok=equal(a.b,b.b,d+1);
+        if(be<DEPTH) ctx[be]=sc;
+        cur_cof=saved_cof;
+        return ok;
+    }
+    if(a.k==COE || a.k==FCOE) {
+        Term ars=t[a.a], brs=t[b.a], aba=t[a.b], bba=t[b.b];
+        if(!equal(ars.a,brs.a,d+1) || !equal(ars.b,brs.b,d+1) || !equal(aba.b,bba.b,d+1)) return false;
+        unsigned be=cur_cof.env;
+        Id sc=be<DEPTH ? ctx[be] : 0;
+        if(be<DEPTH) ctx[be]=0;
+        CofCtx saved_cof=cof_push_env(be);
+        bool ok=equal(aba.a,bba.a,d+1);
+        if(be<DEPTH) ctx[be]=sc;
+        cur_cof=saved_cof;
+        return ok;
+    }
+    if(a.k==TCOE) {
+        Term ars=t[a.a], brs=t[b.a], asa=t[a.b], bsa=t[b.b], asi=t[asa.a], bsi=t[bsa.a];
+        if(!equal(ars.a,brs.a,d+1) || !equal(ars.b,brs.b,d+1) || !equal(asi.b,bsi.b,d+1) || !equal(asa.b,bsa.b,d+1)) return false;
+        unsigned be=cur_cof.env;
+        Id sc=be<DEPTH ? ctx[be] : 0;
+        if(be<DEPTH) ctx[be]=0;
+        CofCtx saved_cof=cof_push_env(be);
+        bool ok=equal(asi.a,bsi.a,d+1);
+        if(be<DEPTH) ctx[be]=sc;
+        cur_cof=saved_cof;
+        return ok;
+    }
+    if(a.k==HCOM_SYS) {
+        Term apb=t[a.a], bpb=t[b.a];
+        if(!equal(apb.a,bpb.a,d+1) || !equal(a.b,b.b,d+1)) return false;
+        unsigned be=cur_cof.env;
+        Id sc=be<DEPTH ? ctx[be] : 0;
+        if(be<DEPTH) ctx[be]=0;
+        CofCtx saved_cof=cof_push_env(be);
+        bool ok=equal(apb.b,bpb.b,d+1);
+        if(be<DEPTH) ctx[be]=sc;
+        cur_cof=saved_cof;
+        return ok;
+    }
     if(a.k==FIELD || a.k==PROJ) return a.b==b.b && equal(a.a,b.a,d+1);
-    if((a.k==ROW || a.k==REC) && (!a.a || !b.a)) return a.a==b.a;
+    if(a.k==REC && (!a.a || !b.a)) return a.a==b.a;
     if(a.k==SORT || a.k==CTOR || a.k==PARAM || a.k==RSORT) return a.b==b.b;
     if(a.k==ELIM) return a.b==b.b && equal(a.a,b.a,d+1);
     if(a.k==U || a.k==LEVEL) return a.a==b.a;
     if(a.k==VAR || a.k==POINT) return a.a==b.a;
-    return (a.k==LAM || a.k==PLAM || equal(a.a,b.a,d+1)) && equal(a.b,b.b,d+1);
+    return equal(a.a,b.a,d+1) && equal(a.b,b.b,d+1);
 }
 static Id infer(Id x,unsigned env,unsigned d);
 /* Non-rechecking type synthesis for neutral terms. Never calls check()
@@ -472,7 +560,7 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
         return e.a;
     case LAPPLY: {
         unsigned lvls[FIELDS];
-        unsigned nl=collect_levels(e.b,lvls);
+        unsigned nl=collect_levels(e.b,lvls,FIELDS);
         if(t[e.a].k==GLOBAL || t[e.a].k==PARAM) {
             Data *s=&data[t[e.a].b];
             if(nl!=s->nlevel) return 0;
@@ -613,16 +701,19 @@ static bool equal_type(Id a,Id b,unsigned env,unsigned d) {
         Id ra=a, rb=b;
         unsigned e=env;
         Id saved[DEPTH];
+        CofCtx saved_cof=cur_cof;
         ok=true;
         while(t[ra].a && t[rb].a) {
             Term fa=t[t[ra].a], fb=t[t[rb].a];
             if(fa.b!=fb.b || e>=DEPTH || !equal_type(fa.a,fb.a,e,d+1)) { ok=false; break; }
             saved[e-env]=ctx[e];
+            cur_cof=cof_push_env(e);
             ctx[e++]=fa.a;
             ra=t[ra].b; rb=t[rb].b;
         }
         if(t[ra].a || t[rb].a) ok=false;
         while(e>env) { --e; ctx[e]=saved[e-env]; }
+        cur_cof=saved_cof;
         used=mark;
         return ok;
     }
@@ -712,6 +803,7 @@ static unsigned formation(Id x,unsigned env,unsigned d) {
     return ty.a;
 }
 static void dimension(Id r,unsigned env) {
+    r=head(r,0);
     Term e=t[r];
     if(e.k!=POINT && (e.k!=VAR || e.a>=env || ctx[env-1-e.a]))
         fail("expected dimension");
@@ -749,11 +841,11 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 unsigned clvls[FIELDS], elvls[FIELDS];
                 unsigned nclv=0, nelv=0;
                 if(clvl) {
-                    nclv=collect_levels(clvl,clvls);
+                    nclv=collect_levels(clvl,clvls,FIELDS);
                     if(nclv!=o->nlevel) fail("level argument arity");
                 }
                 if(wlvl) {
-                    nelv=collect_levels(wlvl,elvls);
+                    nelv=collect_levels(wlvl,elvls,FIELDS);
                     if(nelv!=o->nlevel) fail("level argument arity");
                 }
                 if(clvl && wlvl)
@@ -851,14 +943,14 @@ static Id infer(Id x,unsigned env,unsigned d) {
         if(t[e.a].k==GLOBAL || t[e.a].k==PARAM) {
             Data *s=&data[t[e.a].b];
             unsigned lvls[FIELDS];
-            unsigned nl=collect_levels(e.b,lvls);
+            unsigned nl=collect_levels(e.b,lvls,FIELDS);
             if(nl!=s->nlevel) fail("level argument arity");
             return subst_levels(t[e.a].a,s->levelatom,lvls,nl,0);
         }
         Id fn=head(e.a,0);
         Term h=t[fn];
         unsigned lvls[FIELDS];
-        unsigned nl=collect_levels(e.b,lvls);
+        unsigned nl=collect_levels(e.b,lvls,FIELDS);
         if(h.k==SORT || h.k==RSORT || h.k==ELIM) {
             Data *s=&data[h.b];
             if(nl!=s->nlevel) fail("level argument arity");
@@ -876,12 +968,17 @@ static Id infer(Id x,unsigned env,unsigned d) {
     case ENDS: case POINT: case PLAM: case LEVEL: case COF_TOP: case COF_BOT: case COF_EQ: case COF_AND: case COF_OR: case HCOM_SYS: fail("invalid interval term");
     case CUBE: {
         if(e.a+1>=DEPTH-env) fail("cube depth");
-        for(unsigned i=0;i<=e.a;i++) ctx[env+i]=0;
-        return node(U,universe(e.b,env+e.a+1,d+1),0);
+        CofCtx saved_cof=cur_cof;
+        for(unsigned i=0;i<=e.a;i++) { ctx[env+i]=0; cur_cof=cof_push_env(env+i); }
+        unsigned level=universe(e.b,env+e.a+1,d+1);
+        cur_cof=saved_cof;
+        return node(U,level,0);
     }
     case PATH: {
         ctx[env]=0;
+        CofCtx saved_cof=cof_push_env(env);
         unsigned level=universe(e.a,env+1,d+1);
+        cur_cof=saved_cof;
         Term ends=t[e.b];
         for(unsigned side=0;side<2;side++) {
             if(!(side ? ends.b : ends.a)) continue;
@@ -916,8 +1013,9 @@ static Id infer(Id x,unsigned env,unsigned d) {
             if(t[pb.b].k==INTERVAL || t[pb.b].k==PRETYPE) fail("pretype used as a term");
             if(t[pb.b].k==POINT || (t[pb.b].k==VAR && (t[pb.b].a==0 || (t[pb.b].a-1<env && !ctx[env-t[pb.b].a]))))
                 fail("expected term variable");
-            CofCtx clauses[MAX_DNF];
-            unsigned nc=cof_dnf(&base_cof,pb.a,env,clauses,MAX_DNF);
+            unsigned cmark=cof_used;
+            CofCtx *clauses=cof_alloc(MAX_DNF);
+            unsigned nc=cof_dnf(&base_cof,pb.a,env,clauses,MAX_DNF,d+1);
             for(unsigned ci=0;ci<nc;ci++) {
                 ctx[env]=0;
                 cur_cof=clauses[ci];
@@ -927,8 +1025,9 @@ static Id infer(Id x,unsigned env,unsigned d) {
                 Id at_r=instantiate(pb.b,rs.a);
                 if(!equal_at(at_r,cap,ty,env,d+1)) fail("hcom cap mismatch");
                 for(unsigned pj=0;pj<nprev;pj++) {
-                    CofCtx ov[MAX_DNF];
-                    unsigned no=cof_dnf(&clauses[ci],prev_phi[pj],env,ov,MAX_DNF);
+                    unsigned omark=cof_used;
+                    CofCtx *ov=cof_alloc(MAX_DNF);
+                    unsigned no=cof_dnf(&clauses[ci],prev_phi[pj],env,ov,MAX_DNF,d+1);
                     for(unsigned oi=0;oi<no;oi++) {
                         ctx[env]=0;
                         cur_cof=ov[oi];
@@ -936,8 +1035,10 @@ static Id infer(Id x,unsigned env,unsigned d) {
                         if(!equal_at(prev_body[pj],pb.b,walk(ty,0,false,1,d+1),env+1,d+1))
                             fail("hcom tube mismatch");
                     }
+                    cof_used=omark;
                 }
             }
+            cof_used=cmark;
             cur_cof=base_cof;
             if(nprev<MAX_DNF) {
                 prev_phi[nprev]=pb.a;
@@ -967,13 +1068,16 @@ static Id infer(Id x,unsigned env,unsigned d) {
     case FIELD: case REC: fail("record needs expected type");
     case ROW: {
         unsigned level=level_const(0);
+        CofCtx saved_cof=cur_cof;
         for(Id r=x;t[r].a;r=t[r].b) {
             if(env>=DEPTH) fail("record depth");
             Id field=t[t[r].a].a;
             unsigned k=universe(field,env,d+1);
             level=level_join(level,k);
+            cur_cof=cof_push_env(env);
             ctx[env++]=field;
         }
+        cur_cof=saved_cof;
         return node(U,level,0);
     }
     case PROJ: {
@@ -1004,9 +1108,11 @@ static Id infer(Id x,unsigned env,unsigned d) {
         return walk(ctx[env-1-e.a],0,false,e.a+1,0);
     case PI: {
         bool dim=t[e.a].k==INTERVAL;
-        unsigned a=dim ? LARGE : formation(e.a,env,d);
+        unsigned a=dim ? LARGE : formation(e.a,env,d+1);
         ctx[env]=dim ? 0 : e.a;
-        unsigned b=formation(e.b,env+1,d);
+        CofCtx saved_cof=cof_push_env(env);
+        unsigned b=formation(e.b,env+1,d+1);
+        cur_cof=saved_cof;
         if(a==LARGE || b==LARGE) return node(PRETYPE,0,0);
         return node(U,level_join(a,b),0);
     }

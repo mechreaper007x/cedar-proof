@@ -61,14 +61,17 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             for(unsigned i=0;i<env;i++)
                 if(!strcmp(scope[i],scope[env])) fail("shadowing in normal form");
             Id saved=ctx[env];
+            CofCtx saved_cof=cof_push_env(env);
             ctx[env]=0;
             printf(" (%s : 𝕀). ",scope[env++]);
             render(e.b,env,0,d+1);
+            cur_cof=saved_cof;
             ctx[--env]=saved;
             if(precedence) putchar(')');
             return;
         }
         Id saved_ctx[DEPTH];
+        CofCtx saved_cof=cur_cof;
         unsigned base_env=env;
         while(e.k==LAM && !(e.a&1u)) {
             step(d);
@@ -79,13 +82,15 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             for(unsigned i=0;i<env;i++)
                 if(!strcmp(scope[i],scope[env])) fail("shadowing in normal form");
             saved_ctx[env-base_env]=ctx[env];
-            ctx[env]=0;
+            cur_cof=cof_push_env(env);
+            ctx[env]=nondim_id;
             printf(" %s",scope[env++]);
             id=head(e.b,0);
             e=t[id];
         }
         fputs(". ",stdout);
         render(id,env,0,d+1);
+        cur_cof=saved_cof;
         while(env>base_env) { --env; ctx[env]=saved_ctx[env-base_env]; }
         if(precedence) putchar(')');
         return;
@@ -108,6 +113,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         else fputs("Ext (",stdout);
         unsigned base_env=env;
         Id saved_ctx[DEPTH];
+        CofCtx saved_cof=cur_cof;
         for(unsigned i=0;i<=e.a;i++) {
             step(d);
             if(env>=DEPTH) fail("normal binder limit");
@@ -118,12 +124,14 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
                 if(!strcmp(scope[j],scope[env])) fail("shadowing in normal form");
             if(i) putchar(' ');
             saved_ctx[env-base_env]=ctx[env];
+            cur_cof=cof_push_env(env);
             ctx[env]=0;
             fputs(scope[env++],stdout);
         }
         if(e.k==PLAM) fputs("⟩ ",stdout);
         else fputs(". ",stdout);
         render(e.b,env,0,d+1);
+        cur_cof=saved_cof;
         while(env>base_env) { --env; ctx[env]=saved_ctx[env-base_env]; }
         if(e.k==CUBE) fputs(") []",stdout);
         if(precedence) putchar(')');
@@ -140,7 +148,12 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
                 if(!strcmp(scope[j],"i")) fail("shadowing in normal form");
             fputs("i. ",stdout);
             strcpy(scope[env],"i");
+            Id saved=ctx[env];
+            CofCtx saved_cof=cof_push_env(env);
+            ctx[env]=0;
             render(e.a,env+1,0,d+1);
+            cur_cof=saved_cof;
+            ctx[env]=saved;
             fputs(") []",stdout);
             if(precedence) putchar(')');
             return;
@@ -153,7 +166,12 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             for(unsigned j=0;j<env;j++)
                 if(!strcmp(scope[j],"i")) fail("shadowing in normal form");
             strcpy(scope[env],"i");
+            Id saved=ctx[env];
+            CofCtx saved_cof=cof_push_env(env);
+            ctx[env]=0;
             render(e.a,env+1,2,d+1);
+            cur_cof=saved_cof;
+            ctx[env]=saved;
         }
         putchar(' ');
         render(ends.a,env,2,d+1);
@@ -221,9 +239,11 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             if(env>=DEPTH) fail("normal binder limit");
             pick_named(cur,env,"w",scope[env]);
             Id saved=ctx[env];
+            CofCtx saved_cof=cof_push_env(env);
             ctx[env]=0;
             printf("%s. ",scope[env]);
             render(pb.b,env+1,0,d+1);
+            cur_cof=saved_cof;
             ctx[env]=saved;
             first=false;
         }
@@ -244,9 +264,11 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         if(env>=DEPTH) fail("normal binder limit");
         pick_dim_name(id,env,scope[env]);
         Id saved=ctx[env];
+        CofCtx saved_cof=cof_push_env(env);
         ctx[env]=0;
         printf("%s. ",scope[env]);
         render(ba.a,env+1,0,d+1);
+        cur_cof=saved_cof;
         ctx[env]=saved;
         fputs(") ",stdout);
         render(ba.b,env,2,d+1);
@@ -265,9 +287,11 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         if(env>=DEPTH) fail("normal binder limit");
         pick_dim_name(id,env,scope[env]);
         Id saved=ctx[env];
+        CofCtx saved_cof=cof_push_env(env);
         ctx[env]=0;
         printf("%s. ",scope[env]);
         render(si.a,env+1,0,d+1);
+        cur_cof=saved_cof;
         ctx[env]=saved;
         fputs(") ⟨",stdout);
         bool first=true;
@@ -297,6 +321,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
 }
 static void print_nf(const char *key) {
     fuel=1000000;
+    cof_init(&cur_cof,0);
     for(unsigned i=0;i<count;i++) {
         if(strcmp(names[i],key)) continue;
         if(t[globals[i]].k!=GLOBAL) fail("normalization requires a definition");
@@ -314,7 +339,7 @@ static void print_nf(const char *key) {
                 else snprintf(scope[env],sizeof(Name),"v%u",env);
                 for(unsigned j=0;j<env;j++)
                     if(!strcmp(scope[j],scope[env])) fail("shadowing in normal form");
-                Id dom=0;
+                Id dom=nondim_id;
                 if(ty) {
                     Id hty=head(ty,0);
                     if(t[hty].k==PI) {
@@ -323,6 +348,7 @@ static void print_nf(const char *key) {
                     } else ty=0;
                 }
                 ctx[env]=dom;
+                cof_push_env(env);
                 printf(" %s",scope[env++]);
                 id=head(e.b,0);
                 e=t[id];

@@ -285,7 +285,7 @@ static Id instantiate_record(Id type) {
     unsigned lvls[FIELDS];
     unsigned nl=0;
     if(lvlchain) {
-        nl=collect_levels(lvlchain,lvls);
+        nl=collect_levels(lvlchain,lvls,FIELDS);
         if(nl!=s->nlevel) fail("level argument arity");
     }
     Id root=node(ROW,0,0), end=root;
@@ -334,7 +334,7 @@ static Id reduce_case(Id x,unsigned d) {
         Id largs[2*FIELDS];
         Id lhead;
         unsigned ln=appl_args(line,largs,2*FIELDS,&lhead,NULL);
-        if(ln!=s->nparam+s->nindex) return x;
+        if(ln!=s->nparam+s->nindex || lhead!=globals[g->sorts[tpos]]) return x;
         Id mot=eargs[s->nparam+tpos];
         Id mot_line=walk(mot,0,false,1,d+1);
         for(unsigned m=0;m<s->nindex;m++) mot_line=app(mot_line,largs[s->nparam+m]);

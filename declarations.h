@@ -81,6 +81,7 @@ static void parse_data_params(Id *paramtype,unsigned *nparam) {
             strcpy(local[*nparam],group[j]);
             paramtype[*nparam]=type;
             ctx[*nparam]=type;
+            cof_push_env(*nparam);
             ++(*nparam);
         }
     }
@@ -416,6 +417,7 @@ static bool record_decl(void) {
             strcpy(local[s->nparam],group[j]);
             s->paramtype[s->nparam]=type;
             ctx[s->nparam]=type;
+            cof_push_env(s->nparam);
             ++s->nparam;
         }
     }

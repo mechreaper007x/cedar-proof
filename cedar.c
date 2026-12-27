@@ -460,9 +460,11 @@ int main(int argc,char **argv) {
     bool open=argc==2 && !strcmp(argv[1],"--allow-axioms");
     bool nf=argc==3 && !strcmp(argv[1],"--nf");
     if(argc!=1 && !open && !nf) fail("usage: cedar [--allow-axioms | --nf name]");
+    nondim_id=node(PRETYPE,0,0);
     bool more=read_line();
     while(more) {
         fuel=1000000;
+        cof_used=0;
         cof_init(&cur_cof,0);
         if(buf[0]==' ') fail("unexpected indentation");
         checking="";
