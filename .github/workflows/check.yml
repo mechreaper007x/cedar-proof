@@ -28,5 +28,6 @@ jobs:
           path: |
             compatibility.tsv
             programs.tsv
+            normal.tsv
             generated.c
           if-no-files-found: error

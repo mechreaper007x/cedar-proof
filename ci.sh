@@ -18,6 +18,7 @@ clang -std=c17 -O2 finite.c -o finite
 bash upstream.sh
 bash programs.sh
 bash corpus.sh
+bash normal.sh
 awk -F '\t' '
   NR==FNR {expected[$2]=$1; next}
   $1 in expected {
