@@ -310,8 +310,8 @@ static Id simple(unsigned env,unsigned d) {
             family=expr(env+1,d+1);
             need(")");
         } else family=walk(atom(env,d+1),0,false,1,0);
-        Id left=atom(env,d+1);
-        Id right=atom(env,d+1);
+        Id left=v_arg(env,d+1);
+        Id right=v_arg(env,d+1);
         return node(PATH,family,node(ENDS,left,right));
     }
     if(take("coe") || is("fcoe")) {

@@ -835,6 +835,18 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
     }
 }
 static Id endpoint_step(Id x,unsigned env,unsigned d) {
+    if(t[x].k==COE || t[x].k==FCOE) {
+        Term ba=t[t[x].b];
+        Id r0=endpoint_step(head(ba.b,d+1),env,d+1);
+        if(r0!=ba.b) return node(t[x].k,t[x].a,node(ENDS,ba.a,r0));
+        return x;
+    }
+    if(t[x].k==TCOE) {
+        Term sa=t[t[x].b];
+        Id r0=endpoint_step(head(sa.b,d+1),env,d+1);
+        if(r0!=sa.b) return node(TCOE,t[x].a,node(ENDS,sa.a,r0));
+        return x;
+    }
     if(t[x].k==VPROJ) {
         Term ra=t[t[x].a], b_ep=t[t[x].b], ep=t[b_ep.b];
         Id r0=endpoint_step(head(ep.b,d+1),env,d+1);
@@ -1017,21 +1029,82 @@ static bool equal_type(Id a,Id b,unsigned env,unsigned d) {
         used=mark;
         return ok;
     }
-    if(t[a].k==PATH && t[b].k==PATH && env<DEPTH) {
-        Id saved_ctx=ctx[env];
-        CofCtx saved_cof=cof_push_env(env);
-        ctx[env]=0;
-        ok=equal_type(t[a].a,t[b].a,env+1,d+1);
-        cur_cof=saved_cof;
-        ctx[env]=saved_ctx;
-        if(ok) {
-            Term ea0=t[t[a].b], eb0=t[t[b].b];
-            for(unsigned side=0;side<2 && ok;side++) {
-                Id va=side?ea0.b:ea0.a, vb=side?eb0.b:eb0.a;
-                if(!va || !vb) ok=(va==vb);
-                else ok=equal_at(va,vb,instantiate(t[a].a,node(POINT,side,0)),env,d+1);
+    if(t[a].k==SYS || t[b].k==SYS) {
+        Id sys=t[a].k==SYS ? a : b;
+        Id other=t[a].k==SYS ? b : a;
+        if(!sys || !t[sys].a) { ok=cof_entails(&cur_cof,node(COF_BOT,0,0),env); used=mark; return ok; }
+        unsigned cmark=cof_used;
+        CofCtx saved_cof=cur_cof;
+        ok=sys_covered(sys,env,d+1);
+        for(Id cur=sys;ok && cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
+            Term pb=t[t[cur].a];
+            CofCtx *clauses=cof_alloc(MAX_DNF);
+            unsigned nc=cof_dnf(&saved_cof,pb.a,env,clauses,MAX_DNF,d+1);
+            for(unsigned ci=0;ci<nc && ok;ci++) {
+                cur_cof=clauses[ci];
+                ok=equal_type(pb.b,other,env,d+1);
             }
         }
+        cur_cof=saved_cof;
+        cof_used=cmark;
+        used=mark;
+        return ok;
+    }
+    if((t[a].k==CUBE || t[a].k==PATH) && (t[b].k==CUBE || t[b].k==PATH) && env<DEPTH) {
+        unsigned arity_a=(t[a].k==CUBE) ? t[a].a+1 : 1;
+        unsigned arity_b=(t[b].k==CUBE) ? t[b].a+1 : 1;
+        if(arity_a!=arity_b || env+arity_a>=DEPTH) { used=mark; return false; }
+        Id body_a=(t[a].k==CUBE) ? t[t[a].b].a : t[a].a;
+        Id body_b=(t[b].k==CUBE) ? t[t[b].b].a : t[b].a;
+        Id sys_a=(t[a].k==CUBE) ? t[t[a].b].b : 0;
+        if(t[a].k==PATH) {
+            Term ends=t[t[a].b];
+            if(ends.b) sys_a=node(SYS,node(ENDS,node(COF_EQ,var(0),node(POINT,1,0)),walk(ends.b,0,false,1,d+1)),sys_a);
+            if(ends.a) sys_a=node(SYS,node(ENDS,node(COF_EQ,var(0),node(POINT,0,0)),walk(ends.a,0,false,1,d+1)),sys_a);
+        }
+        Id sys_b=(t[b].k==CUBE) ? t[t[b].b].b : 0;
+        if(t[b].k==PATH) {
+            Term ends=t[t[b].b];
+            if(ends.b) sys_b=node(SYS,node(ENDS,node(COF_EQ,var(0),node(POINT,1,0)),walk(ends.b,0,false,1,d+1)),sys_b);
+            if(ends.a) sys_b=node(SYS,node(ENDS,node(COF_EQ,var(0),node(POINT,0,0)),walk(ends.a,0,false,1,d+1)),sys_b);
+        }
+        Id saved_ctx[DEPTH];
+        CofCtx saved_cof=cur_cof;
+        unsigned nenv=env+arity_a;
+        for(unsigned i=0;i<arity_a;i++) { saved_ctx[i]=ctx[env+i]; ctx[env+i]=0; (void)cof_push_env(env+i); }
+        ok=equal_type(body_a,body_b,nenv,d+1);
+        CofCtx base_cof=cur_cof;
+        unsigned cmark=cof_used;
+        for(Id ca=sys_a;ok && ca && t[ca].k==SYS && t[ca].a;ca=t[ca].b) {
+            Term pa=t[t[ca].a];
+            CofCtx *cla=cof_alloc(MAX_DNF);
+            unsigned na=cof_dnf(&base_cof,pa.a,nenv,cla,MAX_DNF,d+1);
+            for(unsigned ia=0;ia<na && ok;ia++) {
+                cur_cof=cla[ia];
+                if(!sys_covered(sys_b,nenv,d+1)) { ok=false; break; }
+                for(Id cb=sys_b;ok && cb && t[cb].k==SYS && t[cb].a;cb=t[cb].b) {
+                    Term pb=t[t[cb].a];
+                    CofCtx *clb=cof_alloc(MAX_DNF);
+                    unsigned nb=cof_dnf(&cla[ia],pb.a,nenv,clb,MAX_DNF,d+1);
+                    for(unsigned ib=0;ib<nb && ok;ib++) {
+                        cur_cof=clb[ib];
+                        ok=equal_at(pa.b,pb.b,body_a,nenv,d+1);
+                    }
+                }
+            }
+        }
+        for(Id cb=sys_b;ok && cb && t[cb].k==SYS && t[cb].a;cb=t[cb].b) {
+            Term pb=t[t[cb].a];
+            CofCtx *clb=cof_alloc(MAX_DNF);
+            unsigned nb=cof_dnf(&base_cof,pb.a,nenv,clb,MAX_DNF,d+1);
+            for(unsigned ib=0;ib<nb && ok;ib++) {
+                cur_cof=clb[ib];
+                if(!sys_covered(sys_a,nenv,d+1)) { ok=false; break; }
+            }
+        }
+        cof_used=cmark;
+        cur_cof=saved_cof;
+        for(unsigned i=0;i<arity_a;i++) ctx[env+i]=saved_ctx[i];
         used=mark;
         return ok;
     }
@@ -1554,7 +1627,25 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         }
     }
     if(t[x].k==PLAM) {
-        Term path=t[head(expected,0)];
+        Id h_exp=head(expected,0);
+        if(t[h_exp].k==SYS) {
+            if(!sys_covered(h_exp,env,d+1)) fail("uncovered system");
+            unsigned cmark=cof_used;
+            CofCtx saved_cof=cur_cof;
+            for(Id cur=h_exp;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
+                Term pb=t[t[cur].a];
+                CofCtx *clauses=cof_alloc(MAX_DNF);
+                unsigned nc=cof_dnf(&saved_cof,pb.a,env,clauses,MAX_DNF,d+1);
+                for(unsigned ci=0;ci<nc;ci++) {
+                    cur_cof=clauses[ci];
+                    check(x,pb.b,env,d+1);
+                }
+            }
+            cur_cof=saved_cof;
+            cof_used=cmark;
+            return;
+        }
+        Term path=t[h_exp];
         if(path.k==CUBE) {
             if(path.a!=t[x].a || path.a+1>=DEPTH-env) fail("wrong dimension count");
             Id cbody=t[path.b].a, csys=t[path.b].b;
