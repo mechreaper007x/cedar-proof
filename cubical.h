@@ -905,6 +905,35 @@ static Id compose_field(Id r,Id s,Id line,Id sys,Id cap,bool dependent,unsigned 
     }
     return make_hcom(r,s,instantiate(line,s),moved,make_coe(r,s,line,cap));
 }
+/* Split an explicit disjunction before exposing the constructor.
+   An impossible clause has no field values to inspect. */
+static bool project_tube(Id q,Id phi,Id ctor,unsigned nf,Id **tails,unsigned d) {
+    step(d);
+    Term face=t[phi];
+    if(face.k==COF_OR)
+        return project_tube(q,face.a,ctor,nf,tails,d+1) &&
+               project_tube(q,face.b,ctor,nf,tails,d+1);
+    unsigned env=cur_cof.env,mark=cof_used;
+    if(env>=DEPTH) fail("context limit");
+    CofCtx *clauses=cof_alloc(MAX_DNF);
+    unsigned nc=cof_dnf(&cur_cof,phi,env,clauses,MAX_DNF,d+1);
+    CofCtx saved=cur_cof;
+    if(nc==1) cur_cof=clauses[0];
+    cof_used=mark;
+    if(!nc) return true;
+    Id old=ctx[env],args[2*FIELDS],h;
+    (void)cof_push_env(env);
+    ctx[env]=0;
+    unsigned n=appl_args(head(t[t[q].a].b,d+1),args,2*FIELDS,&h,NULL);
+    ctx[env]=old;
+    cur_cof=saved;
+    if(h!=ctor || n!=nf) return false;
+    for(unsigned i=0;i<nf;i++) {
+        *tails[i]=copy_hint(node(HCOM_SYS,node(ENDS,phi,args[i]),0),q);
+        tails[i]=&t[*tails[i]].b;
+    }
+    return true;
+}
 static Id compose_plain(Id x,Id ty,Id r,Id s,Id sys,Id cap,unsigned d) {
     Id params[2*FIELDS],sort,levels;
     unsigned np=appl_args(ty,params,2*FIELDS,&sort,&levels);
@@ -918,22 +947,8 @@ static Id compose_plain(Id x,Id ty,Id r,Id s,Id sys,Id cap,unsigned d) {
     if(c->owner!=sort || nf!=c->fields) return x;
     Id systems[FIELDS]={0},*tails[FIELDS];
     for(unsigned i=0;i<nf;i++) tails[i]=&systems[i];
-    for(Id q=sys;q;q=t[q].b) {
-        Term pb=t[t[q].a];
-        unsigned env=cur_cof.env;
-        if(env>=DEPTH) fail("context limit");
-        Id old=ctx[env],args[2*FIELDS],h;
-        CofCtx saved=cof_push_env(env);
-        ctx[env]=0;
-        unsigned n=appl_args(head(pb.b,d+1),args,2*FIELDS,&h,NULL);
-        ctx[env]=old;
-        cur_cof=saved;
-        if(h!=ctor || n!=nf) return x;
-        for(unsigned i=0;i<nf;i++) {
-            *tails[i]=copy_hint(node(HCOM_SYS,node(ENDS,pb.a,args[i]),0),q);
-            tails[i]=&t[*tails[i]].b;
-        }
-    }
+    for(Id q=sys;q;q=t[q].b)
+        if(!project_tube(q,t[t[q].a].a,ctor,nf,tails,d+1)) return x;
     unsigned lvls[FIELDS];
     unsigned nl=levels ? collect_levels(levels,lvls,FIELDS) : 0;
     Id result=cl ? node(LAPPLY,ctor,cl) : ctor;

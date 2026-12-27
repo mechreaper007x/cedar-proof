@@ -216,3 +216,13 @@ for side in left right; do
     fi
     test "$rc" = 1
 done
+
+# A constructor can be visible only after restricting to each disjunct.
+./cedar <<'EOF'
+data Wrap (A : Type 0) : Type 0 where
+  wrap : A → Wrap A
+split : (A : Type 0) (a : A) (p : 𝕀 → A) (i : 𝕀) → Path (Wrap A)
+  (hcom 0 1 (Wrap A) [i = 0 ∨ i = 1 ↦ j. [i = 0 ↦ wrap (p j) | i = 1 ↦ wrap (p 0)]] (wrap (p 0)))
+  (wrap (hcom 0 1 A [i = 0 ↦ j. p j | i = 1 ↦ j. p 0] (p 0)))
+split = λ A a p (i : 𝕀). ⟨_⟩ wrap (hcom 0 1 A [i = 0 ↦ j. p j | i = 1 ↦ j. p 0] (p 0))
+EOF
