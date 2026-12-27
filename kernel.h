@@ -388,7 +388,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 Id whead;
                 Id wlvl=0;
                 unsigned wn=appl_args(head(expected,0),wargs,2*FIELDS,&whead,&wlvl);
-                if(whead!=owner || wn!=o->nparam+o->nindex) fail("type mismatch");
+                if(whead!=owner || wn!=o->nparam+o->nindex) fail("type mismatch head");
                 unsigned clvls[FIELDS], elvls[FIELDS];
                 unsigned nclv=0, nelv=0;
                 if(clvl) {
@@ -401,7 +401,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 }
                 if(clvl && wlvl)
                     for(unsigned i=0;i<nclv;i++)
-                        if(clvls[i]!=elvls[i]) fail("type mismatch");
+                        if(clvls[i]!=elvls[i]) fail("type mismatch lvl");
                 unsigned *useLv=wlvl?elvls:clvl?clvls:NULL;
                 unsigned nUse=wlvl?nelv:nclv;
                 Id rargs[2*FIELDS];
@@ -410,7 +410,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 for(unsigned k=0;k<o->nindex;k++) {
                     Id idx=subst_params_fields(rargs[o->nparam+k],c->fields,wargs,o->nparam,args);
                     if(useLv) idx=subst_levels(idx,o->levelatom,useLv,nUse,0);
-                    if(!equal(idx,wargs[o->nparam+k],0)) fail("type mismatch");
+                    if(!equal(idx,wargs[o->nparam+k],0)) fail("type mismatch idx");
                 }
                 for(unsigned f=0;f<c->fields;f++) {
                     Id ty=subst_params_fields(c->domain[f],f,wargs,o->nparam,args);
@@ -467,7 +467,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         if(dim!=((t[x].a&1u)!=0)) fail("wrong binder sort");
         ctx[env]=dim ? 0 : p.a;
         check(t[x].b,p.b,env+1,d+1);
-    } else if(!equal(infer(x,env,d+1),expected,0)) fail("type mismatch");
+    } else if(!equal(infer(x,env,d+1),expected,0)) fail("type mismatch generic");
 }
 static Id infer(Id x,unsigned env,unsigned d) {
     step(d);
