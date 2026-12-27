@@ -1554,20 +1554,34 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         Id peek=x;
         while(t[peek].k==APP || t[peek].k==LAPPLY) peek=t[peek].a;
         if(t[peek].k==CTOR) {
-            Id args[FIELDS];
+            Id args[2*FIELDS];
             Id chead;
             Id clvl=0;
-            unsigned n=appl_args(x,args,FIELDS,&chead,&clvl);
+            unsigned n=appl_args(x,args,2*FIELDS,&chead,&clvl);
             Data *c=&data[t[chead].b];
             Id owner=c->owner;
             Data *o=&data[t[owner].b];
             if(c->ndim) {
                 /* Path constructors spell their uniform parameters ps in the spine. */
                 if(n!=o->nparam+c->fields) fail("type mismatch");
+                unsigned clvls[FIELDS];
+                unsigned nclv=0;
+                if(clvl) {
+                    nclv=collect_levels(clvl,clvls,FIELDS);
+                    if(nclv!=o->nlevel) fail("level argument arity");
+                } else if(o->nlevel) {
+                    Id wargs0[2*FIELDS], whead0=0, wlvl0=0;
+                    appl_args(head(expected,0),wargs0,2*FIELDS,&whead0,&wlvl0);
+                    if(wlvl0) {
+                        nclv=collect_levels(wlvl0,clvls,FIELDS);
+                        if(nclv!=o->nlevel) fail("level argument arity");
+                    } else fail("level argument arity");
+                }
                 Id pvals[FIELDS], fvals[FIELDS];
                 for(unsigned j=0;j<o->nparam;j++) {
                     Id pty=o->paramtype[j];
                     for(unsigned k=0;k<j;k++) pty=walk(pty,j-1-k,true,pvals[k],0);
+                    if(nclv) pty=subst_levels(pty,o->levelatom,clvls,nclv,0);
                     check(args[j],pty,env,d+1);
                     pvals[j]=args[j];
                 }
@@ -1575,6 +1589,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 for(unsigned f=0;f<nterm;f++) {
                     Id fty=c->domain[f];
                     fty=subst_params_fields(fty,f,pvals,o->nparam,fvals);
+                    if(nclv) fty=subst_levels(fty,o->levelatom,clvls,nclv,0);
                     check(args[o->nparam+f],fty,env,d+1);
                     fvals[f]=args[o->nparam+f];
                 }
@@ -1583,6 +1598,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                     fvals[f]=args[o->nparam+f];
                 }
                 Id actual=subst_params_fields(c->result,c->fields,pvals,o->nparam,fvals);
+                if(nclv) actual=subst_levels(actual,o->levelatom,clvls,nclv,0);
                 if(!equal_type(actual,expected,env,d+1)) fail("type mismatch");
                 return;
             }

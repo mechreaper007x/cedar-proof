@@ -357,7 +357,7 @@ static Id reduce_coe(Id x,unsigned d) {
             if(!sd->nindex) {
                 /* Empty index telescope: tcoe is coe. Reduce on fhcom or constructor. */
                 Id v=head(arg,d+1), cargs_rev[FIELDS];
-                if(t[v].k==HCOM) {
+                if(t[v].k==HCOM && !is_plain_group(&groups[sd->group_id-1])) {
                     /* CH Fig. 8 / Lemma 6.7: coe pushes through fhcom componentwise. */
                     Term hrs=t[t[v].a], ha_sc=t[t[v].b], hsc=t[ha_sc.b];
                     Id ps_s[FIELDS];
