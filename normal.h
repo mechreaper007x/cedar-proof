@@ -32,9 +32,21 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
     case LAM:
         if(precedence) putchar('(');
         fputs("λ",stdout);
-        while(e.k==LAM) {
+        if(e.a&1u) {
             step(d);
-            if(env>=DEPTH || (e.a&1u)) fail("unsupported normal binder");
+            if(env>=DEPTH) fail("unsupported normal binder");
+            if(e.a>>1) strcpy(scope[env],labels[(e.a>>1)-1]);
+            else snprintf(scope[env],sizeof(Name),"v%u",env);
+            for(unsigned i=0;i<env;i++)
+                if(!strcmp(scope[i],scope[env])) fail("shadowing in normal form");
+            printf(" (%s : 𝕀). ",scope[env++]);
+            render(e.b,env,0,d+1);
+            if(precedence) putchar(')');
+            return;
+        }
+        while(e.k==LAM && !(e.a&1u)) {
+            step(d);
+            if(env>=DEPTH) fail("unsupported normal binder");
             if(e.a>>1) strcpy(scope[env],labels[(e.a>>1)-1]);
             else snprintf(scope[env],sizeof(Name),"v%u",env);
             for(unsigned i=0;i<env;i++)
