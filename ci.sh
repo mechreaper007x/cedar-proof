@@ -38,3 +38,20 @@ echo "Peak bytes including compilation"
 cat "$group/memory.peak"
 cat "$group/memory.events"
 test "$(awk '$1=="oom_kill"{print $2}' "$group/memory.events")" = 0
+if [[ -n "${CEDAR_SUMMARY:-}" ]]; then
+    {
+        echo '## Cedar validation'
+        echo
+        echo 'Kernel fixture outcomes'
+        echo
+        awk -F '\t' 'NR>1 {n[$2]++} END{for(k in n) print "- " k " " n[k]}' compatibility.tsv | sort
+        echo
+        echo 'Unlinked program files'
+        echo
+        awk -F '\t' 'NR>1 {n[$2]++} END{for(k in n) print "- " k " " n[k]}' programs.tsv | sort
+        echo
+        echo "Normal forms matched $(($(wc -l < normal.tsv)-1))"
+        echo
+        echo "Peak bytes $(cat "$group/memory.peak") under $(cat "$group/memory.max") with swap disabled."
+    } >> "$CEDAR_SUMMARY"
+fi

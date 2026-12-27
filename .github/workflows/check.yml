@@ -20,7 +20,7 @@ jobs:
             antt/fixtures
             rattle/tests
       - run: |
-          sudo systemd-run --wait --collect --pipe --uid="$(id -u)" --working-directory="$PWD" -p MemoryMax=3984588800 -p MemorySwapMax=0 /bin/bash ci.sh
+          sudo systemd-run --setenv="CEDAR_SUMMARY=$GITHUB_STEP_SUMMARY" --wait --collect --pipe --uid="$(id -u)" --working-directory="$PWD" -p MemoryMax=3984588800 -p MemorySwapMax=0 /bin/bash ci.sh
       - if: always()
         uses: actions/upload-artifact@v6
         with:
