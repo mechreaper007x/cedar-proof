@@ -22,6 +22,8 @@ while IFS= read -r -d '' path; do
 done < <(find upstream/antt/fixtures/{accept,reject} -name '*.core.antt' -type f -print0)
 awk -F '\t' '$2=="positive-failed"{split($3,a,": ");print a[2]}' compatibility.tsv | cut -d'[' -f1 | sort | uniq -c | sort -rn | head -15 || true
 awk -F '\t' '$2=="positive-failed"{split($3,a,": ");print $1,a[1]}' compatibility.tsv |
-while read -r file label line; do sed -n "${line}p" "$file"; done | awk '{print $1}' | sort | uniq -c | sort -rn | head -20 || true
+while read -r file label line; do sed -n "${line}p" "$file"; done > first-failures.txt
+awk '$1=="data"{print $3,$4,$5,$6}' first-failures.txt | sort | uniq -c | sort -rn | head -12 || true
+awk '$1!="data"{print $1,$2,$3}' first-failures.txt | sort | uniq -c | sort -rn | head -12 || true
 grep -E 'unexpected-accept|execution-error' compatibility.tsv || true
 awk -F '\t' 'NR>1{n[$2]++} END{for(k in n)print k,n[k]; if(NR!=2292 || n["positive-verdict-only"]<15 || n["unexpected-accept"] || n["execution-error"])exit 1}' compatibility.tsv
