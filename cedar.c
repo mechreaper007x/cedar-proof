@@ -326,6 +326,65 @@ static Id simple(unsigned env,unsigned d) {
         if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) node_hint[res]=(uint16_t)lid; }
         return res;
     }
+    if(take("box")) {
+        Id r=atom(env,d+1);
+        Id s=atom(env,d+1);
+        Id A=atom(env,d+1);
+        if(env>=DEPTH) fail("box depth");
+        need("[");
+        Id bsys=0, *tail=&bsys;
+        if(!take("]")) {
+            do {
+                Id phi=cof_expr(env,d+1);
+                need("↦");
+                need("(");
+                if(take("_")) local[env][0]=0;
+                else name(local[env]);
+                Name hname;
+                strcpy(hname,local[env]);
+                if(!is(".") || *pos!=' ') fail("bad box binder");
+                next();
+                Id B_line=expr(env+1,d+1);
+                need(")");
+                Id u=atom(env,d+1);
+                Id sn=node(BOX_SYS,node(ENDS,phi,node(ENDS,B_line,u)),0);
+                if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) node_hint[sn]=(uint16_t)lid; }
+                *tail=sn;
+                tail=&t[*tail].b;
+            } while(take("|"));
+            need("]");
+        }
+        Id cap=atom(env,d+1);
+        return make_box(r,s,A,bsys,cap);
+    }
+    if(take("cap")) {
+        Id r=atom(env,d+1);
+        Id s=atom(env,d+1);
+        Id A=atom(env,d+1);
+        if(env>=DEPTH) fail("cap depth");
+        need("[");
+        Id sys=0, *tail=&sys;
+        if(!take("]")) {
+            do {
+                Id phi=cof_expr(env,d+1);
+                need("↦");
+                if(take("_")) local[env][0]=0;
+                else name(local[env]);
+                Name hname;
+                strcpy(hname,local[env]);
+                if(!is(".") || *pos!=' ') fail("bad cap binder");
+                next();
+                Id body=expr(env+1,d+1);
+                Id hsn=node(HCOM_SYS,node(ENDS,phi,body),0);
+                if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) node_hint[hsn]=(uint16_t)lid; }
+                *tail=hsn;
+                tail=&t[*tail].b;
+            } while(take("|"));
+            need("]");
+        }
+        Id principal=atom(env,d+1);
+        return make_cap(r,s,A,sys,principal);
+    }
     if(take("hcom")) {
         Id r=atom(env,d+1);
         Id s=atom(env,d+1);

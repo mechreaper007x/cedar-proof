@@ -247,6 +247,12 @@ static Id build_sort_app(Id sort,Data *sd,Id lvlchain,Id *ps,Id *idx) {
 static Id make_hcom(Id r,Id s,Id ty,Id sys,Id cap) {
     return node(HCOM,node(ENDS,r,s),node(ENDS,ty,node(ENDS,sys,cap)));
 }
+static Id make_box(Id r,Id s,Id A,Id bsys,Id cap) {
+    return node(BOX,node(ENDS,r,s),node(ENDS,A,node(ENDS,bsys,cap)));
+}
+static Id make_cap(Id r,Id s,Id A,Id sys,Id principal) {
+    return node(CAP,node(ENDS,r,s),node(ENDS,A,node(ENDS,sys,principal)));
+}
 /* Swap de Bruijn binders base and base+1 in term x. */
 static Id swap01(Id x,unsigned base,unsigned d) {
     step(d);
@@ -283,11 +289,16 @@ static Id swap01(Id x,unsigned base,unsigned d) {
         Id sl=swap01(si.a,base+1,d+1), idx=swap01(si.b,base,d+1), arg=swap01(sa.b,base,d+1);
         return (r==rs.a && s==rs.b && sl==si.a && idx==si.b && arg==sa.b) ? x : make_tcoe(r,s,sl,idx,arg);
     }
-    if(e.k==HCOM) {
+    if(e.k==HCOM || e.k==BOX || e.k==CAP) {
         Term rs=t[e.a], a_sc=t[e.b], sc=t[a_sc.b];
         Id r=swap01(rs.a,base,d+1), s=swap01(rs.b,base,d+1);
         Id ty=swap01(a_sc.a,base,d+1), sys=swap01(sc.a,base,d+1), cap=swap01(sc.b,base,d+1);
-        return (r==rs.a && s==rs.b && ty==a_sc.a && sys==sc.a && cap==sc.b) ? x : make_hcom(r,s,ty,sys,cap);
+        return (r==rs.a && s==rs.b && ty==a_sc.a && sys==sc.a && cap==sc.b) ? x : node(e.k,node(ENDS,r,s),node(ENDS,ty,node(ENDS,sys,cap)));
+    }
+    if(e.k==BOX_SYS) {
+        Term pbu=t[e.a], bu=t[pbu.b];
+        Id phi=swap01(pbu.a,base,d+1), bl=swap01(bu.a,base+1,d+1), u=swap01(bu.b,base,d+1), rest=swap01(e.b,base,d+1);
+        return (phi==pbu.a && bl==bu.a && u==bu.b && rest==e.b) ? x : node(BOX_SYS,node(ENDS,phi,node(ENDS,bl,u)),rest);
     }
     if(e.k==HCOM_SYS) {
         Term pb=t[e.a];
@@ -632,6 +643,42 @@ static Id reduce_hcom(Id x,unsigned d) {
             tail=&t[*tail].b;
         }
         return node(PLAM,0,make_hcom(r1,s1,e.b,nsys,cap1));
+    }
+    if(e.k==HCOM && t[head(t[e.b].a,d+1)].k==U) {
+        /* Formal composite type F := hcom s s' (Type l) [phi -> z. B] A_cap.
+           App. B p. 164 (universe.md). */
+        Term frs=t[e.a], fa_sc=t[e.b], fsc=t[fa_sc.b];
+        Id s0=frs.a, s1=frs.b, fsys=fsc.a, fA=fsc.b;
+        Id r1=walk(r,0,false,1,d+1), s0_1=walk(s0,0,false,1,d+1), s1_1=walk(s1,0,false,1,d+1);
+        Id fA_1=walk(fA,0,false,1,d+1);
+        Id sys_1=walk(sys,0,false,1,d+1), cap_1=walk(cap,0,false,1,d+1);
+        Id bsys=0, *btail=&bsys;
+        Id qsys=0, *qtail=&qsys;
+        for(Id cur=sys;cur;cur=t[cur].b) {
+            Term pb=t[t[cur].a];
+            Id fsys_1=walk(fsys,0,false,1,d+1);
+            Id cs=make_cap(s0_1,s1_1,fA_1,fsys_1,pb.b);
+            *qtail=copy_hint(node(HCOM_SYS,node(ENDS,pb.a,cs),0),cur);
+            qtail=&t[*qtail].b;
+        }
+        for(Id cur=fsys;cur;cur=t[cur].b) {
+            Term pb=t[t[cur].a];
+            Id B_s1=instantiate(pb.b,s1);
+            Id P_s=make_hcom(r,s,B_s1,sys,cap);
+            *btail=copy_hint(node(BOX_SYS,node(ENDS,pb.a,node(ENDS,pb.b,P_s)),0),cur);
+            btail=&t[*btail].b;
+            Id B_w=walk(pb.b,1,false,1,d+1);
+            Id B_s1_1=walk(B_s1,0,false,1,d+1);
+            Id P_w=make_hcom(r1,var(0),B_s1_1,sys_1,cap_1);
+            Id qbody=make_coe(s1_1,s0_1,B_w,P_w);
+            *qtail=copy_hint(node(HCOM_SYS,node(ENDS,pb.a,qbody),0),cur);
+            qtail=&t[*qtail].b;
+        }
+        Id diag_body=make_hcom(r1,var(0),fA_1,sys_1,cap_1);
+        *qtail=node(HCOM_SYS,node(ENDS,node(COF_EQ,s0,s1),diag_body),0);
+        Id qcap=make_cap(s0,s1,fA,fsys,cap);
+        Id Q=make_hcom(r,s,fA,qsys,qcap);
+        return make_box(s0,s1,fA,bsys,Q);
     }
     if(e.k==ROW || e.k==RSORT || e.k==APP || e.k==LAPPLY) {
         Id row=e.k==ROW ? A : instantiate_record(A);
