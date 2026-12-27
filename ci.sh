@@ -1,4 +1,5 @@
 set -eux
+bash -n corpus.sh
 group=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
 test "$(cat "$group/memory.max")" = 3984588800
 test "$(cat "$group/memory.swap.max")" = 0
