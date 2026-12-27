@@ -9,13 +9,14 @@
 
 enum { NODES=1<<22, DEPTH=256, LINE=65536, DEFINITIONS=8192 };
 typedef uint32_t Id;
-enum Kind { U, VAR, PI, LAM, APP, ASC, LET, GLOBAL, SORT, CTOR, ELIM };
+enum Kind { U, VAR, PI, LAM, APP, ASC, LET, GLOBAL, SORT, CTOR, ELIM, PARAM };
 typedef struct { enum Kind k; Id a,b; } Term;
 static Term t[NODES];
 static Id used,ctx[DEPTH];
-static unsigned line, fuel;
+static unsigned line, fuel, assumptions;
+static const char *checking="";
 static _Noreturn void fail(const char *msg) {
-    fprintf(stderr,"line %u: %s\n",line,msg);
+    fprintf(stderr,"line %u: %s [%s]\n",line,msg,checking);
     exit(1);
 }
 static void step(unsigned d) {
@@ -70,7 +71,7 @@ static bool equal(Id x,Id y,unsigned d) {
     if(x==y) return true;
     Term a=t[head(x,0)], b=t[head(y,0)];
     if(a.k!=b.k) return false;
-    if(a.k==SORT || a.k==CTOR) return a.b==b.b;
+    if(a.k==SORT || a.k==CTOR || a.k==PARAM) return a.b==b.b;
     if(a.k==ELIM) return a.b==b.b && equal(a.a,b.a,d+1);
     if(a.k==U || a.k==VAR) return a.a==b.a;
     return (a.k==LAM || equal(a.a,b.a,d+1)) && equal(a.b,b.b,d+1);
@@ -101,7 +102,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
     if(env>=DEPTH) fail("context limit");
     Term e=t[x];
     switch(e.k) {
-    case SORT: case CTOR: case ELIM: case GLOBAL: return e.a;
+    case PARAM: case SORT: case CTOR: case ELIM: case GLOBAL: return e.a;
     case ASC:
         universe(e.a,env,d+1);
         check(e.b,e.a,env,d+1);
@@ -299,19 +300,33 @@ static bool read_line(void) {
     }
 }
 #include "declarations.h"
-int main(void) {
+int main(int argc,char **argv) {
+    bool open=argc==2 && !strcmp(argv[1],"--allow-axioms");
+    if(argc!=1 && !open) fail("usage: cedar [--allow-axioms]");
     bool more=read_line();
     while(more) {
         fuel=1000000;
         if(buf[0]==' ') fail("unexpected indentation");
+        checking="";
         if(take("data")) { more=datatype(); continue; }
+        bool axiom=take("axiom");
+        if(axiom && !open) fail("assumptions disabled");
         fresh_name();
+        checking=names[count];
         need(":");
         Id type=expr(0,0);
         if(tok[0]) fail("extra signature input");
         Id mark=used;
         universe(type,0,0);
         used=mark;
+        if(axiom) {
+            fprintf(stderr,"assumption %s at line %u\n",names[count],line);
+            globals[count]=node(PARAM,type,count);
+            ++count;
+            ++assumptions;
+            more=read_line();
+            continue;
+        }
         if(!read_line() || buf[0]==' ') fail("missing definition");
         need(names[count]);
         unsigned n=0;
@@ -330,6 +345,7 @@ int main(void) {
         more=read_line();
     }
     if(!count) fail("empty module");
+    if(assumptions) printf("Conditional on %u assumptions. ",assumptions);
     printf("Checked %u definitions, %u retained nodes\n",count,used);
     return 0;
 }

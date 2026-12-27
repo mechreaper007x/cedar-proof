@@ -29,3 +29,8 @@ reject 'bad : Type 1' 'bad = let x : Type 0 = Type 0 in Type 0'
 reject 'bad : Type 1' 'bad = the (Type 0) (Type 0)'
 reject 'data D : Type 0 where' '   a : D
   b : D'
+reject 'axiom X : Type 0' 'axiom x : X'
+./cedar --allow-axioms < upstream/antt/fixtures/accept/core/ALetIsInferredByItsBody.core.antt
+rc=0
+printf '%s\n' 'axiom X : Type 0' 'axiom Y : Type 0' 'axiom x : X' 'bad : Y' 'bad = x' | ./cedar --allow-axioms || rc=$?
+test "$rc" = 1
