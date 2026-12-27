@@ -9,7 +9,7 @@
 
 enum { NODES=1<<22, DEPTH=256, LINE=65536, DEFINITIONS=8192 };
 typedef uint32_t Id;
-enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, PATH, ENDS, PLAM, AT, POINT, INTERVAL, PRETYPE, GLOBAL, SORT, CTOR, ELIM, PARAM };
+enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, PATH, ENDS, PLAM, AT, CUBE, POINT, INTERVAL, PRETYPE, GLOBAL, SORT, CTOR, ELIM, PARAM };
 typedef struct { enum Kind k; Id a,b; } Term;
 static Term t[NODES];
 static Id used=1,ctx[DEPTH];
@@ -35,6 +35,10 @@ static Id walk(Id x, unsigned c, bool sub, Id n, unsigned d) {
     if(!x) return 0;
     Term e=t[x];
     if((e.k==ROW || e.k==REC) && !e.a) return x;
+    if(e.k==CUBE || e.k==PLAM) {
+        Id body=walk(e.b,c+e.a+1,sub,n,d+1);
+        return body==e.b ? x : node(e.k,e.a,body);
+    }
     if(e.k==FIELD || e.k==PROJ) {
         Id v=walk(e.a,c,sub,n,d+1);
         return v==e.a ? x : node(e.k,v,e.b);
@@ -46,12 +50,24 @@ static Id walk(Id x, unsigned c, bool sub, Id n, unsigned d) {
         if(!sub && e.a>UINT32_MAX-n) fail("index overflow");
         return node(VAR,sub ? e.a-1 : e.a+n,0);
     }
-    Id a=(e.k==LAM || e.k==PLAM) ? e.a : walk(e.a,c+(e.k==PATH),sub,n,d+1);
-    Id b=walk(e.b,c+(e.k==PI || e.k==LAM || e.k==PLAM || e.k==LET || e.k==ROW),sub,n,d+1);
+    Id a=(e.k==LAM) ? e.a : walk(e.a,c+(e.k==PATH),sub,n,d+1);
+    Id b=walk(e.b,c+(e.k==PI || e.k==LAM || e.k==LET || e.k==ROW),sub,n,d+1);
     return a==e.a && b==e.b ? x : node(e.k,a,b);
 }
 static Id instantiate(Id body,Id arg) {
     return walk(body,0,true,arg,0);
+}
+/* Multiple coordinates are stored in reverse order. Insert an outer
+   variable under all remaining binders before eliminating the next one. */
+static Id cube_at(Id body,Id coords,unsigned arity) {
+    for(unsigned k=arity;k;k--) {
+        if(!coords) fail("too few coordinates");
+        Id arg=arity==1 ? coords : t[coords].a;
+        body=instantiate(body,walk(arg,0,false,k-1,0));
+        coords=arity==1 ? 0 : t[coords].b;
+    }
+    if(coords) fail("too many coordinates");
+    return body;
 }
 static Id globals[DEFINITIONS];
 #include "inductive.h"
@@ -61,7 +77,7 @@ static Id head(Id x,unsigned d) {
             step(d);
             Id fn=head(t[x].a,d+1);
             if(t[fn].k!=PLAM) return fn==t[x].a ? x : node(AT,fn,t[x].b);
-            x=instantiate(t[fn].b,t[x].b);
+            x=cube_at(t[fn].b,t[x].b,t[fn].a+1);
             continue;
         }
         if(t[x].k==PROJ) {
@@ -105,8 +121,12 @@ static bool equal(Id x,Id y,unsigned d) {
             return equal(y,x,d+1);
         }
         if(a.k==LAM || a.k==PLAM) {
-            Id raised=walk(y,0,false,1,0);
-            Id applied=node(a.k==LAM ? APP : AT,raised,var(0));
+            unsigned arity=a.k==LAM ? 1 : a.a+1;
+            Id raised=walk(y,0,false,arity,0);
+            Id args=0;
+            if(arity==1) args=var(0);
+            else for(unsigned k=arity;k;k--) args=node(ENDS,var(k-1),args);
+            Id applied=node(a.k==LAM ? APP : AT,raised,args);
             return equal(a.b,applied,d+1);
         }
         if(a.k==REC) {
@@ -119,7 +139,7 @@ static bool equal(Id x,Id y,unsigned d) {
         return false;
     }
     if(a.k==INTERVAL) return true;
-    if(a.k==LAM && a.a!=b.a) return false;
+    if(a.k==CUBE || a.k==PLAM || a.k==LAM) return a.a==b.a && equal(a.b,b.b,d+1);
     if(a.k==FIELD || a.k==PROJ) return a.b==b.b && equal(a.a,b.a,d+1);
     if((a.k==ROW || a.k==REC) && (!a.a || !b.a)) return a.a==b.a;
     if(a.k==SORT || a.k==CTOR || a.k==PARAM) return a.b==b.b;
@@ -177,7 +197,13 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
     }
     if(t[x].k==PLAM) {
         Term path=t[head(expected,0)];
-        if(path.k!=PATH) fail("expected path type");
+        if(path.k==CUBE) {
+            if(path.a!=t[x].a || path.a+1>=DEPTH-env) fail("wrong dimension count");
+            for(unsigned i=0;i<=path.a;i++) ctx[env+i]=0;
+            check(t[x].b,path.b,env+path.a+1,d+1);
+            return;
+        }
+        if(path.k!=PATH || t[x].a) fail("expected path type");
         ctx[env]=0; /* Reserved slot denotes an interval variable. */
         Id body=t[x].b;
         check(body,path.a,env+1,d+1);
@@ -227,6 +253,11 @@ static Id infer(Id x,unsigned env,unsigned d) {
     case PARAM: case SORT: case ELIM: case GLOBAL: return e.a;
     case INTERVAL: case PRETYPE: fail("pretype used as a term");
     case ENDS: case POINT: case PLAM: fail("invalid interval term");
+    case CUBE: {
+        if(e.a+1>=DEPTH-env) fail("cube depth");
+        for(unsigned i=0;i<=e.a;i++) ctx[env+i]=0;
+        return node(U,universe(e.b,env+e.a+1,d+1),0);
+    }
     case PATH: {
         ctx[env]=0;
         unsigned level=universe(e.a,env+1,d+1);
@@ -240,7 +271,17 @@ static Id infer(Id x,unsigned env,unsigned d) {
     }
     case AT: {
         Term path=t[head(infer(e.a,env,d+1),0)];
-        if(path.k!=PATH) fail("expected path");
+        if(path.k==CUBE) {
+            Id coords=e.b;
+            for(unsigned i=0;i<=path.a;i++) {
+                if(!coords || t[coords].k!=ENDS) fail("expected path");
+                dimension(t[coords].a,env);
+                coords=t[coords].b;
+            }
+            if(coords) fail("expected path");
+            return cube_at(path.b,e.b,path.a+1);
+        }
+        if(path.k!=PATH || t[e.b].k==ENDS) fail("expected path");
         dimension(e.b,env);
         return instantiate(path.a,e.b);
     }
@@ -406,17 +447,27 @@ static Id simple(unsigned env,unsigned d) {
     if(take("Ext")) {
         if(env>=DEPTH) fail("extension limit");
         need("(");
+        unsigned n=env;
+        do {
+            if(n>=DEPTH) fail("dimension limit");
+            if(take("_")) local[n++][0]=0;
+            else name(local[n++]);
+        } while(!is("."));
         Name key;
-        name(key);
-        strcpy(local[env],key);
+        strcpy(key,local[env]);
         if(!is(".") || *pos!=' ') fail("bad extension binder");
         next();
-        Id family=expr(env+1,d+1);
+        Id family=expr(n,d+1);
         need(")");
         need("[");
+        if(n>env+1) {
+            need("]");
+            return node(CUBE,n-env-1,family);
+        }
         Id ends[2]={0,0};
         if(!take("]")) {
             do {
+                if(!key[0]) fail("unnamed face");
                 need(key);
                 need("=");
                 unsigned side=number();
@@ -488,6 +539,9 @@ static Id spine(unsigned env,unsigned d) {
     if(t[root].k==CTOR && args!=data[t[root].b].fields) fail("constructor arity");
     if(t[root].k==ELIM && args!=data[t[root].b].cases+2+(data[t[root].b].parameter!=0)) fail("eliminator arity");
     if(take("@")) {
+        Id coords=0;
+        unsigned n=0;
+        do {
         Id r;
         if(is("0") || is("1")) r=node(POINT,number(),0);
         else {
@@ -499,7 +553,10 @@ static Id spine(unsigned env,unsigned d) {
             if(!i) fail("unknown dimension");
             r=var(env-i);
         }
-        x=node(AT,x,r);
+        if(++n>=DEPTH) fail("coordinate limit");
+        coords=node(ENDS,r,coords);
+        } while((identifier() && !is("in")) || is("0") || is("1"));
+        x=node(AT,x,n==1 ? t[coords].a : coords);
     }
     return x;
 }
@@ -508,10 +565,14 @@ static Id expr(unsigned env,unsigned d) {
     step(d);
     if(env>=DEPTH) fail("binder limit");
     if(take("⟨")) {
-        if(take("_")) local[env][0]=0;
-        else name(local[env]);
-        need("⟩");
-        return node(PLAM,0,expr(env+1,d+1));
+        unsigned n=env;
+        do {
+            if(n>=DEPTH) fail("dimension limit");
+            if(take("_")) local[n++][0]=0;
+            else name(local[n++]);
+        } while(!is("⟩"));
+        next();
+        return node(PLAM,n-env-1,expr(n,d+1));
     }
     if(take("let")) {
         Name binder;

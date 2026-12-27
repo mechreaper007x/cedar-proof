@@ -1,0 +1,10 @@
+data B : Type 0 where
+  a : B
+square : Ext (i j. B) []
+square = ⟨i j⟩ a
+value : Path B (square @ 0 1) a
+value = ⟨_⟩ a
+swap : (A : Type 0) (p : Ext (i j. A) []) → Ext (i j. A) []
+swap = λ A p. ⟨i j⟩ p @ j i
+twice : (A : Type 0) (p : Ext (i j. A) []) → Path (Ext (i j. A) []) (swap A (swap A p)) p
+twice = λ A p. ⟨_⟩ p

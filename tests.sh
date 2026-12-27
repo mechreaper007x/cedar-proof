@@ -77,3 +77,10 @@ reject "$(head -n3 examples/line.antt)" 'bad : (i : 𝕀) → B
 bad = λ i. a'
 reject "$(head -n3 examples/line.antt)" 'bad : Ext (i. B) [i = 0 ↦ a | i = 1 ↦ b]
 bad = ⟨i⟩ a'
+./cedar < examples/square.antt
+reject "$(head -n4 examples/square.antt)" 'bad : B
+bad = square @ 0'
+reject "$(head -n4 examples/square.antt)" 'bad : B
+bad = square @ 1 0 0'
+reject "$(head -n8 examples/square.antt)" 'bad : (A : Type 0) (p : Ext (i j. A) []) → Path (Ext (i j. A) []) (swap A p) p
+bad = λ A p. ⟨_⟩ p'
