@@ -150,6 +150,7 @@ matched-boundary-error	upstream/antt/fixtures/reject/cubical/VarHeadReplayExtFac
 matched-boundary-error	upstream/antt/fixtures/reject/cubical/WrongEndpoint.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/eliminators/APathConstructorsMethodAndRuleKeepItsBoundary.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/eliminators/APathConstructorsMethodKeepsItsBoundary.core.antt
+matched-boundary-error	upstream/antt/fixtures/reject/hits/AFaceIsReadAtTheConstructorsLevels.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/hits/EliminatedPathConstructorBoundBeforeTheFaceWrongEnd.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/hits/EmptyCompositeNotCap.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/hits/EmptyTubeAtHITNotCap.core.antt
@@ -166,6 +167,7 @@ matched-boundary-error	upstream/antt/fixtures/reject/indexed-families/JStuckOnAV
 matched-boundary-error	upstream/antt/fixtures/reject/indexed-families/LoopThroughIdNotConstant.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/indexed-families/TcoeOfTwoDifferentArguments.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/kan-data/AnEmptyCompositionOfGroundDataThatHoldsAPointOfTheCircle.core.antt
+matched-boundary-error	upstream/antt/fixtures/reject/kan-data/CoeDoesNotEnterACompositionStuckAtAPlainSort.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/kan-data/EliminatedCompositionUnderItsFaceIsNotItsCap.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/kan-data/EliminatedStuckCompositesWithDifferentCaps.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/kan-data/FhcomValuesWithDifferentTubes.core.antt
@@ -247,6 +249,7 @@ matched-boundary-error	upstream/antt/fixtures/reject/theory/J9StuckHcomsWithOthe
 matched-boundary-error	upstream/antt/fixtures/reject/theory/J9StuckHcomsWithOtherSecondTubes.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/theory/J9StuckTcoesFromTheTwoEndsOfALoop.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/theory/J9StuckTcoesToTheTwoEndsOfALoop.core.antt
+matched-boundary-error	upstream/antt/fixtures/reject/theory/L2NotTheComponentOfAnotherFace.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/theory/N4NotOffItsFace.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/theory/N5AConstantLineOfIndices.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/theory/P6ElementsOfVWithOtherPartsInB.core.antt
@@ -722,11 +725,13 @@ positive-verdict-only	upstream/antt/fixtures/accept/cubical/DimensionAbstraction
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/DimensionsCofibrationsAndProofsInTheirOwnGrammar.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ElementOffItsSubtypeUnderAThirdDisjunctTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/EmptySystemInALivePositionTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/EndFacesSpelledEndpointFirstPrintAsTheyStand.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/EquationHeldUnderAFaceAskedOutsideItTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/EtaPiInterval.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtAmbientDimensionOnTheRightTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtBoundDimensionAgainstAnAmbientOneTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtBoundaryMentionsTheContextTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtDeadFaceHoldingTheEmptySystemTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtFamilyIsALineTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtFrameBuiltByCoeAtAPathTypeTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtFrameBuiltByEtaInConversionTwin.core.antt
@@ -751,7 +756,9 @@ positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtensionTypesDiffer
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtensionTypesOfDifferentArityTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtensionTypesOfWhichTheSecondHasAFaceMoreTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtensionTypesOnDifferentFacesTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtensionTypesWhoseFacesCoverDifferentRegionsTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/FaceLambdaBodyFitsOnlyTheFirstClauseTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/Fillers.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/FunctionIntoAProofSortTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/FunctionsOnCofibrationsDifferInTheirCodomainsTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/HcomAtALineTwin.core.antt
@@ -902,7 +909,14 @@ positive-verdict-only	upstream/antt/fixtures/accept/hits/BoundHypothesisAgainstA
 positive-verdict-only	upstream/antt/fixtures/accept/hits/BoundHypothesisComputesAtAFace.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/CachedEndpointRecursiveFaces.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/CheckableArgumentInARecordIntoEarlierFace.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/CheckableArgumentIntoEarlierFace.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/CheckableArgumentOfAnInfinitaryField.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/CheckableArgumentOfAnInfinitaryFieldInAPlainReading.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/CheckableArgumentThroughTwoEarlierFaces.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/CheckableArgumentUnderALambdaIntoEarlierFace.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/CheckableArgumentsIntoEarlierFaceOfAnIndexedFamily.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/CheckableArgumentsOfAnInfinitaryFieldWithDependentDomains.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/CheckableArgumentsWithDependentTypesIntoEarlierFace.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/Circle.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/CoeAtClosedHIT.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/CoeDependentTelescope.core.antt
@@ -934,6 +948,8 @@ positive-verdict-only	upstream/antt/fixtures/accept/hits/InfinitaryFace.core.ant
 positive-verdict-only	upstream/antt/fixtures/accept/hits/InfinitaryFaceExternalArgument.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/InfinitaryFaceTwoArguments.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/InfinitaryFieldAppliedInTwoSteps.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/InfinitaryFieldAppliedInTwoStepsWithDependentDomains.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/InfinitaryFieldAtBoundAndUnboundArguments.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/InfinitaryFieldInAFaceAtAnArgumentThatIsNotExternalTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/Interval.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/KanAtHITViaEliminatorType.core.antt
@@ -953,6 +969,8 @@ positive-verdict-only	upstream/antt/fixtures/accept/hits/PathConstructorOnTwoFie
 positive-verdict-only	upstream/antt/fixtures/accept/hits/PermutedDimensionsInFace.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/PointConstructorInFaceAtAFieldThatIsNotExternalTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/Pushout.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/RecursiveArgumentsBesideCheckableOnes.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/RecursiveArgumentsBesideCheckableOnesOverTheFacesDimensions.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/RedexesIntoEarlierFaces.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/SetQuotient.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/Simplex.core.antt
@@ -961,12 +979,15 @@ positive-verdict-only	upstream/antt/fixtures/accept/hits/Suspension.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/TheFirstConstructorsBoundaryIsTypedTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/ThreeSidedSquare.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/Torus.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/TowerOfArgumentsIntoEarlierFaces.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/TowerOfPathConstructorsEachTwiceInTheNextOnesFaces.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/TreeOfPathConstructorsInFieldsTheirFacesMention.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/Trunc.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/TwoCheckableArgumentsOfOneTypeIntoEarlierFace.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/TwoPathConstructorsAtOneDimensionTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/TwoPathConstructorsNestedInTurnInFieldsTheirFacesMention.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/AFamilyOfThirtyTwoIndices.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/AStuckTcoeFiresUnderAFace.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/Acc.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/AccCoe.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/AnIndexIsComparedAtItsDependentType.core.antt
@@ -1092,6 +1113,7 @@ positive-verdict-only	upstream/antt/fixtures/accept/sealed/AStuckReferenceUnderA
 positive-verdict-only	upstream/antt/fixtures/accept/sealed/ASymbolAbsorbsWhatItEntails.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/sealed/ASymbolEntailsItsBound.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/sealed/ASymbolIsACofibration.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/sealed/ASymbolOnATubeAndInASystem.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/sealed/ASymbolWithADottedName.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/sealed/AnEquationHeldUnderASymbolAskedOutsideItTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/sealed/AnOpaqueDefinitionAndALemmaThatUnfoldsIt.core.antt
@@ -1248,6 +1270,8 @@ positive-verdict-only	upstream/antt/fixtures/accept/theory/J9CongruenceAtTheFace
 positive-verdict-only	upstream/antt/fixtures/accept/theory/J9CongruenceAtTheLineOfFcoe.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/L1AnyTwoElementsUnderFalsehoodAreEqual.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/L2EtaOfASplit.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/L2TheSplitIsItsComponentWhereAFaceHolds.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/L4ASplitOfTermsInItsStead.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/M4AtThreeIndicesEachOverTheEarlier.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/M4CoercionOfThreeEntriesEachOverTheEarlier.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/M6CoeAtADeclaredRecord.core.antt
@@ -1264,7 +1288,9 @@ positive-verdict-only	upstream/antt/fixtures/accept/theory/P1PiIsAtTheJoinOfItsT
 positive-verdict-only	upstream/antt/fixtures/accept/theory/P3ALaterFieldsTypeIsReadAtTheFieldsItNames.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/P3CongruenceAtARecordType.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/P3ThreeFieldsOfThreeNames.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/P4AnEquationRespelled.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/P4Beta.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/P4CongruenceAtAnExtensionType.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/P5CoeAtAUniverseIsTheIdentity.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/P6AnEquivalenceWrittenOut.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/P6Beta.core.antt
