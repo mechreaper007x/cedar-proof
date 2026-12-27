@@ -558,16 +558,17 @@ static void print_nf(const char *key) {
         unsigned env=0;
         memset(ctx,0,sizeof ctx);
         Term e=t[id];
-        if(e.k==LAM && ((e.a&3u)==DOM_TERM || (e.a&3u)==DOM_COF)) {
+        while(e.k==LAM && (e.a&3u)!=DOM_PROOF) {
+            bool is_dim=((e.a&3u)==DOM_DIM);
             fputs("λ",stdout);
-            while(e.k==LAM && ((e.a&3u)==DOM_TERM || (e.a&3u)==DOM_COF)) {
+            while(e.k==LAM && (((e.a&3u)==DOM_DIM)==is_dim) && (e.a&3u)!=DOM_PROOF) {
                 step(0);
                 if(env>=DEPTH) fail("unsupported normal binder");
                 if(e.a>>2) strcpy(scope[env],labels[(e.a>>2)-1]);
                 else snprintf(scope[env],sizeof(Name),"v%u",env);
                 for(unsigned j=0;j<env;j++)
                     if(!strcmp(scope[j],scope[env])) fail("shadowing in normal form");
-                Id dom=nondim_id;
+                Id dom=is_dim ? 0 : nondim_id;
                 if(ty) {
                     Id hty=head(ty,0);
                     if(t[hty].k==PI) {
@@ -577,8 +578,9 @@ static void print_nf(const char *key) {
                     } else ty=0;
                 }
                 ctx[env]=dom;
-                cof_push_env(env);
-                printf(" %s",scope[env++]);
+                (void)cof_push_env(env);
+                if(is_dim) printf(" (%s : 𝕀)",scope[env++]);
+                else printf(" %s",scope[env++]);
                 id=head(e.b,0);
                 e=t[id];
             }

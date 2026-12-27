@@ -470,6 +470,7 @@ static Id simple(unsigned env,unsigned d) {
         }
         return elim;
     }
+    if(tok[0]=='"') fail("unknown name");
     Name s;
     name(s);
     for(unsigned i=env;i;i--) if(!strcmp(local[i-1],s)) return node(VAR,env-i,0);
