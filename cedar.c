@@ -249,6 +249,19 @@ static Id row_expr(unsigned env,unsigned d,bool literal) {
 static Id atom(unsigned env,unsigned d);
 static Id cof_expr(unsigned env,unsigned d);
 static bool in_let_type, in_elim_sort;
+static unsigned name_mark(void) {
+    unsigned skip=0;
+    if(is("@") && pos-buf>=2 && pos[-2]!=' ' && isdigit((unsigned char)*pos)) {
+        if(in_elim_sort) fail("mark after elim");
+        next();
+        if(tok[0]=='0' && tok[1]) fail("leading zero");
+        if(!tok[0] || strspn(tok,"0123456789")!=strlen(tok) || strlen(tok)>8) fail("invalid mark");
+        skip=(unsigned)strtoul(tok,NULL,10);
+        if(!skip) fail("invalid mark");
+        next();
+    }
+    return skip;
+}
 static void sym_name(Name out) {
     if(tok[0]=='"') {
         strcpy(out,tok);
@@ -608,20 +621,10 @@ static Id simple(unsigned env,unsigned d) {
         return elim;
     }
     bool was_quoted=(tok[0]=='"');
-    char *after_name=pos;
     Name s;
     name(s);
-    unsigned skip=0;
-    if(is("@") && pos-buf>=2 && pos[-2]!=' ' && isdigit((unsigned char)*pos)) {
-        if(in_elim_sort) fail("mark after elim");
-        next();
-        if(tok[0]=='0' && tok[1]) fail("leading zero");
-        if(!tok[0] || strspn(tok,"0123456789")!=strlen(tok) || strlen(tok)>8) fail("invalid mark");
-        skip=(unsigned)strtoul(tok,NULL,10);
-        if(!skip) fail("invalid mark");
-        next();
-    }
-    (void)after_name;
+    unsigned skip=name_mark();
+
     Id found=0;
     for(unsigned i=env;i;i--) {
         if(!strcmp(local[i-1],s)) {
@@ -766,8 +769,14 @@ static Id spine(unsigned env,unsigned d) {
             if(!identifier()) fail("expected dimension name");
             Name key;
             name(key);
-            unsigned i=env;
-            while(i && strcmp(local[i-1],key)) --i;
+            unsigned i=env,skip=name_mark();
+            while(i) {
+                if(!strcmp(local[i-1],key)) {
+                    if(!skip) break;
+                    --skip;
+                }
+                --i;
+            }
             if(!i) fail("unknown dimension");
             r=var(env-i);
         }
@@ -820,6 +829,11 @@ static Id expr(unsigned env,unsigned d) {
             tail=&t[*tail].b;
         }
         need("]");
+        if(take("→")) {
+            if(env>=DEPTH) fail("context limit");
+            local[env][0]=0;
+            return node(PI,sys,expr(env+1,d+1));
+        }
         return sys;
     }
     if(take("let")) {

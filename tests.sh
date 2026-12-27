@@ -262,3 +262,12 @@ free : (A : 𝕀 → 𝕀 → Type 0) (r s i : 𝕀) (p : Ext (j. A r j) []) →
 free = λ A (r s i : 𝕀) p. ⟨_⟩ coe r s (z. A z i) (p @ i)
 EOF
 reject 'bad : (A : Type 0) (a : A) (p : Ext (i. A) [i = 0 ↦ a]) → Path A ((coe 0 1 (z. Ext (i. A) [i = 0 ↦ a]) p) @ 1) (coe 0 1 (z. A) (p @ 1))' 'bad = λ A a p. ⟨_⟩ coe 0 1 (z. A) (p @ 1)'
+
+./cedar <<'EOF'
+outer : (A : Type 0) (a : A) (p : Path A a a) (i : 𝕀) → A → A
+outer = λ A a p (i : 𝕀) i. p @ i@1
+dom : (A : Type 0) (i : 𝕀) → [i = 0 ↦ A | ⊤ ↦ A] → A
+dom = λ A (i : 𝕀) x. x
+EOF
+reject 'bad : (A : Type 0) (a : A) (p : Path A a a) (i : 𝕀) → A' 'bad = λ A a p (i : 𝕀). p @ i@1'
+reject 'bad : (A B : Type 0) (i : 𝕀) → [i = 0 ↦ A | ⊤ ↦ B] → B' 'bad = λ A B (i : 𝕀) x. x'

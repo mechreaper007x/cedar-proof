@@ -1754,3 +1754,6 @@ matched-formation-error	upstream/antt/fixtures/reject/theory/Delta2ALetWhoseBody
 matched-formation-error	upstream/antt/fixtures/reject/theory/J1OnlyATypeHasElements.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/TwoSortsWithALargeIndexTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/M4AtFourIndicesEachOverTheEarlier.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtCoe.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/HE1aCoeAtAnExtensionType.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/HE1bCoeAtAnExtensionTypeWithNoFace.core.antt
