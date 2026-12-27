@@ -277,7 +277,9 @@ static Id simple(unsigned env,unsigned d) {
                 if(!is(".") || *pos!=' ') fail("bad hcom binder");
                 next();
                 Id body=expr(env+1,d+1);
-                *tail=node(HCOM_SYS,node(ENDS,phi,body),0);
+                Id hsn=node(HCOM_SYS,node(ENDS,phi,body),0);
+                if(local[env][0]) { Id lid=intern_label(local[env])+1; if(lid<65536) node_hint[hsn]=(uint16_t)lid; }
+                *tail=hsn;
                 tail=&t[*tail].b;
             } while(take("|"));
             need("]");

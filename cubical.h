@@ -543,7 +543,7 @@ static Id reduce_hcom(Id x,unsigned d) {
             Term pb=t[t[cur].a];
             Id phi1=walk(pb.a,0,false,1,d+1);
             Id body1=app(walk(pb.b,1,false,1,d+1),var(1));
-            *tail=node(HCOM_SYS,node(ENDS,phi1,body1),0);
+            *tail=copy_hint(node(HCOM_SYS,node(ENDS,phi1,body1),0),cur);
             tail=&t[*tail].b;
         }
         return node(LAM,0,make_hcom(r1,s1,e.b,nsys,cap1));
@@ -558,14 +558,16 @@ static Id reduce_hcom(Id x,unsigned d) {
             if(!end) continue;
             Id phi=node(COF_EQ,var(0),node(POINT,side,0));
             Id body=walk(end,0,false,2,d+1);
-            *tail=node(HCOM_SYS,node(ENDS,phi,body),0);
+            Id hsn=node(HCOM_SYS,node(ENDS,phi,body),0);
+            node_hint[hsn]=0xFFFFu;
+            *tail=hsn;
             tail=&t[*tail].b;
         }
         for(Id cur=sys;cur;cur=t[cur].b) {
             Term pb=t[t[cur].a];
             Id phi1=walk(pb.a,0,false,1,d+1);
             Id body1=node(AT,walk(pb.b,1,false,1,d+1),var(1));
-            *tail=node(HCOM_SYS,node(ENDS,phi1,body1),0);
+            *tail=copy_hint(node(HCOM_SYS,node(ENDS,phi1,body1),0),cur);
             tail=&t[*tail].b;
         }
         return node(PLAM,0,make_hcom(r1,s1,e.a,nsys,cap1));
@@ -578,7 +580,7 @@ static Id reduce_hcom(Id x,unsigned d) {
             Term pb=t[t[cur].a];
             Id phi1=walk(pb.a,0,false,1,d+1);
             Id body1=node(AT,walk(pb.b,1,false,1,d+1),var(1));
-            *tail=node(HCOM_SYS,node(ENDS,phi1,body1),0);
+            *tail=copy_hint(node(HCOM_SYS,node(ENDS,phi1,body1),0),cur);
             tail=&t[*tail].b;
         }
         return node(PLAM,0,make_hcom(r1,s1,e.b,nsys,cap1));
