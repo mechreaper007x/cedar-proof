@@ -196,3 +196,23 @@ pair_case a b | ./cedar
 rc=0
 pair_case b a | ./cedar || rc=$?
 test "$rc" = 1
+
+# An impossible face disappears. A live face cannot disappear in either direction.
+tube_case() {
+    cat <<EOF
+same : (A : Type 0) (a : A) (i : 𝕀) → Path A (hcom 0 1 A [$1] a) (hcom 0 1 A [$2] a)
+same = λ A a (i : 𝕀). ⟨_⟩ hcom 0 1 A [$1] a
+EOF
+}
+tube_case 'i = 0 ∧ i = 1 ↦ z. a' '' | ./cedar
+tube_case 'i = 0 ∨ i = 1 ↦ z. a' 'i = 1 ↦ z. a | i = 0 ↦ z. a' | ./cedar
+for side in left right; do
+    face='i = 0 ↦ z. a'
+    rc=0
+    if test "$side" = left; then
+        tube_case "$face" '' | ./cedar || rc=$?
+    else
+        tube_case '' "$face" | ./cedar || rc=$?
+    fi
+    test "$rc" = 1
+done

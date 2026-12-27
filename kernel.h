@@ -594,6 +594,40 @@ static enum DomSort dom_sort(Id dom) {
     if(k==PROOF_SORT) return DOM_PROOF;
     return DOM_TERM;
 }
+static bool equal(Id x,Id y,unsigned d);
+/* Each live clause must be covered by a tube on the other side.
+   A system was already checked for agreement on overlaps. Checking
+   both inclusions also rules out extra live faces on either side. */
+static bool tubes_included(Id left,Id right,unsigned d) {
+    unsigned env=cur_cof.env;
+    if(env>=DEPTH) fail("context limit");
+    CofCtx original=cur_cof;
+    for(Id q=left;q;q=t[q].b) {
+        Term pb=t[t[q].a];
+        unsigned mark=cof_used;
+        CofCtx *clauses=cof_alloc(MAX_DNF);
+        unsigned n=cof_dnf(&original,pb.a,env,clauses,MAX_DNF,d+1);
+        for(unsigned i=0;i<n;i++) {
+            cur_cof=clauses[i];
+            bool covered=false;
+            for(Id u=right;u;u=t[u].b) {
+                step(d);
+                Term other=t[t[u].a];
+                if(!cof_entails(&cur_cof,other.a,env)) continue;
+                Id old=ctx[env];
+                ctx[env]=0;
+                (void)cof_push_env(env);
+                covered=equal(pb.b,other.b,d+1);
+                ctx[env]=old;
+                break;
+            }
+            cur_cof=original;
+            if(!covered) { cof_used=mark; return false; }
+        }
+        cof_used=mark;
+    }
+    return true;
+}
 static bool equal(Id x,Id y,unsigned d) {
     step(d);
     if(x==y) return true;
@@ -741,7 +775,9 @@ static bool equal(Id x,Id y,unsigned d) {
         Term ars=t[a.a], brs=t[b.a], aa_sc=t[a.b], ba_sc=t[b.b], asc=t[aa_sc.b], bsc=t[ba_sc.b];
         if(!cof_dims_equal(&cur_cof,ars.a,brs.a,cur_cof.env) && !equal(ars.a,brs.a,d+1)) return false;
         if(!cof_dims_equal(&cur_cof,ars.b,brs.b,cur_cof.env) && !equal(ars.b,brs.b,d+1)) return false;
-        return equal(aa_sc.a,ba_sc.a,d+1) && equal(asc.a,bsc.a,d+1) && equal(asc.b,bsc.b,d+1);
+        if(!equal(aa_sc.a,ba_sc.a,d+1) || !equal(asc.b,bsc.b,d+1)) return false;
+        if(a.k!=HCOM || asc.a==bsc.a) return equal(asc.a,bsc.a,d+1);
+        return tubes_included(asc.a,bsc.a,d+1) && tubes_included(bsc.a,asc.a,d+1);
     }
     if(a.k==BOX_SYS) {
         Term apbu=t[a.a], bpbu=t[b.a], abu=t[apbu.b], bbu=t[bpbu.b];
