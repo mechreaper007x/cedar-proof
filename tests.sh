@@ -136,3 +136,8 @@ reject 'record Bad {} : Type 0 where' '  x : Type 0'
 reject 'data Bad {ℓ,} : Type ℓ where' '  tt : Bad'
 printf '%s\n' 'data PList {ℓ} (A : Type ℓ) : Type ℓ where' '  pnil : PList {ℓ} A' '  pcons : A → PList {ℓ} A → PList {ℓ} A' 'one : PList {2} (Type 1)' 'one = pcons (Type 0) pnil' | ./cedar
 printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' 'idN : N → N' 'idN = elim N {0} (λ _. N) z (λ _ ih. s ih)' 'idEta : Path (N → N) idN (λ n. elim N {0} (λ _. N) z (λ _ ih. s ih) n)' 'idEta = ⟨_⟩ idN' | ./cedar
+printf '%s\n' 'id {α} : (A : Type α) → A → A' 'id = λ A x. x' 'idid : (A : Type 3) → A → A' 'idid = id {4} ((A : Type 3) → A → A) (id {3})' 'data N : Type 0 where' '  z : N' '  s : N → N' 'F {α} : N → Type (α + 1)' 'F = λ n. elim N {α + 2} (λ _. Type (α + 1)) (Type α) (λ k T. T → T) n' 'atOne : F {0} (s z)' 'atOne = λ A. A' | ./cedar
+reject 'id {α} : (A : Type α) → A → A' $'id = λ A x. x\nbad : (A : Type 0) → A → A\nbad = id'
+reject 'id {α} : (A : Type α) → A → A' $'id = λ A x. x\nbad : (A : Type 0) → A → A\nbad = id {0, 1}'
+reject 'bad {} : Type 1' 'bad = Type 0'
+reject 'mono : Type 1' $'mono = Type 0\nbad : Type 1\nbad = mono {0}'

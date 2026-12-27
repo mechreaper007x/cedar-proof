@@ -6,7 +6,20 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
     id=head(id,0);
     Term e=t[id];
     switch(e.k) {
-    case U: printf("Type %u",e.a); return;
+    case U:
+        if(levels[e.a].n) fail("unsupported normal form");
+        printf("Type %u",levels[e.a].c);
+        return;
+    case PI: {
+        Id zero=0;
+        if(t[e.a].k==INTERVAL || scan_vars_set(e.b,0,&zero,1,0)) fail("unsupported normal form");
+        if(precedence) putchar('(');
+        render(e.a,env,1,d+1);
+        fputs(" → ",stdout);
+        render(walk(e.b,0,true,0,0),env,0,d+1);
+        if(precedence) putchar(')');
+        return;
+    }
     case CTOR: case SORT: case PARAM:
         for(unsigned i=0;i<env;i++)
             if(!strcmp(names[e.b],scope[i])) fail("captured name while rendering");

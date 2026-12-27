@@ -192,6 +192,10 @@ static Id subst_levels(Id x,unsigned *atoms,unsigned *vals,unsigned n,unsigned d
         Id b=subst_levels(e.b,atoms,vals,n,d+1);
         return a==e.a && b==e.b ? x : node(LAPPLY,a,b);
     }
+    if(e.k==ELIM) {
+        Id a=subst_levels(e.a,atoms,vals,n,d+1);
+        return a==e.a ? x : node(ELIM,a,e.b);
+    }
     if(e.k==VAR || e.k>=POINT) return x;
     Id a=(e.k==LAM) ? e.a : subst_levels(e.a,atoms,vals,n,d+1);
     Id b=subst_levels(e.b,atoms,vals,n,d+1);
@@ -265,13 +269,21 @@ static bool mentions_sort(Id x,unsigned decl,unsigned d) {
     return mentions_sort(e.b,decl,d+1);
 }
 static Id globals[DEFINITIONS];
+static Id global_body[DEFINITIONS];
 #include "inductive.h"
 static Id head(Id x,unsigned d) {
     while(t[x].k==APP || t[x].k==GLOBAL || t[x].k==ASC || t[x].k==LET || t[x].k==PROJ || t[x].k==AT || t[x].k==LAPPLY) {
         if(t[x].k==LAPPLY) {
             step(d);
+            if(t[t[x].a].k==GLOBAL) {
+                Data *s=&data[t[t[x].a].b];
+                unsigned lvls[FIELDS];
+                unsigned nl=collect_levels(t[x].b,lvls);
+                if(nl!=s->nlevel) fail("level argument arity");
+                x=subst_levels(global_body[t[t[x].a].b],s->levelatom,lvls,nl,d+1);
+                continue;
+            }
             Id fn=head(t[x].a,d+1);
-            if(t[fn].k==GLOBAL) fail("unexpected level arguments");
             if(fn==t[x].a) return x;
             x=node(LAPPLY,fn,t[x].b);
             continue;
@@ -295,7 +307,12 @@ static Id head(Id x,unsigned d) {
         }
         if(t[x].k==ASC) { step(d); x=t[x].b; continue; }
         if(t[x].k==LET) { step(d); x=instantiate(t[x].b,t[x].a); continue; }
-        if(t[x].k==GLOBAL) { step(d); x=t[x].b; continue; }
+        if(t[x].k==GLOBAL) {
+            if(data[t[x].b].nlevel) return x;
+            step(d);
+            x=global_body[t[x].b];
+            continue;
+        }
         step(d);
         Id fn=head(t[x].a,d+1);
         if(t[fn].k!=LAM) {
@@ -484,8 +501,18 @@ static Id infer(Id x,unsigned env,unsigned d) {
     case CTOR:
         if(data[t[data[e.b].owner].b].nparam || data[t[data[e.b].owner].b].nindex || data[t[data[e.b].owner].b].nlevel) fail("constructor needs expected type");
         return e.a;
-    case PARAM: case SORT: case ELIM: case GLOBAL: case RSORT: return e.a;
+    case GLOBAL: case PARAM:
+        if(data[e.b].nlevel) fail("level argument arity");
+        return e.a;
+    case SORT: case ELIM: case RSORT: return e.a;
     case LAPPLY: {
+        if(t[e.a].k==GLOBAL || t[e.a].k==PARAM) {
+            Data *s=&data[t[e.a].b];
+            unsigned lvls[FIELDS];
+            unsigned nl=collect_levels(e.b,lvls);
+            if(nl!=s->nlevel) fail("level argument arity");
+            return subst_levels(t[e.a].a,s->levelatom,lvls,nl,0);
+        }
         Id fn=head(e.a,0);
         Term h=t[fn];
         unsigned lvls[FIELDS];

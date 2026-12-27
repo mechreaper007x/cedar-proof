@@ -399,6 +399,8 @@ int main(int argc,char **argv) {
         if(axiom && !open) fail("assumptions disabled");
         fresh_name();
         checking=names[count];
+        unsigned savedLvl=0;
+        level_binders(&data[count],&savedLvl);
         need(":");
         Id type=expr(0,0);
         if(tok[0]) fail("extra signature input");
@@ -410,6 +412,7 @@ int main(int argc,char **argv) {
             globals[count]=node(PARAM,type,count);
             ++count;
             ++assumptions;
+            lvlcount=savedLvl;
             more=read_line();
             continue;
         }
@@ -427,7 +430,10 @@ int main(int argc,char **argv) {
         mark=used;
         check(body,type,0,0);
         used=mark;
-        globals[count++]=node(GLOBAL,type,body);
+        global_body[count]=body;
+        globals[count]=node(GLOBAL,type,count);
+        ++count;
+        lvlcount=savedLvl;
         more=read_line();
     }
     if(!count) fail("empty module");
