@@ -1834,3 +1834,17 @@ positive-verdict-only	upstream/antt/fixtures/accept/theory/B5ReadInTheMotiveWith
 positive-verdict-only	upstream/antt/fixtures/accept/theory/B6ReadInTheMotive.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/B6ReadInTheMotiveOfTheSecondSort.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/E2OnAFaceIsTheDependentReading.core.antt
+conditional-positive	upstream/antt/fixtures/accept/axioms/ADimensionThatAKanRuleComputesIsNoTermToPutOff.core.antt
+conditional-positive	upstream/antt/fixtures/accept/universe/CoeAlongACompositeWithDeepFaces.core.antt
+conditional-positive	upstream/antt/fixtures/accept/universe/ForAllOfADiagonalWithAnOlderVariable.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/HU2CoeAtAComposite.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/HU2TheFirstEndIsTheLinesVariable.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/HU2TheFirstEndIsTheLinesVariableWithNoFace.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/HU2TheSecondEndIsTheLinesVariable.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/universe/CanonicityThroughComposites.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/universe/ClosedCanonicityByValue.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/universe/CoeAtACompositeWithTheLinesVariableOnTheRight.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/universe/CoeComposite.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/universe/CoeCompositeTypeLineFacesByValue.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/universe/CoeCompositeUaNotValues.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/universe/DegenerateEndCompositeLine.core.antt
