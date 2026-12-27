@@ -24,3 +24,8 @@ reject "$(head -n5 examples/nat.antt)" 'wrong : (P : N → Type 0) → P z → P
 wrong = λ P x. x'
 reject "$(head -n3 examples/nat.antt)" 'broken : N
 broken = elim N {0} (λ _. N) z (λ x. x) z'
+./cedar < upstream/antt/fixtures/accept/core/ALetInTheTypeOfALet.core.antt
+reject 'bad : Type 1' 'bad = let x : Type 0 = Type 0 in Type 0'
+reject 'bad : Type 1' 'bad = the (Type 0) (Type 0)'
+reject 'data D : Type 0 where' '   a : D
+  b : D'

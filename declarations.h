@@ -17,8 +17,12 @@ static bool datatype(void) {
     Data *s=&data[count];
     globals[count++]=sort;
     s->first=count;
+    size_t indent=0;
     while(read_line()) {
         if(buf[0]!=' ') return true;
+        size_t spaces=strspn(buf," ");
+        if(indent && spaces!=indent) fail("inconsistent constructor indentation");
+        indent=spaces;
         if(s->cases>=CASES) fail("constructor limit");
         fresh_name();
         need(":");
