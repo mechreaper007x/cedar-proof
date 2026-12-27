@@ -187,6 +187,11 @@ static Id subst_levels(Id x,unsigned *atoms,unsigned *vals,unsigned n,unsigned d
         Id v=subst_levels(e.a,atoms,vals,n,d+1);
         return v==e.a ? x : node(e.k,v,e.b);
     }
+    if(e.k==LAPPLY) {
+        Id a=subst_levels(e.a,atoms,vals,n,d+1);
+        Id b=subst_levels(e.b,atoms,vals,n,d+1);
+        return a==e.a && b==e.b ? x : node(LAPPLY,a,b);
+    }
     if(e.k==VAR || e.k>=POINT) return x;
     Id a=(e.k==LAM) ? e.a : subst_levels(e.a,atoms,vals,n,d+1);
     Id b=subst_levels(e.b,atoms,vals,n,d+1);
@@ -388,7 +393,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 Id whead;
                 Id wlvl=0;
                 unsigned wn=appl_args(head(expected,0),wargs,2*FIELDS,&whead,&wlvl);
-                if(whead!=owner || wn!=o->nparam+o->nindex) fail("type mismatch head");
+                if(whead!=owner || wn!=o->nparam+o->nindex) fail("type mismatch");
                 unsigned clvls[FIELDS], elvls[FIELDS];
                 unsigned nclv=0, nelv=0;
                 if(clvl) {
@@ -401,7 +406,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 }
                 if(clvl && wlvl)
                     for(unsigned i=0;i<nclv;i++)
-                        if(clvls[i]!=elvls[i]) fail("type mismatch lvl");
+                        if(clvls[i]!=elvls[i]) fail("type mismatch");
                 unsigned *useLv=wlvl?elvls:clvl?clvls:NULL;
                 unsigned nUse=wlvl?nelv:nclv;
                 Id rargs[2*FIELDS];
@@ -410,7 +415,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 for(unsigned k=0;k<o->nindex;k++) {
                     Id idx=subst_params_fields(rargs[o->nparam+k],c->fields,wargs,o->nparam,args);
                     if(useLv) idx=subst_levels(idx,o->levelatom,useLv,nUse,0);
-                    if(!equal(idx,wargs[o->nparam+k],0)) fail("type mismatch idx");
+                    if(!equal(idx,wargs[o->nparam+k],0)) fail("type mismatch");
                 }
                 for(unsigned f=0;f<c->fields;f++) {
                     Id ty=subst_params_fields(c->domain[f],f,wargs,o->nparam,args);
@@ -467,20 +472,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         if(dim!=((t[x].a&1u)!=0)) fail("wrong binder sort");
         ctx[env]=dim ? 0 : p.a;
         check(t[x].b,p.b,env+1,d+1);
-    } else if(!equal(infer(x,env,d+1),expected,0)) {
-        Id inf=infer(x,env,d+1);
-        fprintf(stderr,"debug generic: x-kind=%d x-a=%u\n",t[x].k,t[x].a);
-        for(unsigned rep=0;rep<2;rep++) {
-            Id cur=rep?expected:inf;
-            fprintf(stderr," spine%u:",rep);
-            while(t[cur].k==APP || t[cur].k==LAPPLY) {
-                if(t[cur].k==LAPPLY) { fprintf(stderr," [LAPPLY b=%u(k%d,a%u,b%u) ba=(k%d,a%u)]",t[cur].b,t[t[cur].b].k,t[t[cur].b].a,t[t[cur].b].b,t[t[t[cur].b].a].k,t[t[t[cur].b].a].a); cur=t[cur].a; }
-                else { fprintf(stderr," [APP arg k%d a%u]",t[t[cur].b].k,t[t[cur].b].a); cur=t[cur].a; }
-            }
-            fprintf(stderr," head k%d a%u b%u\n",t[cur].k,t[cur].a,t[cur].b);
-        }
-        fail("type mismatch generic");
-    }
+    } else if(!equal(infer(x,env,d+1),expected,0)) fail("type mismatch");
 }
 static Id infer(Id x,unsigned env,unsigned d) {
     step(d);
