@@ -25,6 +25,7 @@ typedef struct {
 } Data;
 static Data data[DEFINITIONS];
 typedef struct {
+    bool complete;
     unsigned nsorts;
     unsigned sorts[MAX_GROUP_SORTS];
     unsigned nctors;

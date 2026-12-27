@@ -1270,6 +1270,19 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
         Id er=endpoint_step(r,env,d+1);
         if(er!=r) r=head(er,d+1);
         Term e=t[r];
+        /* E5 compares two already typed elements only at a fully
+           applied, unindexed declaration with no constructors. */
+        Id base=r;
+        unsigned nargs=0;
+        while(t[base].k==APP) { ++nargs; base=t[base].a; }
+        if(t[base].k==LAPPLY) base=t[base].a;
+        if(t[base].k==SORT) {
+            Data *sd=&data[t[base].b];
+            if(sd->group_id && !sd->nindex && nargs==sd->nparam) {
+                MutualGroup *g=&groups[sd->group_id-1];
+                if(g->complete && !g->nctors) { used=mark; return true; }
+            }
+        }
         if(e.k==COF_TYPE) {
             ok=cof_equiv(&cur_cof,x,y,env,d+1);
             used=mark;

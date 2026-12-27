@@ -460,7 +460,7 @@ static bool datatype(void) {
     unsigned level=shared_level;
     size_t indent=0;
     while(read_line()) {
-        if(buf[0]!=' ') { lvlcount=savedLvl; cur_cof=saved_decl_cof; return true; }
+        if(buf[0]!=' ') { g->complete=true; lvlcount=savedLvl; cur_cof=saved_decl_cof; return true; }
         size_t spaces=strspn(buf," ");
         if(indent && spaces!=indent) fail("inconsistent constructor indentation");
         indent=spaces;
@@ -666,6 +666,7 @@ static bool datatype(void) {
         globals[count]=node(CTOR,ctor_ty,count);
         ++count;
     }
+    g->complete=true;
     lvlcount=savedLvl;
     cur_cof=saved_decl_cof;
     return false;

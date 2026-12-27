@@ -226,3 +226,16 @@ split : (A : Type 0) (a : A) (p : 𝕀 → A) (i : 𝕀) → Path (Wrap A)
   (wrap (hcom 0 1 A [i = 0 ↦ j. p j | i = 1 ↦ j. p 0] (p 0)))
 split = λ A a p (i : 𝕀). ⟨_⟩ wrap (hcom 0 1 A [i = 0 ↦ j. p j | i = 1 ↦ j. p 0] (p 0))
 EOF
+
+# Empty-type equality is local to the declared type.
+./cedar <<'EOF'
+data Empty (A : Type 0) : Type 0 where
+same : (A : Type 0) (a b : Empty A) → Path (Empty A) a b
+same = λ A a b. ⟨_⟩ a
+EOF
+reject 'data Empty : Type 0 where' 'wrong : (A : Type 0) (x : Empty) (a b : A) → Path A a b
+wrong = λ A x a b. ⟨_⟩ a'
+reject 'data Bool : Type 0 where
+  yes : Bool
+  no : Bool' 'wrong : Path Bool yes no
+wrong = ⟨_⟩ yes'
