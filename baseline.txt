@@ -1848,3 +1848,6 @@ positive-verdict-only	upstream/antt/fixtures/accept/universe/CoeComposite.core.a
 positive-verdict-only	upstream/antt/fixtures/accept/universe/CoeCompositeTypeLineFacesByValue.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/universe/CoeCompositeUaNotValues.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/universe/DegenerateEndCompositeLine.core.antt
+conditional-positive	upstream/antt/fixtures/accept/indexed-families/TcoeIndicesAreComparedAtTheStart.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/EliminatorOnAnFcoe.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/TcoeThroughAnFcoeMovesItsIndexLine.core.antt
