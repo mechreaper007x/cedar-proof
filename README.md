@@ -32,7 +32,7 @@ Exit 0 means this implementation checked all input declarations. Exit 1 covers d
 - Anonymous dependent records with ordered fields, flat dependent products, projections and eta conversion. The records example unpacks an existential package.
 - Declared nominal records over uniform parameters. Field types are checked over the parameters and earlier fields before the record name exists, and each field universe must be absorbed by the declared level (l_A ≤ l). A declared record converts neither to an anonymous row nor to another declared record with the same fields. Level parameters and anonymous parameters are refused.
 - Path and PathP with both endpoint checks. Dimension functions are distinct from ordinary types. Unary Ext supports explicit endpoint faces. Higher-dimensional Ext includes partial face systems and checks coverage where needed. Conversion is incomplete, especially for neutral terms.
-- Fixed limits on nodes, definitions, names, input size, reduction fuel and recursion. The checker reclaims temporary terms after each declaration. Exceeding a limit is a failure.
+- Fixed limits on nodes, definitions, names, input size, reduction fuel and recursion. The traversal depth limit is 384. Each declaration gets a budget of 4,000,000 steps. Data declarations support up to 128 fields per constructor. Boundary scopes distinguish term and dimension binders across all 384 positions. Completed cofibration splits release unused clause slots before nested checks. The checker reclaims temporary terms after each declaration. Exceeding a limit is a failure.
 
 ## Validation
 
@@ -44,7 +44,7 @@ The report compatibility.tsv lists every pinned kernel accept/reject input. Clos
 
 Work remains on general inductive families, higher inductives, cubical composition, cofibrations and universe polymorphism. The full toolchain also needs elaboration, tactics, library replay, ownership checking, proof generation, a general compiler and a runtime. The current tests give no memory estimate for the full system.
 
-CI checks each outcome in baseline.txt individually. The [reference run](https://github.com/mechreaper007x/cedar-proof/actions/runs/52152387509) checked 2,291 core fixtures and matched 76 normal forms. It left 183 valid fixtures unsupported and 618 rejections unconfirmed. The baseline includes 857 closed positive verdicts, 74 conditional positive verdicts and 559 matching diagnostics at the expected declaration. Any missing or changed entry fails the build even when total coverage improves.
+CI checks each outcome in baseline.txt individually. The [reference run](https://github.com/mechreaper007x/cedar-proof/actions/runs/52154149832) checked 2,291 core fixtures and matched 76 normal forms. Peak memory including compilation was 294,322,176 bytes. It left 167 valid fixtures unsupported and 458 rejections unconfirmed. The baseline includes 868 closed positive verdicts, 79 conditional positive verdicts and 719 matching diagnostics at the expected declaration. Any missing or changed entry fails the build even when total coverage improves.
 
 ## Finite program compiler
 

@@ -1661,3 +1661,6 @@ positive-verdict-only	upstream/antt/fixtures/accept/evaluation/AConstructorOfThi
 positive-verdict-only	upstream/antt/fixtures/accept/evaluation/ALongComputationThatAnIgnoredArgumentBeganTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/evaluation/ASubstitutionThatWaitedIsNoEmptyAnswerTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/sealed/TwoFieldsTypedOnlyUnderASymbol.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/FacesOfADeclarationWithManyParameters.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/signatures/AFarFieldUnderALambdaTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/signatures/AFarFieldUnderAProofLambdaTwin.core.antt

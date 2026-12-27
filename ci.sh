@@ -36,6 +36,8 @@ for cc in gcc clang; do
 done
 clang -std=c17 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all cedar.c -o cedar
 export ASAN_OPTIONS=exitcode=97 UBSAN_OPTIONS=exitcode=98
+clang -std=c17 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all scope_test.c -o scope_test
+./scope_test
 bash tests.sh
 clang -std=c17 -O2 cedar.c -o cedar
 set +x
