@@ -1,24 +1,31 @@
 # Cedar
 
-Independent experimental C17 checker for a small fragment of AnTT syntax.
-The target is an all-C counterpart of [Rattle](https://github.com/anthropics/rattle) within 4,000,000,000 bytes without swap. This is an early kernel prototype. No claim of soundness or compatibility with full AnTT.
+C17 implementation work toward an all-C counterpart to [Rattle](https://github.com/anthropics/rattle). The implemented component is an experimental checker for a subset of the AnTT textual core. It does not compile Rattle programs. The checker has no external library dependencies beyond the C library.
 
-## Run
+## Build
 
-    cc -std=c17 -O2 cedar.c -o cedar
+    cc -std=c17 -Wall -Wextra -O2 cedar.c -o cedar
     ./cedar < examples/basic.antt
-    bash tests.sh
+    ./cedar < examples/nat.antt
+    ./cedar < examples/records.antt
+    ./cedar < examples/path.antt
 
-Exit 0 means the complete input passed this checker. Exit 1 includes parse errors, type errors and resource limits. Treat every other exit as inconclusive. Shell scripts only orchestrate CI. The executable requires the C library.
+Exit 0 means this implementation checked all input declarations. Exit 1 covers diagnostics and limits. Treat any other exit as inconclusive. Axioms are disabled by default. The diagnostic mode `--allow-axioms` reports each declared assumption and marks the result conditional. No proof is supplied for such assumptions.
 
-## Scope
+## Implemented fragment
 
-Two lines per declaration, ASCII identifiers, explicit arguments, dependent functions, lambda checking and numbered predicative universes. Global definitions are transparent, closed, and can only reference earlier declarations. Conversion uses beta reduction and unfolding. No recursion, axioms, proof holes, imports, implicit arguments or pattern matching. The frontend uses de Bruijn indices. Scratch terms are released after each check. The arena, recursion depth, number of definitions and reduction budget have fixed caps. Larger inputs may be refused. No disk paging of definitions yet.
+- Dependent functions, numbered predicative universes, typed local bindings, ascriptions, transparent definitions and substitution with de Bruijn indices.
+- First-order data with closed sort fields and direct recursion. Elimination builds a motive, constructor branches and induction hypotheses. The natural number example relies on computation under a type family.
+- Anonymous dependent records with ordered fields and projections. The records example unpacks an existential package.
+- One-dimensional Path and PathP with interval abstractions, application and both endpoint checks. Conversion is incomplete, especially for neutral terms.
+- Fixed limits on nodes, definitions, names, input size, reduction fuel and recursion. The checker reclaims temporary terms after each declaration. Exceeding a limit is a failure.
 
-## Verification plan
+## Validation
 
-The GitHub Actions job checks the cgroup limits, builds with GCC and Clang and records memory for the job step. Its synthetic corpus is small. Before claiming parity, compare acceptance and rejection against a pinned AnTT version, implement the cubical rules, inductive types, elaboration and libraries, then the Rattle frontend, ownership checks, proof generation, backend and runtime. Validate each against upstream workloads and measure compiler and proof peaks separately. Unsupported inputs must remain errors. A successful CI run only covers the current fixtures.
+The GitHub Actions job bounds compilation and suite execution at 3,984,588,800 bytes with swap disabled. It checks cgroup settings and reads memory.peak. Checkout and artifact transfer run outside the group. Smoke checks run with GCC, Clang and a sanitizer build. The compatibility sweep uses an optimized Clang binary with an explicit assumption flag. Reproduce by checking out upstream commit 3237c1496bb7566637d2bacf51c67d8c984d4e56 as upstream/ and running bash tests.sh and bash corpus.sh after compilation.
 
-## Compatibility report
+The report compatibility.tsv lists every pinned kernel accept/reject input. Closed and conditional acceptances are separate. The type error category requires both the diagnostic kind and declaration name. Rejections for unsupported syntax do not establish correctness. Normal form sidecars, surface fixtures and Rattle programs remain unchecked. A green job is a regression signal. The checker is unaudited and should not be used to certify software.
 
-Each build runs the accept and reject core suites from the pinned upstream checkout. Download compatibility.tsv from Actions. An unsupported rejection is never counted as verified. A matching error kind alone does not verify the failing declaration. Positive verdicts do not check normal form sidecars. This job detects crashes and false acceptance. A green build does not indicate complete compatibility.
+## Remaining work
+
+The full target includes general inductive families, higher inductives, cubical composition, cofibrations, universe polymorphism, elaboration, tactics, library replay, compiler frontend, ownership, intermediate forms, proof generation, code generation and runtime. The current tests give no memory estimate for the full system.

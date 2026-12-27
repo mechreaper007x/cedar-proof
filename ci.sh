@@ -14,6 +14,7 @@ clang -std=c17 -O2 cedar.c -o cedar
 set +x
 ./cedar < upstream/antt/fixtures/accept/core/RussellTwin.core.antt
 bash corpus.sh
+awk -F '\t' '$2=="positive-verdict-only" || $2=="conditional-positive" || $2=="matched-type-error"{print "BASE " $2 " " $1}' compatibility.tsv | sort
 echo "Peak bytes including compilation"
 cat "$group/memory.peak"
 cat "$group/memory.events"

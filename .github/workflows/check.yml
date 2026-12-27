@@ -22,7 +22,7 @@ jobs:
       - run: |
           sudo systemd-run --wait --collect --pipe --uid="$(id -u)" --working-directory="$PWD" -p MemoryMax=3984588800 -p MemorySwapMax=0 /bin/bash ci.sh
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: compatibility
           path: compatibility.tsv
