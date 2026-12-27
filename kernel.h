@@ -463,6 +463,35 @@ static Id endpoint_step(Id x,unsigned env,unsigned d) {
     return side ? side : x;
 }
 static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d);
+/* Decompose two matching neutral spines (APP with same head, or PROJ
+   with same label over matching neutral spines). Never re-expands
+   ROW/PI eta on the base itself, preventing projection ping-pong. */
+static bool equal_spine(Id a,Id b,unsigned env,unsigned d) {
+    if(t[a].k==APP && t[b].k==APP) {
+        Id ha=a, hb=b, xargs[DEPTH], yargs[DEPTH];
+        unsigned nx=0, ny=0;
+        while(t[ha].k==APP && nx<DEPTH) { xargs[nx++]=t[ha].b; ha=t[ha].a; }
+        while(t[hb].k==APP && ny<DEPTH) { yargs[ny++]=t[hb].b; hb=t[hb].a; }
+        if(nx==ny && t[ha].k!=APP && t[hb].k!=APP && equal(ha,hb,d+1)) {
+            Id hty=synth_neutral(ha,env,d+1);
+            if(hty) {
+                for(unsigned i=nx;i--;) {
+                    Term p=t[head(hty,d+1)];
+                    if(p.k!=PI) return false;
+                    if(t[p.a].k==INTERVAL) {
+                        if(!equal(xargs[i],yargs[i],d+1)) return false;
+                    } else if(!equal_at(xargs[i],yargs[i],p.a,env,d+1)) return false;
+                    hty=instantiate(p.b,xargs[i]);
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+    if(t[a].k==PROJ && t[b].k==PROJ && t[a].b==t[b].b)
+        return equal_spine(t[a].a,t[b].a,env,d+1);
+    return false;
+}
 /* Type-directed equality of two well-formed types at (env, ctx).
    Decomposes matching neutral spines before falling back to untyped
    equality so unit/record eta short-circuits before evaluating unused
@@ -479,27 +508,8 @@ static bool equal_type(Id a,Id b,unsigned env,unsigned d) {
     if(ea!=a) { ok=equal_type(ea,b,env,d+1); used=mark; return ok; }
     Id eb=endpoint_step(b,env,d+1);
     if(eb!=b) { ok=equal_type(a,eb,env,d+1); used=mark; return ok; }
-    if(t[a].k==APP && t[b].k==APP) {
-        Id ha=a, hb=b, xargs[DEPTH], yargs[DEPTH];
-        unsigned nx=0, ny=0;
-        while(t[ha].k==APP && nx<DEPTH) { xargs[nx++]=t[ha].b; ha=t[ha].a; }
-        while(t[hb].k==APP && ny<DEPTH) { yargs[ny++]=t[hb].b; hb=t[hb].a; }
-        if(nx==ny && t[ha].k!=APP && t[hb].k!=APP && equal(ha,hb,d+1)) {
-            Id hty=synth_neutral(ha,env,d+1);
-            if(hty) {
-                ok=true;
-                for(unsigned i=nx;i--;) {
-                    Term p=t[head(hty,d+1)];
-                    if(p.k!=PI) { ok=false; break; }
-                    if(t[p.a].k==INTERVAL) {
-                        if(!equal(xargs[i],yargs[i],d+1)) { ok=false; break; }
-                    } else if(!equal_at(xargs[i],yargs[i],p.a,env,d+1)) { ok=false; break; }
-                    hty=instantiate(p.b,xargs[i]);
-                }
-                used=mark;
-                return ok;
-            }
-        }
+    if((t[a].k==APP && t[b].k==APP) || (t[a].k==PROJ && t[b].k==PROJ && t[a].b==t[b].b)) {
+        if(equal_spine(a,b,env,d+1)) { used=mark; return true; }
     }
     if(t[a].k==PI && t[b].k==PI) {
         bool da=t[t[a].a].k==INTERVAL, db=t[t[b].a].k==INTERVAL;
@@ -594,36 +604,8 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
     if(ex!=x) { ok=equal_at(ex,y,ty,env,d+1); used=mark; return ok; }
     Id ey=endpoint_step(y,env,d+1);
     if(ey!=y) { ok=equal_at(x,ey,ty,env,d+1); used=mark; return ok; }
-    if(t[x].k==APP && t[y].k==APP) {
-        Id hx=x, hy=y, xargs[DEPTH], yargs[DEPTH];
-        unsigned nx=0, ny=0;
-        while(t[hx].k==APP && nx<DEPTH) { xargs[nx++]=t[hx].b; hx=t[hx].a; }
-        while(t[hy].k==APP && ny<DEPTH) { yargs[ny++]=t[hy].b; hy=t[hy].a; }
-        if(nx==ny && t[hx].k!=APP && t[hy].k!=APP && equal(hx,hy,d+1)) {
-            Id hty=synth_neutral(hx,env,d+1);
-            if(hty) {
-                ok=true;
-                for(unsigned i=nx;i--;) {
-                    Term p=t[head(hty,d+1)];
-                    if(p.k!=PI) { ok=false; break; }
-                    if(t[p.a].k==INTERVAL) {
-                        if(!equal(xargs[i],yargs[i],d+1)) { ok=false; break; }
-                    } else if(!equal_at(xargs[i],yargs[i],p.a,env,d+1)) { ok=false; break; }
-                    hty=instantiate(p.b,xargs[i]);
-                }
-                used=mark;
-                return ok;
-            }
-        }
-    }
-    if(t[x].k==PROJ && t[y].k==PROJ && t[x].b==t[y].b) {
-        Id tx=synth_neutral(t[x].a,env,d+1);
-        Id ty2=synth_neutral(t[y].a,env,d+1);
-        if(tx && ty2 && equal_type(tx,ty2,env,d+1)) {
-            ok=equal_at(t[x].a,t[y].a,tx,env,d+1);
-            used=mark;
-            return ok;
-        }
+    if((t[x].k==APP && t[y].k==APP) || (t[x].k==PROJ && t[y].k==PROJ && t[x].b==t[y].b)) {
+        if(equal_spine(x,y,env,d+1)) { used=mark; return true; }
     }
     ok=equal(x,y,d+1);
     used=mark;
