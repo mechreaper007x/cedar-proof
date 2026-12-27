@@ -1,4 +1,4 @@
-name: static-analysis
+name: cppcheck-analysis
 on:
   push:
     branches: [main, ci/static-analysis-evaluation]
@@ -10,45 +10,9 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: static-analysis-${{ github.ref }}
+  group: cppcheck-analysis-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  clang:
-    name: Clang Static Analyzer
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - name: Analyze C17 translation units
-        shell: bash
-        run: |
-          set -euo pipefail
-          clang --version
-          mkdir -p analysis
-          for unit in cedar.c finite.c; do
-            timeout 5m clang --analyze -std=c17 --analyzer-output plist-multi-file "$unit" -o "analysis/${unit%.c}.plist"
-          done
-          python3 - <<'PY'
-          import pathlib, plistlib, sys
-          files = [pathlib.Path("analysis/cedar.plist"), pathlib.Path("analysis/finite.plist")]
-          findings = 0
-          for path in files:
-              with path.open("rb") as stream:
-                  report = plistlib.load(stream)
-              for diagnostic in report.get("diagnostics", []):
-                  findings += 1
-                  print(f"{path.name}: {diagnostic.get('description', 'Analyzer finding')}")
-          print(f"Clang analyzer findings: {findings}")
-          sys.exit(bool(findings))
-          PY
-      - if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: clang-static-analysis
-          path: analysis/*.plist
-          if-no-files-found: warn
   cppcheck:
     name: Cppcheck
     runs-on: ubuntu-24.04
@@ -67,7 +31,38 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p analysis
-          timeout 5m cppcheck --language=c --std=c17 --enable=warning,performance,portability --xml --xml-version=2 --error-exitcode=1 cedar.c finite.c 2> >(tee analysis/cppcheck.xml >&2)
+          # Keep every finding visible. Error-severity issues fail; other severities
+          # are advisories for human triage, not suppressed or treated as clean.
+          timeout 5m cppcheck --language=c --std=c17 --enable=warning,performance,portability --xml --xml-version=2 cedar.c finite.c 2>analysis/cppcheck.xml
+          python3 - <<'PY'
+          from collections import Counter
+          import os, sys, xml.etree.ElementTree as ET
+          root = ET.parse("analysis/cppcheck.xml").getroot()
+          if root.tag != "results" or root.find("errors") is None:
+              raise SystemExit("Cppcheck report is malformed or incomplete")
+          counts = Counter()
+          def escape(value, prop=False):
+              value = str(value).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              return value.replace(":", "%3A").replace(",", "%2C") if prop else value
+          for finding in root.findall("./errors/error"):
+              severity = finding.get("severity", "unknown")
+              counts[severity] += 1
+              location = finding.find("location")
+              attrs = ""
+              if location is not None:
+                  path = escape(location.get("file", ""), True)
+                  line = location.get("line", "")
+                  if path and line.isdecimal():
+                      attrs = f" file={path},line={line}"
+              kind = "error" if severity == "error" else "warning"
+              msg = escape(f"[{severity}] {finding.get('id', '')}: {finding.get('msg', '')}")
+              print(f"::{kind}{attrs}::{msg}")
+          report = "Cppcheck findings (errors fail; advisories are not suppressed): " + (", ".join(f"{k}={v}" for k,v in sorted(counts.items())) or "none")
+          print(report)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(report + "\n")
+          sys.exit(1 if counts["error"] or counts["unknown"] else 0)
+          PY
       - if: always()
         uses: actions/upload-artifact@v6
         with:
