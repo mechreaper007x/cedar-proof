@@ -34,8 +34,13 @@ static void next(void) {
     else if(!strncmp(pos,"ℕ",3) || !strncmp(pos,"ℤ",3) || !strncmp(pos,"ℓ",3)) pos+=3;
     else if(!strncmp(pos,"𝔹",4) || !strncmp(pos,"𝕀",4)) pos+=4;
     else if(greek_at(pos)) pos+=2;
-    else if(letter(*pos) || isdigit((unsigned char)*pos)) {
-        do { ++pos; } while(letter(*pos) || isdigit((unsigned char)*pos));
+    else if(letter(*pos)) {
+        do {
+            if(greek_at(pos)) pos+=2;
+            else ++pos;
+        } while(letter(*pos) || isdigit((unsigned char)*pos) || *pos=='\'' || (*pos=='-' && pos[1]!='-') || greek_at(pos));
+    } else if(isdigit((unsigned char)*pos)) {
+        do { ++pos; } while(isdigit((unsigned char)*pos) || letter(*pos));
     } else if(strchr("():=.{};@[]|+,",*pos)) ++pos;
     else fail("unsupported token");
     size_t n=(size_t)(pos-start);
@@ -57,10 +62,10 @@ static void name(Name out) {
 static Id expr(unsigned env,unsigned d);
 static unsigned number(void) {
         if(tok[0]=='0' && tok[1]) fail("leading zero");
-        if(!tok[0] || strspn(tok,"0123456789")!=strlen(tok) || strlen(tok)>5)
+        if(!tok[0] || strspn(tok,"0123456789")!=strlen(tok) || strlen(tok)>8)
             fail("bad universe level");
         unsigned level=(unsigned)strtoul(tok,NULL,10);
-        if(level>=65535) fail("universe limit");
+        if(level>16777216u) fail("universe limit");
         next();
         return level;
 }

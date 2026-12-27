@@ -148,3 +148,7 @@ reject 'data Bad (A : Type 1) : Type 0 where' '  node : (A → Bad A) → Bad A'
 reject 'data Bad : Type 0 where' $'  mk : (xs : Bad) → (xs → Bad) → Bad'
 printf '%s\n' 'U : Type 0' 'U = {}' 'data D : (C : Type 0) → C → Type 1 where' '  mk : (C : Type 0) → (x : C) → D C x' 'good : (x y : U) → D U y' 'good = λ x y. mk U x' | ./cedar
 reject 'data D : (C : Type 0) → C → Type 1 where' $'  mk : (C : Type 0) → (x : C) → D C x\ndata B : Type 0 where\n  t : B\n  f : B\nbad : (x y : B) → D B y\nbad = λ x y. mk B x'
+printf '%s\n' 'up {α} : Type (α + 1)' 'up = Type α' 'atMax : Type 16777216' 'atMax = up {16777215}' 'use-β'"'"' : (A : Type 0) → A → A' 'use-β'"'"' = λ A x. x' | ./cedar
+reject 'over : Type 16777217 → Type 0' 'over = λ A. (B : Type 0) → B'
+reject 'bad : Type 0' 'bad = 0-1'
+printf '%s\n' 'record DepPair (A : Type 0) (B : A → Type 0) : Type 0 where' '  fst : A' '  snd : B fst' 'getSnd : (A : Type 0) (B : A → Type 0) (p : DepPair A B) → B p.fst' 'getSnd = λ A B p. p.snd' | ./cedar

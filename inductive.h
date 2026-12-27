@@ -231,7 +231,7 @@ static Id instantiate_record(Id type) {
     Id root=node(ROW,0,0), end=root;
     for(unsigned i=0;i<s->fields;i++) {
         Id field=s->domain[i];
-        for(unsigned k=0;k<n;k++) field=walk(field,i,true,args[k],0);
+        for(unsigned k=0;k<n;k++) field=walk(field,i+n-1-k,true,args[k],0);
         if(nl) field=subst_levels(field,s->levelatom,lvls,nl,0);
         t[end].a=node(FIELD,field,s->reclabel[i]);
         t[end].b=node(ROW,0,0);

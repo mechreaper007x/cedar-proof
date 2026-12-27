@@ -60,8 +60,8 @@ static unsigned level_intern(unsigned c,unsigned *vars,unsigned *offs,unsigned n
         while(j>0 && mv[j-1]>v) { mv[j]=mv[j-1]; mo[j]=mo[j-1]; --j; }
         mv[j]=v; mo[j]=o;
     }
-    if(c>65535) fail("level limit");
-    for(unsigned i=0;i<mn;i++) if(mo[i]>65535) fail("level limit");
+    if(c>16777217u) fail("level limit");
+    for(unsigned i=0;i<mn;i++) if(mo[i]>16777217u) fail("level limit");
     if(c) for(unsigned i=0;i<mn;i++) if(mo[i]>=c) { c=0; break; }
     for(unsigned i=0;i<level_count;i++) {
         LevelForm *f=&levels[i];
@@ -82,7 +82,11 @@ static unsigned level_shift(unsigned id,unsigned k) {
     if(!k) return id;
     LevelForm *f=&levels[id];
     unsigned vars[LEVEL_VARS], offs[LEVEL_VARS];
-    for(unsigned i=0;i<f->n;i++) { vars[i]=f->var[i]; offs[i]=f->off[i]+k; }
+    if(f->c>UINT32_MAX-k) fail("level limit");
+    for(unsigned i=0;i<f->n;i++) {
+        if(f->off[i]>UINT32_MAX-k) fail("level limit");
+        vars[i]=f->var[i]; offs[i]=f->off[i]+k;
+    }
     return level_intern(f->c+k,vars,offs,f->n);
 }
 static unsigned level_join(unsigned a,unsigned b) {
@@ -249,6 +253,7 @@ static bool scan_vars_set(Id x,unsigned depth,Id *bad,unsigned nbad,unsigned d) 
         for(unsigned i=0;i<nbad;i++) if(bad[i]==rel) return true;
         return false;
     }
+    if(e.k==ELIM) return scan_vars_set(e.a,depth,bad,nbad,d+1);
     if(e.k==U || e.k>=POINT) return false;
     unsigned ad=(e.k==PATH) ? depth+1 : depth;
     unsigned bd=(e.k==PI || e.k==LAM || e.k==LET || e.k==ROW) ? depth+1 : depth;
@@ -264,6 +269,7 @@ static bool mentions_sort(Id x,unsigned decl,unsigned d) {
     if(e.k==CUBE || e.k==PLAM) return mentions_sort(e.b,decl,d+1);
     if(e.k==FIELD || e.k==PROJ) return mentions_sort(e.a,decl,d+1);
     if(e.k==LAPPLY) return mentions_sort(e.a,decl,d+1) || mentions_sort(e.b,decl,d+1);
+    if(e.k==ELIM) return mentions_sort(e.a,decl,d+1);
     if(e.k==U || e.k>=POINT) return false;
     if(e.k!=LAM && mentions_sort(e.a,decl,d+1)) return true;
     return mentions_sort(e.b,decl,d+1);
