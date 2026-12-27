@@ -9,7 +9,7 @@
 
 enum { NODES=1<<22, DEPTH=256, LINE=65536, DEFINITIONS=8192 };
 typedef uint32_t Id;
-enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, GLOBAL, SORT, CTOR, ELIM, PARAM };
+enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, PATH, ENDS, PLAM, AT, POINT, GLOBAL, SORT, CTOR, ELIM, PARAM };
 typedef struct { enum Kind k; Id a,b; } Term;
 static Term t[NODES];
 static Id used=1,ctx[DEPTH];
@@ -38,15 +38,15 @@ static Id walk(Id x, unsigned c, bool sub, Id n, unsigned d) {
         Id v=walk(e.a,c,sub,n,d+1);
         return v==e.a ? x : node(e.k,v,e.b);
     }
-    if(e.k==U || e.k>=GLOBAL) return x;
+    if(e.k==U || e.k>=POINT) return x;
     if(e.k==VAR) {
         if(e.a<c) return x;
         if(sub && e.a==c) return walk(n,0,false,c,d+1);
         if(!sub && e.a>UINT32_MAX-n) fail("index overflow");
         return node(VAR,sub ? e.a-1 : e.a+n,0);
     }
-    Id a=e.k==LAM ? 0 : walk(e.a,c,sub,n,d+1);
-    Id b=walk(e.b,c+(e.k==PI || e.k==LAM || e.k==LET || e.k==ROW),sub,n,d+1);
+    Id a=(e.k==LAM || e.k==PLAM) ? 0 : walk(e.a,c+(e.k==PATH),sub,n,d+1);
+    Id b=walk(e.b,c+(e.k==PI || e.k==LAM || e.k==PLAM || e.k==LET || e.k==ROW),sub,n,d+1);
     return a==e.a && b==e.b ? x : node(e.k,a,b);
 }
 static Id instantiate(Id body,Id arg) {
@@ -55,7 +55,14 @@ static Id instantiate(Id body,Id arg) {
 static Id globals[DEFINITIONS];
 #include "inductive.h"
 static Id head(Id x,unsigned d) {
-    while(t[x].k==APP || t[x].k==GLOBAL || t[x].k==ASC || t[x].k==LET || t[x].k==PROJ) {
+    while(t[x].k==APP || t[x].k==GLOBAL || t[x].k==ASC || t[x].k==LET || t[x].k==PROJ || t[x].k==AT) {
+        if(t[x].k==AT) {
+            step(d);
+            Id fn=head(t[x].a,d+1);
+            if(t[fn].k!=PLAM) return fn==t[x].a ? x : node(AT,fn,t[x].b);
+            x=instantiate(t[fn].b,t[x].b);
+            continue;
+        }
         if(t[x].k==PROJ) {
             step(d);
             Id obj=head(t[x].a,d+1);
@@ -90,8 +97,8 @@ static bool equal(Id x,Id y,unsigned d) {
     if((a.k==ROW || a.k==REC) && (!a.a || !b.a)) return a.a==b.a;
     if(a.k==SORT || a.k==CTOR || a.k==PARAM) return a.b==b.b;
     if(a.k==ELIM) return a.b==b.b && equal(a.a,b.a,d+1);
-    if(a.k==U || a.k==VAR) return a.a==b.a;
-    return (a.k==LAM || equal(a.a,b.a,d+1)) && equal(a.b,b.b,d+1);
+    if(a.k==U || a.k==VAR || a.k==POINT) return a.a==b.a;
+    return (a.k==LAM || a.k==PLAM || equal(a.a,b.a,d+1)) && equal(a.b,b.b,d+1);
 }
 static Id infer(Id x,unsigned env,unsigned d);
 static unsigned universe(Id x,unsigned env,unsigned d) {
@@ -102,6 +109,19 @@ static unsigned universe(Id x,unsigned env,unsigned d) {
 static void check(Id x,Id expected,unsigned env,unsigned d) {
     step(d);
     if(env>=DEPTH) fail("context limit");
+    if(t[x].k==PLAM) {
+        Term path=t[head(expected,0)];
+        if(path.k!=PATH) fail("expected path type");
+        ctx[env]=0; /* Reserved slot denotes an interval variable. */
+        Id body=t[x].b;
+        check(body,path.a,env+1,d+1);
+        Term ends=t[path.b];
+        for(unsigned side=0;side<2;side++) {
+            Id face=instantiate(body,node(POINT,side,0));
+            if(!equal(face,side ? ends.b : ends.a,0)) fail("path boundary mismatch");
+        }
+        return;
+    }
     if(t[x].k==REC) {
         Id row=head(expected,0);
         if(t[row].k!=ROW) fail("expected record type");
@@ -133,6 +153,25 @@ static Id infer(Id x,unsigned env,unsigned d) {
     Term e=t[x];
     switch(e.k) {
     case PARAM: case SORT: case CTOR: case ELIM: case GLOBAL: return e.a;
+    case ENDS: case POINT: case PLAM: fail("invalid interval term");
+    case PATH: {
+        ctx[env]=0;
+        unsigned level=universe(e.a,env+1,d+1);
+        Term ends=t[e.b];
+        for(unsigned side=0;side<2;side++) {
+            Id ty=instantiate(e.a,node(POINT,side,0));
+            check(side ? ends.b : ends.a,ty,env,d+1);
+        }
+        return node(U,level,0);
+    }
+    case AT: {
+        Term path=t[head(infer(e.a,env,d+1),0)];
+        if(path.k!=PATH) fail("expected path");
+        Term r=t[e.b];
+        if(r.k!=POINT && (r.k!=VAR || r.a>=env || ctx[env-1-r.a]))
+            fail("expected dimension");
+        return instantiate(path.a,e.b);
+    }
     case FIELD: case REC: fail("record needs expected type");
     case ROW: {
         unsigned level=0;
@@ -166,7 +205,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
         if(e.a>=65535) fail("universe limit");
         return node(U,e.a+1,0);
     case VAR:
-        if(e.a>=env) fail("free variable");
+        if(e.a>=env || !ctx[env-1-e.a]) fail("expected term variable");
         return walk(ctx[env-1-e.a],0,false,e.a+1,0);
     case PI: {
         unsigned a=universe(e.a,env,d);
@@ -199,13 +238,13 @@ static void next(void) {
     while(*pos==' ') ++pos;
     char *start=pos;
     if(!*pos || !strncmp(pos,"--",2)) { tok[0]=0; return; }
-    if(!strncmp(pos,"→",3)) pos+=3;
+    if(!strncmp(pos,"→",3) || !strncmp(pos,"⟨",3) || !strncmp(pos,"⟩",3)) pos+=3;
     else if(!strncmp(pos,"λ",2)) pos+=2;
     else if(!strncmp(pos,"ℕ",3) || !strncmp(pos,"ℤ",3)) pos+=3;
     else if(!strncmp(pos,"𝔹",4)) pos+=4;
     else if(letter(*pos) || isdigit((unsigned char)*pos)) {
         do { ++pos; } while(letter(*pos) || isdigit((unsigned char)*pos));
-    } else if(strchr("():=.{};",*pos)) ++pos;
+    } else if(strchr("():=.{};@",*pos)) ++pos;
     else fail("unsupported token");
     size_t n=(size_t)(pos-start);
     if(n>=sizeof tok) fail("token too long");
@@ -284,6 +323,24 @@ static Id simple(unsigned env,unsigned d) {
         unsigned level=number();
         return node(U,level,0);
     }
+    if(is("Path") || is("PathP")) {
+        bool dependent=is("PathP");
+        next();
+        Id family;
+        if(dependent) {
+            if(env>=DEPTH) fail("path depth");
+            need("(");
+            if(take("_")) local[env][0]=0;
+            else name(local[env]);
+            if(!is(".") || *pos!=' ') fail("bad path binder");
+            next();
+            family=expr(env+1,d+1);
+            need(")");
+        } else family=walk(atom(env,d+1),0,false,1,0);
+        Id left=atom(env,d+1);
+        Id right=atom(env,d+1);
+        return node(PATH,family,node(ENDS,left,right));
+    }
     if(take("the")) {
         Id type=atom(env,d+1);
         return node(ASC,type,atom(env,d+1));
@@ -314,6 +371,12 @@ static Id atom(unsigned env,unsigned d) {
 static Id expr(unsigned env,unsigned d) {
     step(d);
     if(env>=DEPTH) fail("binder limit");
+    if(take("⟨")) {
+        if(take("_")) local[env][0]=0;
+        else name(local[env]);
+        need("⟩");
+        return node(PLAM,0,expr(env+1,d+1));
+    }
     if(take("let")) {
         Name binder;
         name(binder);
@@ -377,6 +440,20 @@ static Id expr(unsigned env,unsigned d) {
     }
     if(t[root].k==CTOR && args!=data[t[root].b].fields) fail("constructor arity");
     if(t[root].k==ELIM && args!=data[t[root].b].cases+2) fail("eliminator arity");
+    if(take("@")) {
+        Id r;
+        if(is("0") || is("1")) r=node(POINT,number(),0);
+        else {
+            if(!identifier()) fail("expected dimension name");
+            Name key;
+            name(key);
+            unsigned i=env;
+            while(i && strcmp(local[i-1],key)) --i;
+            if(!i) fail("unknown dimension");
+            r=var(env-i);
+        }
+        x=node(AT,x,r);
+    }
     if(take("→")) {
         local[env][0]=0;
         return node(PI,x,expr(env+1,d+1));

@@ -38,3 +38,12 @@ test "$rc" = 1
 reject 'bad : {A : Type 0; x : A}' 'bad = record {A = Type 0; x = Type 0}'
 reject 'bad : {a : Type 1; a : Type 1}' 'bad = record {a = Type 0; a = Type 0}'
 reject 'bad : (r : {A : Type 0; x : A}) → r.A' 'bad = λ r. r.A'
+./cedar < examples/path.antt
+reject "$(head -n3 examples/path.antt)" 'bad : Path Bit low high
+bad = ⟨_⟩ low'
+reject "$(head -n3 examples/path.antt)" 'bad : Path Bit low high
+bad = ⟨_⟩ high'
+reject "$(head -n3 examples/path.antt)" 'bad : Path Bit low low
+bad = ⟨i⟩ i'
+reject "$(head -n5 examples/path.antt)" 'bad : Bit → Bit
+bad = λ x. refl Bit low @ x'

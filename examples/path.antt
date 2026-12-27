@@ -1,0 +1,9 @@
+data Bit : Type 0 where
+  low : Bit
+  high : Bit
+refl : (A : Type 0) → (x : A) → Path A x x
+refl = λ A x. ⟨_⟩ x
+stationary : PathP (i. Bit) low low
+stationary = ⟨i⟩ refl Bit low @ i
+left : (P : Bit → Type 0) → P low → P (stationary @ 0)
+left = λ P x. x
