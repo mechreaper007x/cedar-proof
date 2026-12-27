@@ -8,6 +8,16 @@ cat > scope_test.c <<'C'
 #include "cedar.c"
 #undef main
 int main(void) {
+    /* Deep syntax does not consume a fresh binder at every node. */
+    fuel=STEP_LIMIT;
+    Id term=var(0);
+    for(unsigned i=0;i<DEPTH+32;i++) term=app(term,var(0));
+    Id shifted=walk(term,0,false,1,0);
+    for(unsigned i=0;i<DEPTH+32;i++) {
+        if(t[shifted].k!=APP || t[t[shifted].b].a!=1) return 4;
+        shifted=t[shifted].a;
+    }
+    if(t[shifted].k!=VAR || t[shifted].a!=1) return 5;
     BoundaryScope scope={{0}};
     for(unsigned i=0;i<DEPTH;i++) {
         scope=boundary_push(scope,i%7==0);
