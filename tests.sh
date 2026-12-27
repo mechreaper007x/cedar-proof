@@ -159,3 +159,4 @@ printf '%s\n' 'data Even | Odd : Type 0 where' '  ezero : Even' '  esuc : Odd �
 reject 'data A : Type 0 | B : Type 0 where' '  mk : (B → A) → A'
 reject 'data A : Type 0 | A : Type 0 where' '  mk : A'
 reject 'data A : Type 0 | B : Type 1 where' '  mk : A'
+reject 'data Even | Odd : Type 0 | Third : Type 0 where' '  ezero : Even'

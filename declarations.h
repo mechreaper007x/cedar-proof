@@ -108,6 +108,7 @@ static bool datatype(void) {
     bool has_level=false;
     unsigned shared_level=0;
     unsigned pending_start=0;
+    bool used_shared=false;
     for(;;) {
         if(g->nsorts>=MAX_GROUP_SORTS) fail("mutual sort limit");
         if(count+g->nsorts>=DEFINITIONS) fail("definition limit");
@@ -132,6 +133,7 @@ static bool datatype(void) {
             has_params=true;
         }
         if(take("|")) {
+            used_shared=true;
             snindex[g->nsorts]=0;
             slevel[g->nsorts]=0;
             ++g->nsorts;
@@ -208,7 +210,10 @@ static bool datatype(void) {
         }
         ++g->nsorts;
         pending_start=g->nsorts;
-        if(take("|")) continue;
+        if(take("|")) {
+            if(used_shared) fail("mixed mutual declaration forms");
+            continue;
+        }
         need("where");
         break;
     }
