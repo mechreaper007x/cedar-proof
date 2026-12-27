@@ -994,7 +994,7 @@ int main(int argc,char **argv) {
     init_prim();
     bool more=read_line();
     while(more) {
-        fuel=1000000;
+        fuel=STEP_LIMIT;
         cof_used=0;
         cof_init(&cur_cof,0);
         if(buf[0]==' ') fail("unexpected indentation");

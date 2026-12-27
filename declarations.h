@@ -79,11 +79,27 @@ static void check_face_eq(Id phi,unsigned ndim,Id *prev,unsigned nprev) {
             fail("duplicate boundary face");
     }
 }
-static void check_b_ext(Id x,MutualGroup *g,Id *bad_rec,unsigned nbad_rec,unsigned env_under,unsigned ndim,uint64_t term_mask) {
+/* De Bruijn index zero is the newest boundary binder. Preserve its
+   sort across the full context, including crossings of word boundaries. */
+typedef struct { uint64_t words[(DEPTH+63)/64]; } BoundaryScope;
+static BoundaryScope boundary_push(BoundaryScope scope,bool is_term) {
+    uint64_t carry=is_term;
+    for(unsigned i=0;i<sizeof scope.words/sizeof scope.words[0];i++) {
+        uint64_t next=scope.words[i]>>63;
+        scope.words[i]=(scope.words[i]<<1)|carry;
+        carry=next;
+    }
+    return scope;
+}
+static bool boundary_term_at(BoundaryScope scope,unsigned i) {
+    if(i>=DEPTH) fail("boundary depth limit");
+    return ((scope.words[i/64]>>(i%64))&1u)!=0;
+}
+static void check_b_ext(Id x,MutualGroup *g,Id *bad_rec,unsigned nbad_rec,unsigned env_under,unsigned ndim,BoundaryScope term_mask) {
     if(t[x].k==POINT) fail("dimension used as external term in boundary");
     if(t[x].k==VAR) {
         if(t[x].a<env_under) {
-            if(t[x].a<64 && !((term_mask>>t[x].a)&1ULL)) fail("dimension used as external term in boundary");
+            if(!boundary_term_at(term_mask,t[x].a)) fail("dimension used as external term in boundary");
         } else if(t[x].a<env_under+ndim) {
             fail("dimension used as external term in boundary");
         }
@@ -93,11 +109,11 @@ static void check_b_ext(Id x,MutualGroup *g,Id *bad_rec,unsigned nbad_rec,unsign
     if(nbad_rec && scan_vars_set(x,env_under+ndim,bad_rec,nbad_rec,0))
         fail("boundary external term mentions recursive field");
 }
-static void check_b_dim(Id x,unsigned ndim,unsigned env_under,uint64_t term_mask) {
+static void check_b_dim(Id x,unsigned ndim,unsigned env_under,BoundaryScope term_mask) {
     if(t[x].k==POINT && t[x].a<=1) return;
     if(t[x].k==VAR) {
         if(t[x].a<env_under) {
-            if(t[x].a<64 && ((term_mask>>t[x].a)&1ULL)) fail("expected dimension in boundary");
+            if(boundary_term_at(term_mask,t[x].a)) fail("expected dimension in boundary");
             return;
         }
         if(t[x].a<env_under+ndim) return;
@@ -106,7 +122,7 @@ static void check_b_dim(Id x,unsigned ndim,unsigned env_under,uint64_t term_mask
 }
 /* B5 permits compound tube faces. The ordinary HCOM checker still
    checks each tube against the cap and against overlapping tubes. */
-static void check_tube_face(Id phi,unsigned ndim,unsigned under,uint64_t mask,unsigned d) {
+static void check_tube_face(Id phi,unsigned ndim,unsigned under,BoundaryScope mask,unsigned d) {
     step(d);
     Term f=t[phi];
     switch(f.k) {
@@ -126,14 +142,14 @@ static bool is_exact_param_var(Id x,unsigned param_idx,unsigned nparam,unsigned 
     return t[x].k==VAR && t[x].a==env_under+ndim+nterm+(nparam-1-param_idx);
 }
 /* Enforce CH Def. 3.1 / B1..B6 closed boundary grammar (also on dead faces). */
-static void check_boundary_term(Id m,Id expected_ty,Data *c,MutualGroup *g,unsigned nparam,unsigned nterm,unsigned ndim,Id *bad_rec,unsigned nbad_rec,unsigned env_under,uint64_t term_mask,unsigned d) {
+static void check_boundary_term(Id m,Id expected_ty,Data *c,MutualGroup *g,unsigned nparam,unsigned nterm,unsigned ndim,Id *bad_rec,unsigned nbad_rec,unsigned env_under,BoundaryScope term_mask,unsigned d) {
     step(d);
     if(!m) fail("invalid boundary term");
     Term e=t[m];
     if(e.k==LAM) {
         if(t[expected_ty].k!=PI) fail("unexpected lambda in boundary");
         if((e.a&3u)!=DOM_TERM && (e.a&3u)!=DOM_DIM) fail("invalid lambda binder in boundary");
-        uint64_t nmask=((term_mask<<1)|(((e.a&3u)==DOM_TERM)?1ULL:0ULL));
+        BoundaryScope nmask=boundary_push(term_mask,(e.a&3u)==DOM_TERM);
         check_boundary_term(e.b,t[expected_ty].b,c,g,nparam,nterm,ndim,bad_rec,nbad_rec,env_under+1,nmask,d+1);
         return;
     }
@@ -162,7 +178,7 @@ static void check_boundary_term(Id m,Id expected_ty,Data *c,MutualGroup *g,unsig
         for(Id cur=sc.a;cur;cur=t[cur].b) {
             Term pb=t[t[cur].a];
             check_tube_face(pb.a,ndim,env_under,term_mask,d+1);
-            check_boundary_term(pb.b,expected_ty,c,g,nparam,nterm,ndim,bad_rec,nbad_rec,env_under+1,term_mask<<1,d+1);
+            check_boundary_term(pb.b,expected_ty,c,g,nparam,nterm,ndim,bad_rec,nbad_rec,env_under+1,boundary_push(term_mask,false),d+1);
         }
         check_boundary_term(sc.b,expected_ty,c,g,nparam,nterm,ndim,bad_rec,nbad_rec,env_under,term_mask,d+1);
         return;
@@ -181,7 +197,7 @@ static void check_boundary_term(Id m,Id expected_ty,Data *c,MutualGroup *g,unsig
             if(!is_exact_param_var(fargs[j],j,nparam,nterm,ndim,env_under+1))
                 fail("boundary fcoe parameter mismatch");
         for(unsigned k=0;k<fs->nindex;k++)
-            check_b_ext(fargs[nparam+k],g,bad_rec,nbad_rec,env_under+1,ndim,term_mask<<1);
+            check_b_ext(fargs[nparam+k],g,bad_rec,nbad_rec,env_under+1,ndim,boundary_push(term_mask,false));
         check_boundary_term(ba.b,expected_ty,c,g,nparam,nterm,ndim,bad_rec,nbad_rec,env_under,term_mask,d+1);
         return;
     }
@@ -559,7 +575,7 @@ static bool datatype(void) {
                         unsigned nbad_rec=0;
                         for(unsigned e=0;e<nterm;e++)
                             if(recursive_field_group(c,g,e)) bad_rec[nbad_rec++]=nterm-1-e;
-                        check_boundary_term(mk,result,c,g,nparam,nterm,c->ndim,bad_rec,nbad_rec,0,0,0);
+                        check_boundary_term(mk,result,c,g,nparam,nterm,c->ndim,bad_rec,nbad_rec,0,(BoundaryScope){{0}},0);
                     }
                     if(mentions_ctor_from(mk,g,g->nctors,0)) fail("boundary mentions later constructor");
                     unsigned cmark=cof_used;

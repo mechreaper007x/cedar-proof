@@ -639,7 +639,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
     }
 }
 static void print_nf(const char *key) {
-    fuel=1000000;
+    fuel=STEP_LIMIT;
     cof_init(&cur_cof,0);
     for(unsigned i=0;i<count;i++) {
         if(strcmp(names[i],key)) continue;

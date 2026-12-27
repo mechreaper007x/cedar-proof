@@ -3,7 +3,23 @@ bash -n corpus.sh
 group=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
 test "$(cat "$group/memory.max")" = 3984588800
 test "$(cat "$group/memory.swap.max")" = 0
+cat > scope_test.c <<'C'
+#define main cedar_main
+#include "cedar.c"
+#undef main
+int main(void) {
+    BoundaryScope scope={{0}};
+    for(unsigned i=0;i<DEPTH;i++) {
+        scope=boundary_push(scope,i%7==0);
+        for(unsigned j=0;j<=i;j++)
+            if(boundary_term_at(scope,j)!=((i-j)%7==0)) return 1;
+    }
+    return 0;
+}
+C
 for cc in gcc clang; do
+  "$cc" -std=c17 -Wall -Wextra -Werror -pedantic -O2 scope_test.c -o scope_test
+  ./scope_test
   "$cc" -std=c17 -Wall -Wextra -Werror -pedantic -O2 cedar.c -o cedar
   bash tests.sh
 done
