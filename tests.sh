@@ -164,3 +164,9 @@ printf '%s\n' 'lhs : (A : 𝕀 → Type 0) (B : (i : 𝕀) → A i → Type 0) (
 printf '%s\n' 'data B : Type 0 where' '  t : B' '  f : B' 'hc : B' 'hc = hcom 0 1 B [0 = 0 ↦ z. t] t' 'ok : Path B hc t' 'ok = ⟨_⟩ t' | ./cedar
 reject 'data B : Type 0 where' $'  t : B\n  f : B\nbad : B\nbad = hcom 0 1 B [0 = 0 ↦ z. t] f'
 reject 'bad : (A : Type 0) → 𝕀' 'bad = λ A. coe 0 1 (_. 𝕀) 0'
+reject 'bad : (A : Type 0) → A → A' 'bad = λ A a. hcom 0 1 A [0 = 1 ↦ z. z] a'
+reject 'data N : Type 0 where
+  z : N
+data T : Type 0 | F : N → Type 0 where
+  fnil : F z' 'bad : (r s : 𝕀) (t : T) → Path T (coe r s (_. T) t) t
+bad = λ (r s : 𝕀) t. ⟨_⟩ t'

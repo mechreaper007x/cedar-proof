@@ -878,6 +878,8 @@ static Id infer(Id x,unsigned env,unsigned d) {
         for(Id cur=sys;cur;cur=t[cur].b) {
             Term pb=t[t[cur].a];
             if(t[pb.b].k==INTERVAL || t[pb.b].k==PRETYPE) fail("pretype used as a term");
+            if(t[pb.b].k==POINT || (t[pb.b].k==VAR && (t[pb.b].a==0 || (t[pb.b].a-1<env && !ctx[env-t[pb.b].a]))))
+                fail("expected term variable");
             CofCtx clauses[MAX_DNF];
             unsigned nc=cof_dnf(&base_cof,pb.a,env,clauses,MAX_DNF);
             for(unsigned ci=0;ci<nc;ci++) {

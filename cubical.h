@@ -167,8 +167,11 @@ static Id reduce_coe(Id x,unsigned d) {
     if(e.k==U) return arg;
     if(e.k==SORT) {
         Data *sd=&data[e.b];
-        if(!sd->nparam && !sd->nindex) return arg;
-        return x;
+        if(sd->nparam || sd->nindex) return x;
+        MutualGroup *g=&groups[sd->group_id-1];
+        for(unsigned i=0;i<g->nsorts;i++)
+            if(data[g->sorts[i]].nparam || data[g->sorts[i]].nindex) return x;
+        return arg;
     }
     if(e.k==PI && t[e.a].k!=INTERVAL) {
         Id dom=e.a, cod=e.b;
