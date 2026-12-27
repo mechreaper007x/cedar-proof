@@ -40,6 +40,21 @@ static void pick_named(Id node_id,unsigned env,const char *fallback,Name out) {
     }
     snprintf(out,sizeof(Name),"i%u",env);
 }
+/* The new type binders must not hide a printable free/global name. */
+static bool render_name_taken(const char *name,unsigned env) {
+    for(unsigned j=0;j<env;j++) if(!strcmp(scope[j],name)) return true;
+    for(unsigned j=0;j<count;j++) if(!strcmp(names[j],name)) return true;
+    return false;
+}
+static void pick_type_name(Id node_id,unsigned env,const char *fallback,Name out) {
+    pick_named(node_id,env,fallback,out);
+    if(!render_name_taken(out,env)) return;
+    for(unsigned j=0;j<=DEFINITIONS+DEPTH;j++) {
+        snprintf(out,sizeof(Name),"v%u_%u",env,j);
+        if(!render_name_taken(out,env)) return;
+    }
+    fail("normal binder name limit");
+}
 static void pick_dim_name(Id node_id,unsigned env,Name out) {
     pick_named(node_id,env,"z",out);
 }
@@ -91,11 +106,32 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         return;
     case PI: {
         Id zero=0;
-        if(t[e.a].k==INTERVAL || scan_vars_set(e.b,0,&zero,1,0)) fail("unsupported normal form");
+        bool dependent=scan_vars_set(e.b,0,&zero,1,0);
         if(precedence) putchar('(');
-        render(e.a,env,1,d+1);
-        fputs(" → ",stdout);
-        render(walk(e.b,0,true,0,0),env,0,d+1);
+        if(dependent) {
+            if(env>=DEPTH) fail("normal binder limit");
+            Id dom=head(e.a,0);
+            enum DomSort ds=dom_sort(dom);
+            if(ds==DOM_PROOF) fail("unsupported normal form");
+            Name binder;
+            pick_type_name(id,env,"x",binder);
+            putchar('(');
+            fprint_name(binder);
+            fputs(" : ",stdout);
+            render(e.a,env,0,d+1);
+            fputs(") → ",stdout);
+            strcpy(scope[env],binder);
+            Id saved=ctx[env];
+            CofCtx saved_cof=cof_push_env(env);
+            ctx[env]=(ds==DOM_DIM) ? 0 : e.a;
+            render(e.b,env+1,0,d+1);
+            ctx[env]=saved;
+            cur_cof=saved_cof;
+        } else {
+            render(e.a,env,1,d+1);
+            fputs(" → ",stdout);
+            render(walk(e.b,0,true,0,0),env,0,d+1);
+        }
         if(precedence) putchar(')');
         return;
     }
@@ -309,10 +345,9 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             fputs("Ext (",stdout);
             step(d);
             if(env>=DEPTH) fail("normal binder limit");
-            for(unsigned j=0;j<env;j++)
-                if(!strcmp(scope[j],"i")) fail("shadowing in normal form");
-            fputs("i. ",stdout);
-            strcpy(scope[env],"i");
+            pick_type_name(id,env,"i",scope[env]);
+            fprint_name(scope[env]);
+            fputs(". ",stdout);
             Id saved=ctx[env];
             CofCtx saved_cof=cof_push_env(env);
             ctx[env]=0;
@@ -323,20 +358,26 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             if(precedence) putchar(')');
             return;
         }
+        if(!ends.a || !ends.b) fail("unsupported normal form");
         if(precedence) putchar('(');
-        fputs("Path ",stdout);
-        {
+        Id zero=0;
+        if(scan_vars_set(e.a,0,&zero,1,0)) {
+            fputs("PathP (",stdout);
             step(d);
             if(env>=DEPTH) fail("normal binder limit");
-            for(unsigned j=0;j<env;j++)
-                if(!strcmp(scope[j],"i")) fail("shadowing in normal form");
-            strcpy(scope[env],"i");
+            pick_type_name(id,env,"i",scope[env]);
+            fprint_name(scope[env]);
+            fputs(". ",stdout);
             Id saved=ctx[env];
             CofCtx saved_cof=cof_push_env(env);
             ctx[env]=0;
-            render(e.a,env+1,2,d+1);
+            render(e.a,env+1,0,d+1);
             cur_cof=saved_cof;
             ctx[env]=saved;
+            putchar(')');
+        } else {
+            fputs("Path ",stdout);
+            render(walk(e.a,0,true,0,0),env,2,d+1);
         }
         putchar(' ');
         render(ends.a,env,2,d+1);

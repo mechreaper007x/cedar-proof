@@ -410,11 +410,13 @@ static Id simple(unsigned env,unsigned d) {
         bool dependent=is("PathP");
         next();
         Id family;
+        Name hname={0};
         if(dependent) {
             if(env>=DEPTH) fail("path depth");
             need("(");
             if(take("_")) local[env][0]=0;
             else name(local[env]);
+            strcpy(hname,local[env]);
             if(!is(".") || *pos!=' ') fail("bad path binder");
             next();
             family=expr(env+1,d+1);
@@ -422,7 +424,9 @@ static Id simple(unsigned env,unsigned d) {
         } else family=walk(atom(env,d+1),0,false,1,0);
         Id left=v_arg(env,d+1);
         Id right=v_arg(env,d+1);
-        return node(PATH,family,node(ENDS,left,right));
+        Id res=node(PATH,family,node(ENDS,left,right));
+        if(hname[0]) node_hint[res]=(uint16_t)(intern_label(hname)+1);
+        return res;
     }
     if(take("coe") || is("fcoe")) {
         bool is_fcoe=is("fcoe");

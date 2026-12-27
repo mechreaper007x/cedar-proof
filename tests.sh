@@ -331,3 +331,34 @@ EOF
 }
 indexed_error hi 'constructor index mismatch'
 indexed_error Bit 'type mismatch'
+
+# Named dependent products and paths are rendered with their scopes intact.
+test "$(./cedar --nf depTy <<'EOF'
+depTy : (A : Type 0) (P : A → Type 0) → Type 0
+depTy = λ A P. (x : A) → P x
+EOF
+)" = 'λ A P. (x : A) → P x'
+test "$(./cedar --nf shadowTy <<'EOF'
+shadowTy : (A : Type 0) (P : A → Type 0) → A → Type 0
+shadowTy = λ A P x. (x : A) → P x
+EOF
+)" = "λ A P x. (x' : A) → P x'"
+test "$(./cedar --nf depPath <<'EOF'
+depPath : (A : 𝕀 → Type 0) → A 0 → A 1 → Type 0
+depPath = λ A a b. PathP (j. A j) a b
+EOF
+)" = 'λ A a b. PathP (j. A j) a b'
+test "$(./cedar --nf arrowTy <<'EOF'
+arrowTy : Type 0 → Type 0
+arrowTy = λ A. A → A
+EOF
+)" = 'λ A. A → A'
+test "$(./cedar --nf constPath <<'EOF'
+constPath : (A : Type 0) → A → Type 0
+constPath = λ A a. Path A a a
+EOF
+)" = 'λ A a. Path A a a'
+reject 'data Bit : Type 0 where
+  low : Bit
+  high : Bit' 'bad : PathP (i. Bit) low high
+bad = ⟨i⟩ low'
