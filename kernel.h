@@ -839,66 +839,101 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
     }
 }
 static Id endpoint_step(Id x,unsigned env,unsigned d) {
+    step(d);
+    if(t[x].k==APP) {
+        Id ha=head(t[x].a,d+1);
+        Id r0=endpoint_step(ha,env,d+1);
+        if(r0!=ha) return app(r0,t[x].b);
+        return x;
+    }
+    if(t[x].k==PROJ) {
+        Id ha=head(t[x].a,d+1);
+        Id r0=endpoint_step(ha,env,d+1);
+        if(r0!=ha) return node(PROJ,r0,t[x].b);
+        return x;
+    }
     if(t[x].k==COE || t[x].k==FCOE) {
         Term ba=t[t[x].b];
-        Id r0=endpoint_step(head(ba.b,d+1),env,d+1);
-        if(r0!=ba.b) return copy_hint(node(t[x].k,t[x].a,node(ENDS,ba.a,r0)),x);
+        Id hb=head(ba.b,d+1);
+        Id r0=endpoint_step(hb,env,d+1);
+        if(r0!=hb) return copy_hint(node(t[x].k,t[x].a,node(ENDS,ba.a,r0)),x);
         return x;
     }
     if(t[x].k==TCOE) {
         Term sa=t[t[x].b];
-        Id r0=endpoint_step(head(sa.b,d+1),env,d+1);
-        if(r0!=sa.b) return copy_hint(node(TCOE,t[x].a,node(ENDS,sa.a,r0)),x);
+        Id hb=head(sa.b,d+1);
+        Id r0=endpoint_step(hb,env,d+1);
+        if(r0!=hb) return copy_hint(node(TCOE,t[x].a,node(ENDS,sa.a,r0)),x);
         return x;
     }
     if(t[x].k==VPROJ) {
         Term ra=t[t[x].a], b_ep=t[t[x].b], ep=t[b_ep.b];
-        Id r0=endpoint_step(head(ep.b,d+1),env,d+1);
-        if(r0!=ep.b) return make_vproj(ra.a,ra.b,b_ep.a,ep.a,r0);
+        Id hb=head(ep.b,d+1);
+        Id r0=endpoint_step(hb,env,d+1);
+        if(r0!=hb) return make_vproj(ra.a,ra.b,b_ep.a,ep.a,r0);
         return x;
     }
     if(t[x].k==CAP) {
         Term rs=t[t[x].a], a_sc=t[t[x].b], sc=t[a_sc.b];
-        Id ep=endpoint_step(head(sc.b,d+1),env,d+1);
-        if(ep!=sc.b) return make_cap(rs.a,rs.b,a_sc.a,sc.a,ep);
+        Id hb=head(sc.b,d+1);
+        Id ep=endpoint_step(hb,env,d+1);
+        if(ep!=hb) return make_cap(rs.a,rs.b,a_sc.a,sc.a,ep);
         return x;
     }
     if(t[x].k==OUT_S) {
         Id sty=synth_neutral(t[x].a,env,d+1);
-        if(!sty) return x;
-        sty=head(sty,d+1);
-        if(t[sty].k!=SUB) return x;
-        Term pu=t[t[sty].b];
-        if(cof_entails(&cur_cof,pu.a,env)) return pu.b;
+        if(sty) {
+            sty=head(sty,d+1);
+            if(t[sty].k==SUB) {
+                Term pu=t[t[sty].b];
+                if(cof_entails(&cur_cof,pu.a,env)) return pu.b;
+            }
+        }
+        Id ha=head(t[x].a,d+1);
+        Id r0=endpoint_step(ha,env,d+1);
+        if(r0!=ha) return node(OUT_S,r0,0);
         return x;
     }
     if(t[x].k!=AT) return x;
     Id r=t[x].b;
     if(t[r].k==ENDS) {
         Id pty=synth_neutral(t[x].a,env,d+1);
-        if(!pty) return x;
-        Term path=t[head(pty,d+1)];
-        if(path.k!=CUBE) return x;
-        Id csys=t[path.b].b;
-        if(!csys) return x;
-        for(Id cur=csys;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
-            Term pb=t[t[cur].a];
-            Id phi=cube_at(pb.a,r,path.a+1);
-            if(cof_entails(&cur_cof,phi,env)) return cube_at(pb.b,r,path.a+1);
+        if(pty) {
+            Term path=t[head(pty,d+1)];
+            if(path.k==CUBE) {
+                Id csys=t[path.b].b;
+                if(csys) {
+                    for(Id cur=csys;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
+                        Term pb=t[t[cur].a];
+                        Id phi=cube_at(pb.a,r,path.a+1);
+                        if(cof_entails(&cur_cof,phi,env)) return cube_at(pb.b,r,path.a+1);
+                    }
+                }
+            }
         }
+        Id ha=head(t[x].a,d+1);
+        Id r0=endpoint_step(ha,env,d+1);
+        if(r0!=ha) return node(AT,r0,r);
         return x;
     }
     int side=-1;
     if(cof_dims_equal(&cur_cof,r,node(POINT,0,0),env)) side=0;
     else if(cof_dims_equal(&cur_cof,r,node(POINT,1,0),env)) side=1;
-    if(side<0) return x;
-    Id pty=synth_neutral(t[x].a,env,d+1);
-    if(!pty) return x;
-    Term path=t[head(pty,d+1)];
-    if(path.k!=PATH) return x;
-    Term ends=t[path.b];
-    Id end_val=side ? ends.b : ends.a;
-    return end_val ? end_val : x;
+    if(side>=0) {
+        Id pty=synth_neutral(t[x].a,env,d+1);
+        if(pty) {
+            Term path=t[head(pty,d+1)];
+            if(path.k==PATH) {
+                Term ends=t[path.b];
+                Id end_val=side ? ends.b : ends.a;
+                if(end_val) return end_val;
+            }
+        }
+    }
+    Id ha=head(t[x].a,d+1);
+    Id r0=endpoint_step(ha,env,d+1);
+    if(r0!=ha) return node(AT,r0,r);
+    return x;
 }
 static bool sys_covered(Id sys,unsigned env,unsigned d);
 static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d);
