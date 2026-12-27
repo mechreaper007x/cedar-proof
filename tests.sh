@@ -141,3 +141,5 @@ reject 'id {α} : (A : Type α) → A → A' $'id = λ A x. x\nbad : (A : Type 0
 reject 'id {α} : (A : Type α) → A → A' $'id = λ A x. x\nbad : (A : Type 0) → A → A\nbad = id {0, 1}'
 reject 'bad {} : Type 1' 'bad = Type 0'
 reject 'mono : Type 1' $'mono = Type 0\nbad : Type 1\nbad = mono {0}'
+reject 'id {α} : Type (α + 1)' $'id = Type α\nbad : Type 1\nbad = (id) {0}'
+printf '%s\n' 'data List {α} (A : Type α) : Type α where' '  nil : List A' '  cons : A → List A → List A' 'append {α} : (A : Type α) → List {α} A → List {α} A → List {α} A' 'append = λ A xs ys. elim List {α, α} A (λ _. List {α} A) ys (λ x xs zs. cons x zs) xs' | ./cedar

@@ -252,10 +252,11 @@ static Id level_args(Id head) {
     return node(LAPPLY,head,chain);
 }
 static Id spine(unsigned env,unsigned d) {
+    bool allow_levels=!is("(");
     Id x=atom(env,d+1);
     unsigned args=0;
     Id root=x;
-    if(is("{")) x=level_args(x);
+    if(allow_levels && is("{")) x=level_args(x);
     while(is("(") || is("{") || is("0") || is("1") || (identifier() && !is("in"))) {
         Id arg=atom(env,d+1);
         if(t[arg].k==CTOR && data[t[arg].b].fields) fail("constructor arity");

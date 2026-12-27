@@ -26,6 +26,20 @@ static void level_binders(Data *s,unsigned *saved) {
         if(take(",") && is("}")) fail("trailing comma in level parameter list");
     }
 }
+static Id wrap_sort_levels(Id x,Id sort,Data *s,unsigned d) {
+    step(d);
+    if(t[x].k==APP) {
+        Id a=wrap_sort_levels(t[x].a,sort,s,d+1);
+        return a==t[x].a ? x : node(APP,a,t[x].b);
+    }
+    if(x==sort && s->nlevel) {
+        Id chain=0;
+        for(unsigned i=s->nlevel;i--;)
+            chain=node(ENDS,node(LEVEL,level_var(s->levelatom[i]),0),chain);
+        return node(LAPPLY,sort,chain);
+    }
+    return x;
+}
 /* One sort with a telescope of uniform parameters and an index
    telescope at one declared level. External fields are ambient
    types over the parameters and earlier external fields (universes
@@ -186,6 +200,7 @@ static bool datatype(void) {
                         fail("index mentions its own sort");
                 }
                 if(formation(field,s->nparam+f,0)==LARGE) fail("recursive field is a pretype");
+                field=wrap_sort_levels(field,sort,s,0);
             } else {
                 if(mentions_sort(field,sortIndex,0)) fail("field mentions its own sort");
                 if(scan_vars_set(field,0,bad,nbad,0))
@@ -227,7 +242,7 @@ static bool datatype(void) {
                     fail("result index mentions its own sort");
             }
             if(formation(result,s->nparam+f,0)==LARGE) fail("wrong constructor result");
-            c->result=result;
+            c->result=wrap_sort_levels(result,sort,s,0);
         }
         globals[count]=node(CTOR,type,count);
         ++count;
