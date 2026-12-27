@@ -1570,12 +1570,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                     nclv=collect_levels(clvl,clvls,FIELDS);
                     if(nclv!=o->nlevel) fail("level argument arity");
                 } else if(o->nlevel) {
-                    Id wargs0[2*FIELDS], whead0=0, wlvl0=0;
-                    appl_args(head(expected,0),wargs0,2*FIELDS,&whead0,&wlvl0);
-                    if(wlvl0) {
-                        nclv=collect_levels(wlvl0,clvls,FIELDS);
-                        if(nclv!=o->nlevel) fail("level argument arity");
-                    } else fail("level argument arity");
+                    fail("level argument arity");
                 }
                 Id pvals[FIELDS], fvals[FIELDS];
                 for(unsigned j=0;j<o->nparam;j++) {
