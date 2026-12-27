@@ -476,6 +476,33 @@ static Id reduce_tcoe(Id x,unsigned d) {
     Data *sd=&data[t[lhead].b];
     if(np!=sd->nparam) return x;
     Id v=head(arg,d+1);
+    if(t[v].k==HCOM) {
+        Term urs=t[t[v].a], a_sc=t[t[v].b], sc=t[a_sc.b];
+        Id u=urs.a, w=urs.b, sys=sc.a, cap=sc.b;
+        Id e_in[FIELDS], e_out[FIELDS], ps_s[FIELDS];
+        unsigned ni=0;
+        for(Id cur=idx_chain;cur;cur=t[cur].b) {
+            if(t[cur].k!=ENDS || ni>=FIELDS) return x;
+            e_in[ni++]=t[cur].a;
+        }
+        if(ni!=sd->nindex) return x;
+        for(unsigned j=0;j<sd->nparam;j++) ps_s[j]=instantiate(pargs[j],s);
+        mcoe_indices(r,s,sd,pargs,e_in,e_out,d+1,node_hint[x]);
+        Id out_ty=build_sort_app(lhead,sd,lvlchain,ps_s,e_out);
+        Id r1=walk(r,0,false,1,d+1), s1=walk(s,0,false,1,d+1);
+        Id sl1=walk(sort_line,1,false,1,d+1), idx1=walk(idx_chain,0,false,1,d+1);
+        Id nsys=0, *tail=&nsys;
+        for(Id cur=sys;cur;cur=t[cur].b) {
+            Term pb=t[t[cur].a];
+            Id tc=make_tcoe(r1,s1,sl1,idx1,pb.b);
+            node_hint[tc]=node_hint[x];
+            *tail=copy_hint(node(HCOM_SYS,node(ENDS,pb.a,tc),0),cur);
+            tail=&t[*tail].b;
+        }
+        Id ncap=make_tcoe(r,s,sort_line,idx_chain,cap);
+        node_hint[ncap]=node_hint[x];
+        return make_hcom(u,w,out_ty,nsys,ncap);
+    }
     if(t[v].k==FCOE) {
         Term urs=t[t[v].a], uba=t[t[v].b];
         Id u=urs.a, w=urs.b, fline=uba.a, inner=uba.b;

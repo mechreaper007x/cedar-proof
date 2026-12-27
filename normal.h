@@ -194,9 +194,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             if(env>=DEPTH) fail("normal binder limit");
             if(e.k==PLAM && e.a==0 && node_hint[id]) pick_dim_name(id,env,scope[env]);
             else if(e.k==PLAM && e.a==0) {
-                bool i_taken=false;
-                for(unsigned j=0;j<env;j++) if(!strcmp(scope[j],"i")) { i_taken=true; break; }
-                if(i_taken) pick_named(id,env,"x",scope[env]);
+                if(env>0) pick_named(id,env,"x",scope[env]);
                 else strcpy(scope[env],"i");
             } else if(i<18) snprintf(scope[env],sizeof(Name),"%c",'i'+(int)i);
             else snprintf(scope[env],sizeof(Name),"i%u",i);
