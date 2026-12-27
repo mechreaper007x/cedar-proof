@@ -28,10 +28,10 @@ Exit 0 means this implementation checked all input declarations. Exit 1 covers d
 ## Implemented fragment
 
 - Dependent functions, numbered predicative universes, typed local bindings, ascriptions, transparent definitions and substitution with de Bruijn indices.
-- First-order data with a telescope of uniform parameters and an index telescope at one declared level. External field types and index terms are checked over the parameters and earlier external fields only: each such universe is absorbed by the declared level, this sort is not mentioned, and earlier recursive fields are not referenced. Constructor results must apply the sort to the uniform parameters in order. Elimination builds a motive over the indices, constructor branches with induction hypotheses at each recursive field's own indices, and the index arguments; constructor applications are checked by verifying their result indices against the expected sort application. Mutual sorts, level parameters, dimension parameters, boundary faces and infinitary fields are refused. The natural number example relies on computation under a type family.
+- First-order data with a telescope of uniform parameters and an index telescope at one declared level. External field types and index terms are checked over the parameters and earlier external fields only: each such universe is absorbed by the declared level, this sort is not mentioned, and earlier recursive fields are not referenced. Constructor results must apply the sort to the uniform parameters in order. Elimination builds a motive over the indices, constructor branches with induction hypotheses at each recursive field's own indices, and the index arguments; constructor applications are checked by verifying their result indices against the expected sort application. The checker also handles selected mutual declarations, universe parameters, dimension binders and constructor boundaries. The boundary checker distinguishes constructor faces from the compound conditions of composition tubes. The natural number example relies on computation under a type family.
 - Anonymous dependent records with ordered fields, flat dependent products, projections and eta conversion. The records example unpacks an existential package.
 - Declared nominal records over uniform parameters. Field types are checked over the parameters and earlier fields before the record name exists, and each field universe must be absorbed by the declared level (l_A ≤ l). A declared record converts neither to an anonymous row nor to another declared record with the same fields. Level parameters and anonymous parameters are refused.
-- Path and PathP with both endpoint checks. Dimension functions are distinct from ordinary types. Unary Ext supports explicit endpoint faces. Higher-dimensional Ext currently supports empty face systems. Conversion is incomplete, especially for neutral terms.
+- Path and PathP with both endpoint checks. Dimension functions are distinct from ordinary types. Unary Ext supports explicit endpoint faces. Higher-dimensional Ext includes partial face systems and checks coverage where needed. Conversion is incomplete, especially for neutral terms.
 - Fixed limits on nodes, definitions, names, input size, reduction fuel and recursion. The checker reclaims temporary terms after each declaration. Exceeding a limit is a failure.
 
 ## Validation
@@ -42,9 +42,9 @@ The report compatibility.tsv lists every pinned kernel accept/reject input. Clos
 
 ## Remaining work
 
-The full target includes general inductive families, higher inductives, cubical composition, cofibrations, universe polymorphism, elaboration, tactics, library replay, compiler frontend, ownership, intermediate forms, proof generation, code generation and runtime. The current tests give no memory estimate for the full system.
+Work remains on general inductive families, higher inductives, cubical composition, cofibrations and universe polymorphism. The full toolchain also needs elaboration, tactics, library replay, ownership checking, proof generation, a general compiler and a runtime. The current tests give no memory estimate for the full system.
 
-CI checks each outcome in baseline.txt individually. The baseline includes 808 closed positive verdicts, 72 conditional positive verdicts and 545 matching diagnostics at the expected declaration. Any missing or changed entry fails the build even when total coverage improves.
+CI checks each outcome in baseline.txt individually. The [reference run](https://github.com/mechreaper007x/cedar-proof/actions/runs/52152387509) checked 2,291 core fixtures and matched 76 normal forms. It left 183 valid fixtures unsupported and 618 rejections unconfirmed. The baseline includes 857 closed positive verdicts, 74 conditional positive verdicts and 559 matching diagnostics at the expected declaration. Any missing or changed entry fails the build even when total coverage improves.
 
 ## Finite program compiler
 

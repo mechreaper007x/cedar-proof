@@ -170,3 +170,15 @@ reject 'data N : Type 0 where
 data T : Type 0 | F : N → Type 0 where
   fnil : F z' 'bad : (r s : 𝕀) (t : T) → Path T (coe r s (_. T) t) t
 bad = λ (r s : 𝕀) t. ⟨_⟩ t'
+
+# Test both sides of the data field limit, including in sanitizer builds.
+wide_data() {
+    printf '%s\n' 'data Bit : Type 0 where' '  low : Bit' 'data Many : Type 0 where'
+    printf '  pack : '
+    for ((i=0;i<$1;i++)); do printf 'Bit → '; done
+    printf 'Many\n'
+}
+wide_data 64 | ./cedar
+rc=0
+wide_data 65 | ./cedar || rc=$?
+test "$rc" = 1
