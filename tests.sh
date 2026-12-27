@@ -47,3 +47,5 @@ reject "$(head -n3 examples/path.antt)" 'bad : Path Bit low low
 bad = ⟨i⟩ i'
 reject "$(head -n5 examples/path.antt)" 'bad : Bit → Bit
 bad = λ x. refl Bit low @ x'
+printf '%s\n' 'keep : (A : Type 0) (a b : A)' '  → A' 'keep =' '  λ A a b. b' | ./cedar
+reject 'bad : (A B : Type 0) (a b : A) → B' 'bad = λ A B a b. b'

@@ -405,25 +405,41 @@ static Id expr(unsigned env,unsigned d) {
     if(is("(")) {
         char *saved=pos;
         next();
-        if(identifier() && !is("Type") && !is("let") && !is("the") && !is("elim")) {
-            Name s;
-            name(s);
-            if(take(":")) {
-                Id domain=expr(env,d+1);
-                need(")");
-                bool group=!take("→");
-                if(group) {
-                    char *again=pos;
-                    need("(");
-                    Name first;
-                    name(first);
-                    if(!is(":")) fail("missing arrow");
-                    pos=again;
-                    strcpy(tok,"(");
-                }
-                strcpy(local[env],s);
-                return node(PI,domain,expr(env+1,d+1));
+        unsigned width=0;
+        while(identifier() && !is("Type") && !is("in") && !is("let") && !is("the") && !is("elim")) {
+            ++width;
+            next();
+        }
+        if(width && take(":")) {
+            if(width>=DEPTH-env) fail("parameter group limit");
+            Id domain=expr(env,d+1);
+            need(")");
+            char *after=pos;
+            Name token;
+            strcpy(token,tok);
+            pos=saved;
+            next();
+            for(unsigned j=0;j<width;j++) {
+                if(take("_")) local[env+j][0]=0;
+                else name(local[env+j]);
             }
+            pos=after;
+            strcpy(tok,token);
+            if(!take("→")) {
+                char *again=pos;
+                need("(");
+                if(!identifier()) fail("missing arrow");
+                while(identifier()) next();
+                if(!is(":")) fail("missing arrow");
+                pos=again;
+                strcpy(tok,"(");
+            }
+            Id body=expr(env+width,d+1);
+            while(width) {
+                --width;
+                body=pi(width ? walk(domain,0,false,width,0) : domain,body);
+            }
+            return body;
         }
         pos=saved;
         strcpy(tok,"(");
@@ -460,23 +476,7 @@ static Id expr(unsigned env,unsigned d) {
     }
     return x;
 }
-static bool read_line(void) {
-    for(;;) {
-        int c;
-        size_t n=0;
-        while((c=getchar())!=EOF && c!='\n') {
-            if(c<32 || n>=LINE-1) fail("bad input line");
-            buf[n++]=(char)c;
-        }
-        if(ferror(stdin)) fail("input error");
-        if(!n && c==EOF) return false;
-        ++line;
-        buf[n]=0;
-        pos=buf;
-        next();
-        if(tok[0]) return true;
-    }
-}
+#include "layout.h"
 #include "declarations.h"
 int main(int argc,char **argv) {
     bool open=argc==2 && !strcmp(argv[1],"--allow-axioms");

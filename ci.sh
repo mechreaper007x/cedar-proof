@@ -7,6 +7,10 @@ for cc in gcc clang; do
   "$cc" -std=c17 -Wall -Wextra -Werror -pedantic -O2 cedar.c -o cedar
   bash tests.sh
 done
+clang -std=c17 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all cedar.c -o cedar
+export ASAN_OPTIONS=exitcode=97 UBSAN_OPTIONS=exitcode=98
+bash tests.sh
+clang -std=c17 -O2 cedar.c -o cedar
 set +x
 ./cedar < upstream/antt/fixtures/accept/core/RussellTwin.core.antt
 bash corpus.sh
