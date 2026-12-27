@@ -381,3 +381,43 @@ reject 'data Bit : Type 0 where
   low : Bit
   high : Bit' 'bad : PathP (i. Bit) low high
 bad = ⟨i⟩ low'
+
+# HU2, generic endpoints with no composite faces. The H tube on r=s
+# is essential: without it the proposed result fails the coercion
+# identity extent. Use a path check independent of the upstream Sub.
+hu2_generic() {
+    cat <<EOF
+move : (A : 𝕀 → Type 0) (u v k : 𝕀) (m : hcom u k (Type 0) [] (A u)) →
+  Path (hcom v k (Type 0) [] (A v))
+    (coe u v (x. hcom x k (Type 0) [] (A x)) m)
+    (let P : A v = hcom u v (A v) []
+       (coe u v (x. A x) (hcom k u (A u) [] (cap u k (A u) [] m))) in
+     box v k (A v) [] (hcom v k (A v) [$1] P))
+move = λ A (u v k : 𝕀) m. ⟨_⟩ coe u v (x. hcom x k (Type 0) [] (A x)) m
+EOF
+}
+hu2_generic 'u = v ↦ z. hcom k z (A u) [] (cap u k (A u) [] m)' | ./cedar
+rc=0
+msg=$(hu2_generic '' | ./cedar 2>&1) || rc=$?
+test "$rc" = 1
+[[ $msg == *': path boundary mismatch [move]' ]]
+
+# A face absent at the source but true at the target requires Q (not
+# just transport along the target tube). All other faces are absent.
+hu2_new_face() {
+    local side=$1
+    cat <<EOF
+move : (B : 𝕀 → 𝕀 → Type 0) (m : hcom 0 1 (Type 0) [] (B 0 0)) →
+  Path (B 1 1)
+    (coe 0 1 (x. hcom 0 1 (Type 0) [x = 1 ↦ z. B x z] (B x 0)) m)
+    (let P : B 1 0 = hcom 0 1 (B 1 0) []
+       (coe 0 1 (x. B x 0) (hcom 1 0 (B 0 0) [] (cap 0 1 (B 0 0) [] m))) in
+     $side)
+move = λ B m. ⟨_⟩ coe 0 1 (x. hcom 0 1 (Type 0) [x = 1 ↦ z. B x z] (B x 0)) m
+EOF
+}
+hu2_new_face 'hcom 0 1 (B 1 1) [] (coe 0 1 (z. B 1 z) P)' | ./cedar
+rc=0
+msg=$(hu2_new_face 'coe 0 1 (z. B 1 z) P' | ./cedar 2>&1) || rc=$?
+test "$rc" = 1
+[[ $msg == *': path boundary mismatch [move]' ]]

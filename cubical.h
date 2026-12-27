@@ -394,9 +394,9 @@ static Id swap01(Id x,unsigned base,unsigned d) {
     Id b=swap01(e.b,base+(e.k==PI || e.k==LAM || e.k==LET || e.k==ROW),d+1);
     return (a==e.a && b==e.b) ? x : node(e.k,a,b);
 }
-/* HU2 with distinct constant endpoints on both axes. Only stable
-   faces or faces absent at the target are handled here. If a new
-   face appears, Q needs the general correction and we stay stuck. */
+/* Fast path for HU2 with distinct constant endpoints on both axes.
+   Keep the established stable/dead-face normal forms. The general rule
+   below handles variable endpoints and newly appearing target faces. */
 static bool live_face(Id phi,unsigned d) {
     unsigned mark=cof_used;
     CofCtx *clauses=cof_alloc(MAX_DNF);
@@ -419,7 +419,7 @@ static Id return_to_cap(Id j,Id k,Id line,Id value,Id hint,unsigned d) {
     Id v=copy_hint(make_coe(k,var(0),line1,walk(value,0,false,1,d+1)),hint);
     return copy_hint(make_coe(var(0),j,line1,v),hint);
 }
-static Id coe_composite(Id x,Id A,Id r,Id s,Id m,unsigned d) {
+static Id coe_composite_fixed(Id x,Id A,Id r,Id s,Id m,unsigned d) {
     Term jk=t[t[A].a], ty=t[t[A].b], sc=t[ty.b];
     Id j=jk.a,k=jk.b;
     if(t[ty.a].k!=U || t[j].k!=POINT || t[k].k!=POINT ||
@@ -458,6 +458,180 @@ static Id coe_composite(Id x,Id A,Id r,Id s,Id m,unsigned d) {
     Id o=make_hcom(k,j,ar,os,make_cap(j,k,ar,src,m));
     Id p=make_hcom(r,s,as,ps,copy_hint(make_coe(r,s,sc.b,o),x));
     return make_box(j,k,as,bs,make_hcom(j,k,as,hs,p));
+}
+/* HU2 (theory-universe.md 16.2–16.3, pinned AnTT): quantify the fresh
+   line dimension, keeping precisely the stable disjuncts. In particular
+   x=x is top, not a face mentioning x; x=0 OR x=1 is not top. Under
+   substitution the result remains equivalent to quantifying afterward.
+   Return zero for an unrecognized expression rather than guess a face. */
+static Id forall_line_expr(Id f,unsigned d) {
+    step(d);
+    f=head(f,d+1);
+    Term e=t[f];
+    if(e.k==COF_TOP || e.k==COF_BOT || e.k==SYM) return f;
+    if(e.k==VAR) return e.a ? var(e.a-1) : 0;
+    if(e.k==COF_EQ) {
+        Id a=head(e.a,d+1), b=head(e.b,d+1);
+        Term da=t[a], db=t[b];
+        if((da.k!=VAR && da.k!=POINT) || (db.k!=VAR && db.k!=POINT)) return 0;
+        bool ax=da.k==VAR && !da.a, bx=db.k==VAR && !db.a;
+        if(ax && bx) return node(COF_TOP,0,0);
+        if(ax || bx) return node(COF_BOT,0,0);
+        return node(COF_EQ,walk(a,0,true,0,d+1),walk(b,0,true,0,d+1));
+    }
+    if(e.k==COF_AND || e.k==COF_OR) {
+        Id a=forall_line_expr(e.a,d+1), b=forall_line_expr(e.b,d+1);
+        if(!a || !b) return 0;
+        if(e.k==COF_AND) {
+            if(t[a].k==COF_BOT || t[b].k==COF_BOT) return node(COF_BOT,0,0);
+            if(t[a].k==COF_TOP) return b;
+            if(t[b].k==COF_TOP) return a;
+        } else {
+            if(t[a].k==COF_TOP || t[b].k==COF_TOP) return node(COF_TOP,0,0);
+            if(t[a].k==COF_BOT) return b;
+            if(t[b].k==COF_BOT) return a;
+        }
+        return node(e.k,a,b);
+    }
+    return 0;
+}
+static Id forall_line_face(Id f,unsigned d) {
+    unsigned env=cur_cof.env;
+    if(env>=DEPTH) return 0;
+    Id old=ctx[env];
+    ctx[env]=0;
+    CofCtx saved=cof_push_env(env);
+    Id out=forall_line_expr(f,d+1);
+    cur_cof=saved;
+    ctx[env]=old;
+    return out;
+}
+/* Append one tube, retaining the source binder hint. The face is over
+   the ambient context; the body adds the tube's dimension. */
+static void hu2_tube(Id **tail,Id phi,Id body,Id hint) {
+    Id q=copy_hint(node(HCOM_SYS,node(ENDS,phi,body),0),hint);
+    **tail=q;
+    *tail=&t[q].b;
+}
+/* O's tube at fresh v: B_r(k_r) -> B_r(v) -> B_r(j_r). */
+static Id hu2_cap_tube(Id j,Id k,Id B,Id m,Id hint,unsigned d) {
+    Id j1=walk(j,0,false,1,d+1), k1=walk(k,0,false,1,d+1);
+    Id B1=walk(B,1,false,1,d+1);
+    Id v=copy_hint(make_coe(k1,var(0),B1,walk(m,0,false,1,d+1)),hint);
+    return copy_hint(make_coe(var(0),j1,B1,v),hint);
+}
+/* Q(z) in the target tube B. 'stable' contains N_i(s,v) on the
+   universally true parts of every original tube. It is crucial to
+   keep all those faces and the r=s compensation even when this target
+   tube did not exist at the source. Dependent composition is expressed
+   as hcom with every argument transported to B(z). */
+static Id hu2_q(Id j,Id k,Id z,Id B,Id P,Id stable,Id diag,Id m,Id hint,unsigned d) {
+    step(d);
+    Id sys=0,*tail=&sys;
+    Id z1=walk(z,0,false,1,d+1), B1=walk(B,1,false,1,d+1);
+    for(Id q=stable;q;q=t[q].b) {
+        Term pb=t[t[q].a];
+        Id body=copy_hint(make_coe(var(0),z1,B1,pb.b),q);
+        hu2_tube(&tail,pb.a,body,q);
+    }
+    if(diag) {
+        Id n=copy_hint(make_coe(walk(k,0,false,1,d+1),var(0),B1,
+                                 walk(m,0,false,1,d+1)),hint);
+        Id body=copy_hint(make_coe(var(0),z1,B1,n),hint);
+        hu2_tube(&tail,diag,body,hint);
+    }
+    return make_hcom(j,z,instantiate(B,z),sys,copy_hint(make_coe(j,z,B,P),hint));
+}
+/* General face-by-face construction of HU2. j,k,A are over Gamma,x;
+   each tube's B is over Gamma,x,z. r,s,m and constructed O(j_r), P,
+   Q(k_s), H and box are over Gamma. No new trusted judgments or
+   extensional shortcuts: only existing coe/hcom/box/cap constructors. */
+static Id coe_composite_general(Id x,Id A,Id r,Id s,Id m,unsigned d) {
+    step(d);
+    Term jk=t[t[A].a],ty=t[t[A].b],sc=t[ty.b];
+    if(t[ty.a].k!=U || cur_cof.env>=DEPTH) return x;
+    unsigned ignored=0,env=cur_cof.env;
+    if(!dim_to_node(r,env,&ignored) || !dim_to_node(s,env,&ignored)) return x;
+    Id j=jk.a,k=jk.b;
+    {
+        Id old=ctx[env];
+        ctx[env]=0;
+        CofCtx saved=cof_push_env(env);
+        j=head(j,d+1); k=head(k,d+1);
+        bool dims=dim_to_node(j,env+1,&ignored) && dim_to_node(k,env+1,&ignored);
+        cur_cof=saved;
+        ctx[env]=old;
+        if(!dims) return x;
+    }
+    Id jr=instantiate(j,r),kr=instantiate(k,r);
+    Id js=instantiate(j,s),ks=instantiate(k,s);
+    Id ar=instantiate(sc.b,r),as=instantiate(sc.b,s);
+    Id r1=walk(r,0,false,1,d+1),s1=walk(s,0,false,1,d+1);
+    Id m1=walk(m,0,false,1,d+1),a1=walk(sc.b,1,false,1,d+1);
+    Id endpoints=forall_line_face(node(COF_EQ,j,k),d+1);
+    if(!endpoints) return x;
+    Id diag=node(COF_EQ,r,s);
+    if(!live_face(diag,d+1)) diag=0;
+    Id src=0,os=0,ps=0,stable=0,hs=0,bs=0;
+    Id *st=&src,*ot=&os,*pt=&ps,*nt=&stable,*ht=&hs,*bt=&bs;
+    for(Id q=sc.a;q;q=t[q].b) {
+        Term pb=t[t[q].a];
+        Id fr=specialize_face(pb.a,r,d+1);
+        if(live_face(fr,d+1)) {
+            Id br=walk(pb.b,1,true,r,d+1);
+            hu2_tube(&st,fr,br,q);
+            hu2_tube(&ot,fr,hu2_cap_tube(jr,kr,br,m,q,d+1),q);
+        }
+        Id all=forall_line_face(pb.a,d+1);
+        if(!all) return x;
+        if(!live_face(all,d+1)) continue;
+        /* B(x)(k(x)), then N(x,j(x)) supplies P's stable tube. */
+        Id bk=instantiate(pb.b,k);
+        Id nx=copy_hint(make_coe(r1,var(0),walk(bk,1,false,1,d+1),m1),x);
+        Id nj=copy_hint(make_coe(k,j,pb.b,nx),q);
+        hu2_tube(&pt,all,copy_hint(make_coe(var(0),s1,a1,nj),x),q);
+        /* N(s,v) for Q, specialized in x only. */
+        Id bsline=walk(pb.b,1,true,s,d+1);
+        Id ns=copy_hint(make_coe(r,s,bk,m),x);
+        Id nsv=copy_hint(make_coe(walk(ks,0,false,1,d+1),var(0),
+                                walk(bsline,1,false,1,d+1),walk(ns,0,false,1,d+1)),q);
+        hu2_tube(&nt,all,nsv,q);
+    }
+    if(live_face(endpoints,d+1)) {
+        /* The two composite ends agree throughout the line. */
+        Id body=copy_hint(make_coe(r1,var(0),a1,m1),x);
+        hu2_tube(&pt,endpoints,copy_hint(make_coe(var(0),s1,a1,body),x),x);
+    }
+    Id cap=make_cap(jr,kr,ar,src,m);
+    Id o=make_hcom(kr,jr,ar,os,cap);
+    Id p=make_hcom(r,s,as,ps,copy_hint(make_coe(r,s,sc.b,o),x));
+    for(Id q=sc.a;q;q=t[q].b) {
+        Term pb=t[t[q].a];
+        Id fs=specialize_face(pb.a,s,d+1);
+        if(!live_face(fs,d+1)) continue;
+        Id B=walk(pb.b,1,true,s,d+1);
+        Id Q=hu2_q(js,ks,ks,B,p,stable,diag,m,q,d+1);
+        *bt=copy_hint(node(BOX_SYS,node(ENDS,fs,node(ENDS,B,Q)),0),q);
+        bt=&t[*bt].b;
+        /* H's phi(s) tube uses Q(v), computed in Gamma,v. */
+        Id js1=walk(js,0,false,1,d+1),ks1=walk(ks,0,false,1,d+1);
+        Id B1=walk(B,1,false,1,d+1);
+        Id Qv=hu2_q(js1,ks1,var(0),B1,walk(p,0,false,1,d+1),
+                    walk(stable,0,false,1,d+1),diag ? walk(diag,0,false,1,d+1) : 0,m1,q,d+1);
+        hu2_tube(&ht,fs,copy_hint(make_coe(var(0),js1,B1,Qv),q),q);
+    }
+    if(diag) {
+        /* r=s restores the source's own O(v); omitting this tube
+           would lose the identity extent of dependent coercion. */
+        Id ov=make_hcom(walk(kr,0,false,1,d+1),var(0),walk(ar,0,false,1,d+1),
+                        walk(os,0,false,1,d+1),walk(cap,0,false,1,d+1));
+        hu2_tube(&ht,diag,ov,x);
+    }
+    return make_box(js,ks,as,bs,make_hcom(js,ks,as,hs,p));
+}
+static Id coe_composite(Id x,Id A,Id r,Id s,Id m,unsigned d) {
+    Id fixed=coe_composite_fixed(x,A,r,s,m,d+1);
+    return fixed!=x ? fixed : coe_composite_general(x,A,r,s,m,d+1);
 }
 /* Reduce coe r s (z. A) arg when r == s or A has a canonical head former. */
 static Id reduce_coe(Id x,unsigned d) {
