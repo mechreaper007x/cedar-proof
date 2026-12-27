@@ -4,9 +4,9 @@
 
 **Implementation snapshot** [ed91b43](https://github.com/mechreaper007x/cedar-proof/commit/ed91b438877ef7035ea220c5369ee5f061cc49a5)
 
-**State** Paused with two reproducible rendering errors. This document changes no implementation code.
+**State** P0 repair and review corrections verified on [6b3f63c](https://github.com/mechreaper007x/cedar-proof/commit/6b3f63ccf43b4b59ca550f61bec8ebbd44870ef5). The original handoff and failing snapshot below remain as historical context. Draft [PR #3](https://github.com/mechreaper007x/cedar-proof/pull/3) is for review only; main was not merged.
 
-**First assignment** Restore a green bounded-check on this branch while preserving the new induction rules. See [the repair brief](#3-first-assignment).
+**First assignment — complete** [Bounded-check #134](https://github.com/mechreaper007x/cedar-proof/actions/runs/52163424542) matched 88 normal forms with zero errors, preserved all 1,836 locked outcomes across 2,291 fixtures, and peaked at 305,864,704 bytes with zero swap/OOM kills. 961 closed positive verdicts, 94 conditional positive verdicts and 781 matched rejection diagnostics; 59 unsupported/rejected valid inputs and 396 unconfirmed rejections remain. The normal-form correction adds no new proof judgments. [Clang #26](https://github.com/mechreaper007x/cedar-proof/actions/runs/52163428799) found zero issues, [Cppcheck #34](https://github.com/mechreaper007x/cedar-proof/actions/runs/52163428857) passed the severity gate with two visible advisories, and [fuzz #28](https://github.com/mechreaper007x/cedar-proof/actions/runs/52163428886) checked 78 seeded cases with no abnormal/inconclusive results. The next P1 candidate is the HU2 variable-endpoint and newly appearing face cluster; investigate the smallest failing pair without weakening the limits or baselines.
 
 ## 1. Product goal
 
