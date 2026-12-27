@@ -18,3 +18,7 @@ Two lines per declaration, ASCII identifiers, explicit arguments, dependent func
 ## Verification plan
 
 The GitHub Actions job checks the cgroup limits, builds with GCC and Clang and records memory for the job step. Its synthetic corpus is small. Before claiming parity, compare acceptance and rejection against a pinned AnTT version, implement the cubical rules, inductive types, elaboration and libraries, then the Rattle frontend, ownership checks, proof generation, backend and runtime. Validate each against upstream workloads and measure compiler and proof peaks separately. Unsupported inputs must remain errors. A successful CI run only covers the current fixtures.
+
+## Compatibility report
+
+Each build runs the accept and reject core suites from the pinned upstream checkout. Download compatibility.tsv from Actions. An unsupported rejection is never counted as verified. A matching error kind alone does not verify the failing declaration. Positive verdicts do not check normal form sidecars. This job detects crashes and false acceptance. A green build does not indicate complete compatibility.

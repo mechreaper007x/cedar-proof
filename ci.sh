@@ -6,6 +6,8 @@ for cc in gcc clang; do
   "$cc" -std=c17 -Wall -Wextra -Werror -pedantic -O2 cedar.c -o cedar
   bash tests.sh
 done
+set +x
+bash corpus.sh
 echo "Peak bytes including compilation"
 cat "$group/memory.peak"
 cat "$group/memory.events"

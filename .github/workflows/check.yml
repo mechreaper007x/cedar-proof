@@ -7,8 +7,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: anthropics/rattle
+          ref: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: |
+            antt/fixtures
+            rattle/tests
       - run: |
           sudo systemd-run --wait --collect --pipe --uid="$(id -u)" --working-directory="$PWD" -p MemoryMax=3984588800 -p MemorySwapMax=0 /bin/bash ci.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compatibility
+          path: compatibility.tsv
+          if-no-files-found: error
