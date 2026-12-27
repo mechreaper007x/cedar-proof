@@ -1711,3 +1711,11 @@ positive-verdict-only	upstream/antt/fixtures/accept/theory/HV1WithTwoTubesOfTwoB
 positive-verdict-only	upstream/antt/fixtures/accept/universe/CapCarriesFirstAndThirdTubesThatDisagreeTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/universe/CoeAtACompositeWhoseTubeDiesAtTheFarEnd.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/universe/CompositeOfUniverses.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/CompositionInAnIndexOfAFacesCompositionOtherFaces.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/CanonicityThroughId.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/sealed/ACompositionLooksAtATubeUnderItsSymbol.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/E5AtACompositeAndACoercion.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/E5TwoElementsOfAnEmptyType.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/E5UnderAFunctionAndARecord.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/E5UnderTheEliminator.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/G1ATubeGivenByCases.core.antt

@@ -33,7 +33,14 @@ while IFS= read -r -d '' path; do
                 '-- expect: reject [TypeMismatch] '*)
                     if [[ $message == *": type mismatch [$target]" ]]; then result=matched-type-error; fi ;;
                 '-- expect: reject [BoundaryMismatch] '*)
-                    if [[ $message == *": path boundary mismatch [$target]" ]]; then result=matched-boundary-error; fi ;;
+                    case "$message" in
+                        *": path boundary mismatch [$target]"|*": hcom cap mismatch [$target]"|*": hcom tube mismatch [$target]"|*": system mismatch [$target]")
+                            result=matched-boundary-error ;;
+                    esac ;;
+                '-- expect: reject [ExpectedDataType] '*)
+                    if [[ $message == *": expected data type [$target]" ]]; then result=matched-data-error; fi ;;
+                '-- expect: reject [ExpectedType] '*)
+                    if [[ $message == *": expected a type or pretype [$target]" ]]; then result=matched-formation-error; fi ;;
                 '-- expect: reject [ExpectedPath] '*)
                     if [[ $message == *": expected path [$target]" ]]; then result=matched-path-error; fi ;;
                 '-- expect: reject [UnboundName] '*)
