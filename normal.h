@@ -1,6 +1,18 @@
 /* Normalize on demand while rendering. Refuse unsupported forms instead
    of substituting a placeholder that could be mistaken for a result. */
 static Name scope[DEPTH];
+static void pick_dim_name(Id node_id,unsigned env,Name out) {
+    const char *base=node_hint[node_id] ? labels[node_hint[node_id]-1] : "z";
+    snprintf(out,sizeof(Name),"%s",base);
+    for(unsigned primes=0;primes<8;primes++) {
+        bool taken=false;
+        for(unsigned j=0;j<env;j++) if(!strcmp(scope[j],out)) { taken=true; break; }
+        if(!taken) return;
+        size_t len=strlen(out);
+        if(len+1<sizeof(Name)) { out[len]='\''; out[len+1]=0; }
+    }
+    snprintf(out,sizeof(Name),"i%u",env);
+}
 static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
     step(d);
     id=head(id,0);
@@ -79,7 +91,8 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         for(unsigned i=0;i<=e.a;i++) {
             step(d);
             if(env>=DEPTH) fail("normal binder limit");
-            if(i<18) snprintf(scope[env],sizeof(Name),"%c",'i'+(int)i);
+            if(e.k==PLAM && e.a==0 && node_hint[id]) pick_dim_name(id,env,scope[env]);
+            else if(i<18) snprintf(scope[env],sizeof(Name),"%c",'i'+(int)i);
             else snprintf(scope[env],sizeof(Name),"i%u",i);
             for(unsigned j=0;j<env;j++)
                 if(!strcmp(scope[j],scope[env])) fail("shadowing in normal form");
@@ -158,15 +171,8 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         fputs(" (",stdout);
         step(d);
         if(env>=DEPTH) fail("normal binder limit");
-        const char *cands[]={"z","z'","z''","z'''","z''''","i","i'","j","k","l"};
-        const char *pick="z";
-        for(unsigned ci=0;ci<10;ci++) {
-            bool used_n=false;
-            for(unsigned j=0;j<env;j++) if(!strcmp(scope[j],cands[ci])) used_n=true;
-            if(!used_n) { pick=cands[ci]; break; }
-        }
-        strcpy(scope[env],pick);
-        printf("%s. ",pick);
+        pick_dim_name(id,env,scope[env]);
+        printf("%s. ",scope[env]);
         render(ba.a,env+1,0,d+1);
         fputs(") ",stdout);
         render(ba.b,env,2,d+1);
@@ -183,15 +189,8 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         fputs(" (",stdout);
         step(d);
         if(env>=DEPTH) fail("normal binder limit");
-        const char *cands[]={"z","z'","z''","z'''","z''''","i","i'","j","k","l"};
-        const char *pick="z";
-        for(unsigned ci=0;ci<10;ci++) {
-            bool used_n=false;
-            for(unsigned j=0;j<env;j++) if(!strcmp(scope[j],cands[ci])) used_n=true;
-            if(!used_n) { pick=cands[ci]; break; }
-        }
-        strcpy(scope[env],pick);
-        printf("%s. ",pick);
+        pick_dim_name(id,env,scope[env]);
+        printf("%s. ",scope[env]);
         render(si.a,env+1,0,d+1);
         fputs(") ⟨",stdout);
         bool first=true;

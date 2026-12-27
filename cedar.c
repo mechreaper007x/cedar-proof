@@ -239,7 +239,9 @@ static Id simple(unsigned env,unsigned d) {
         Id line=expr(env+1,d+1);
         need(")");
         Id arg=atom(env,d+1);
-        return make_coe(r,s,line,arg);
+        Id res=make_coe(r,s,line,arg);
+        if(local[env][0]) { Id lid=intern_label(local[env])+1; if(lid<65536) node_hint[res]=(uint16_t)lid; }
+        return res;
     }
     if(take("hcom")) {
         Id r=atom(env,d+1);
@@ -362,7 +364,10 @@ static Id expr(unsigned env,unsigned d) {
             else name(local[n++]);
         } while(!is("⟩"));
         next();
-        return node(PLAM,n-env-1,expr(n,d+1));
+        Id body=expr(n,d+1);
+        Id res=node(PLAM,n-env-1,body);
+        if(n-env==1 && local[env][0]) { Id lid=intern_label(local[env])+1; if(lid<65536) node_hint[res]=(uint16_t)lid; }
+        return res;
     }
     if(take("let")) {
         Name binder;

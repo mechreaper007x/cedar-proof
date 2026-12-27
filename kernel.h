@@ -12,6 +12,7 @@ typedef uint32_t Id;
 enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, PATH, ENDS, PLAM, AT, CUBE, POINT, INTERVAL, PRETYPE, GLOBAL, SORT, CTOR, ELIM, PARAM, RSORT, LEVEL, LAPPLY, COF_TOP, COF_BOT, COF_EQ, COF_AND, COF_OR, COE, HCOM, HCOM_SYS, FCOE, TCOE };
 typedef struct { enum Kind k; Id a,b; } Term;
 static Term t[NODES];
+static uint16_t node_hint[NODES];
 static Id used=1,ctx[DEPTH];
 static unsigned line, fuel, assumptions;
 static const char *checking="";
@@ -26,7 +27,12 @@ static void step(unsigned d) {
 static Id node(enum Kind k, Id a, Id b) {
     if(used==NODES) fail("arena exhausted");
     t[used]=(Term){k,a,b};
+    node_hint[used]=0;
     return used++;
+}
+static Id copy_hint(Id dst,Id src) {
+    node_hint[dst]=node_hint[src];
+    return dst;
 }
 /* Levels are saturated max-plus forms: a constant and per-variable
    offsets, canonicalized (maximum offset per variable, a constant
@@ -134,7 +140,7 @@ static Id walk(Id x, unsigned c, bool sub, Id n, unsigned d) {
     if((e.k==ROW || e.k==REC) && !e.a) return x;
     if(e.k==CUBE || e.k==PLAM) {
         Id body=walk(e.b,c+e.a+1,sub,n,d+1);
-        return body==e.b ? x : node(e.k,e.a,body);
+        return body==e.b ? x : copy_hint(node(e.k,e.a,body),x);
     }
     if(e.k==LAPPLY) {
         Id a=walk(e.a,c,sub,n,d+1);
@@ -154,13 +160,13 @@ static Id walk(Id x, unsigned c, bool sub, Id n, unsigned d) {
         Term rs=t[e.a], ba=t[e.b];
         Id r=walk(rs.a,c,sub,n,d+1), s=walk(rs.b,c,sub,n,d+1);
         Id A=walk(ba.a,c+1,sub,n,d+1), arg=walk(ba.b,c,sub,n,d+1);
-        return (r==rs.a && s==rs.b && A==ba.a && arg==ba.b) ? x : node(e.k,node(ENDS,r,s),node(ENDS,A,arg));
+        return (r==rs.a && s==rs.b && A==ba.a && arg==ba.b) ? x : copy_hint(node(e.k,node(ENDS,r,s),node(ENDS,A,arg)),x);
     }
     if(e.k==TCOE) {
         Term rs=t[e.a], sa=t[e.b], si=t[sa.a];
         Id r=walk(rs.a,c,sub,n,d+1), s=walk(rs.b,c,sub,n,d+1);
         Id sl=walk(si.a,c+1,sub,n,d+1), idx=walk(si.b,c,sub,n,d+1), arg=walk(sa.b,c,sub,n,d+1);
-        return (r==rs.a && s==rs.b && sl==si.a && idx==si.b && arg==sa.b) ? x : node(TCOE,node(ENDS,r,s),node(ENDS,node(ENDS,sl,idx),arg));
+        return (r==rs.a && s==rs.b && sl==si.a && idx==si.b && arg==sa.b) ? x : copy_hint(node(TCOE,node(ENDS,r,s),node(ENDS,node(ENDS,sl,idx),arg)),x);
     }
     if(e.k==HCOM) {
         Term rs=t[e.a], a_sc=t[e.b], sc=t[a_sc.b];
