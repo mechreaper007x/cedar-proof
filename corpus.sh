@@ -30,6 +30,8 @@ while IFS= read -r -d '' path; do
                         *": box needs expected type [$target]"|*": vin needs expected type [$target]"|*": lambda needs expected type [$target]"|*": record needs expected type [$target]")
                             result=matched-inference-error ;;
                     esac ;;
+                '-- expect: reject [IndexMismatch] '*)
+                    if [[ $message == *": constructor index mismatch [$target]" ]]; then result=matched-index-error; fi ;;
                 '-- expect: reject [TypeMismatch] '*)
                     if [[ $message == *": type mismatch [$target]" ]]; then result=matched-type-error; fi ;;
                 '-- expect: reject [BoundaryMismatch] '*)

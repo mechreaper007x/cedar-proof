@@ -1773,3 +1773,14 @@ matched-boundary-error	upstream/antt/fixtures/reject/core/InPlaceCompositionsAgr
 positive-verdict-only	upstream/antt/fixtures/accept/core/InPlaceCallsDifferInACompositionThatTheirBodyIgnores.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/InPlaceCompositionsAgreeOnALongTubeAndOnlyOneHasTheSecondTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/BinderShadowing.core.antt
+conditional-positive	upstream/antt/fixtures/accept/cubical/ADeepOutSOfABoundVariableOnItsFace.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/HcomRecordNominalDataStructuralAgree.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/evaluation/FunctionsEqualAtOneTypeAreNotTakenForEqualAtAnotherTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/CachedEndpointAgreesWithFace.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/FaceMentionsDimension.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/FacesUnderBinders.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/CoeThroughComposite.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/HcomAtIndexedSort.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/ThirdIndexDependsOnTheSecond.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/TowerThroughComposite.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/kan-data/HcomDependentField.core.antt

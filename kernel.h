@@ -1886,6 +1886,12 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                         if(clvls[i]!=elvls[i]) fail("type mismatch");
                 unsigned *useLv=wlvl?elvls:clvl?clvls:NULL;
                 unsigned nUse=wlvl?nelv:nclv;
+                /* Conversion at an index type assumes well-typed arguments. */
+                for(unsigned f=0;f<c->fields;f++) {
+                    Id ty=subst_params_fields(c->domain[f],f,wargs,o->nparam,args);
+                    if(useLv) ty=subst_levels(ty,o->levelatom,useLv,nUse,0);
+                    check(args[f],ty,env,d+1);
+                }
                 Id rargs[2*FIELDS];
                 Id rhead;
                 appl_args(c->result,rargs,2*FIELDS,&rhead,NULL);
@@ -1894,12 +1900,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                     if(useLv) idx=subst_levels(idx,o->levelatom,useLv,nUse,0);
                     Id idxTy=subst_params_fields(o->indextype[k],k,wargs,o->nparam,wargs+o->nparam);
                     if(useLv) idxTy=subst_levels(idxTy,o->levelatom,useLv,nUse,0);
-                    if(!equal_at(idx,wargs[o->nparam+k],idxTy,env,d+1)) fail("type mismatch");
-                }
-                for(unsigned f=0;f<c->fields;f++) {
-                    Id ty=subst_params_fields(c->domain[f],f,wargs,o->nparam,args);
-                    if(useLv) ty=subst_levels(ty,o->levelatom,useLv,nUse,0);
-                    check(args[f],ty,env,d+1);
+                    if(!equal_at(idx,wargs[o->nparam+k],idxTy,env,d+1)) fail("constructor index mismatch");
                 }
                 return;
             }

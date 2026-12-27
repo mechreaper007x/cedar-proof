@@ -312,3 +312,22 @@ EOF
 reject 'data Pack (A : Type 0) : Type 0 where
   pack : {} → A → Pack A' 'wrong : (A : Type 0) (a b : A) (x y : {}) → Path (Pack A) (pack x a) (pack y b)
 wrong = λ A a b x y. ⟨_⟩ pack x a'
+
+# An invalid field must fail before dependent index conversion.
+indexed_error() {
+    rc=0
+    msg=$(./cedar 2>&1 <<EOF
+data Bit : Type 0 where
+  lo : Bit
+  hi : Bit
+data Tag : Bit → Type 0 where
+  tag : (b : Bit) → Tag b
+wrong : Tag lo
+wrong = tag $1
+EOF
+    ) || rc=$?
+    test "$rc" = 1
+    [[ $msg == *": $2 [wrong]" ]]
+}
+indexed_error hi 'constructor index mismatch'
+indexed_error Bit 'type mismatch'
