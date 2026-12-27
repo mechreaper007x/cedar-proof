@@ -314,6 +314,74 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         fputs(" ∨ ",stdout);
         render(e.b,env,0,d+1);
         return;
+    case CAP: {
+        if(precedence>1) putchar('(');
+        fputs("cap ",stdout);
+        Term rs=t[e.a], a_sc=t[e.b], sc=t[a_sc.b];
+        render(rs.a,env,2,d+1);
+        putchar(' ');
+        render(rs.b,env,2,d+1);
+        putchar(' ');
+        render(a_sc.a,env,2,d+1);
+        fputs(" [",stdout);
+        bool first=true;
+        for(Id cur=sc.a;cur;cur=t[cur].b) {
+            if(!first) fputs(" | ",stdout);
+            Term pb=t[t[cur].a];
+            render(pb.a,env,0,d+1);
+            fputs(" ↦ ",stdout);
+            step(d);
+            if(env>=DEPTH) fail("normal binder limit");
+            pick_named(cur,env,"w",scope[env]);
+            Id saved=ctx[env];
+            CofCtx saved_cof=cof_push_env(env);
+            ctx[env]=0;
+            printf("%s. ",scope[env]);
+            render(pb.b,env+1,0,d+1);
+            cur_cof=saved_cof;
+            ctx[env]=saved;
+            first=false;
+        }
+        fputs("] ",stdout);
+        render(sc.b,env,2,d+1);
+        if(precedence>1) putchar(')');
+        return;
+    }
+    case BOX: {
+        if(precedence>1) putchar('(');
+        fputs("box ",stdout);
+        Term rs=t[e.a], a_sc=t[e.b], sc=t[a_sc.b];
+        render(rs.a,env,2,d+1);
+        putchar(' ');
+        render(rs.b,env,2,d+1);
+        putchar(' ');
+        render(a_sc.a,env,2,d+1);
+        fputs(" [",stdout);
+        bool first=true;
+        for(Id cur=sc.a;cur;cur=t[cur].b) {
+            if(!first) fputs(" | ",stdout);
+            Term pbu=t[t[cur].a], bu=t[pbu.b];
+            render(pbu.a,env,0,d+1);
+            fputs(" ↦ (",stdout);
+            step(d);
+            if(env>=DEPTH) fail("normal binder limit");
+            pick_named(cur,env,"w",scope[env]);
+            Id saved=ctx[env];
+            CofCtx saved_cof=cof_push_env(env);
+            ctx[env]=0;
+            printf("%s. ",scope[env]);
+            render(bu.a,env+1,0,d+1);
+            cur_cof=saved_cof;
+            ctx[env]=saved;
+            fputs(") ",stdout);
+            render(bu.b,env,2,d+1);
+            first=false;
+        }
+        fputs("] ",stdout);
+        render(sc.b,env,2,d+1);
+        if(precedence>1) putchar(')');
+        return;
+    }
     case HCOM: {
         if(precedence>1) putchar('(');
         fputs("hcom ",stdout);

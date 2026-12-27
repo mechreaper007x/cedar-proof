@@ -181,7 +181,7 @@ static Id walk(Id x, unsigned c, bool sub, Id n, unsigned d) {
     if(e.k==BOX_SYS) {
         Term pbu=t[e.a], bu=t[pbu.b];
         Id phi=walk(pbu.a,c,sub,n,d+1), bl=walk(bu.a,c+1,sub,n,d+1), u=walk(bu.b,c,sub,n,d+1), rest=walk(e.b,c,sub,n,d+1);
-        return (phi==pbu.a && bl==bu.a && u==bu.b && rest==e.b) ? x : node(BOX_SYS,node(ENDS,phi,node(ENDS,bl,u)),rest);
+        return (phi==pbu.a && bl==bu.a && u==bu.b && rest==e.b) ? x : copy_hint(node(BOX_SYS,node(ENDS,phi,node(ENDS,bl,u)),rest),x);
     }
     if(e.k==HCOM_SYS) {
         Term pb=t[e.a];
@@ -759,6 +759,12 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
     }
 }
 static Id endpoint_step(Id x,unsigned env,unsigned d) {
+    if(t[x].k==CAP) {
+        Term rs=t[t[x].a], a_sc=t[t[x].b], sc=t[a_sc.b];
+        Id ep=endpoint_step(head(sc.b,d+1),env,d+1);
+        if(ep!=sc.b) return make_cap(rs.a,rs.b,a_sc.a,sc.a,ep);
+        return x;
+    }
     if(t[x].k==OUT_S) {
         Id sty=synth_neutral(t[x].a,env,d+1);
         if(!sty) return x;

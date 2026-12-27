@@ -298,7 +298,7 @@ static Id swap01(Id x,unsigned base,unsigned d) {
     if(e.k==BOX_SYS) {
         Term pbu=t[e.a], bu=t[pbu.b];
         Id phi=swap01(pbu.a,base,d+1), bl=swap01(bu.a,base+1,d+1), u=swap01(bu.b,base,d+1), rest=swap01(e.b,base,d+1);
-        return (phi==pbu.a && bl==bu.a && u==bu.b && rest==e.b) ? x : node(BOX_SYS,node(ENDS,phi,node(ENDS,bl,u)),rest);
+        return (phi==pbu.a && bl==bu.a && u==bu.b && rest==e.b) ? x : copy_hint(node(BOX_SYS,node(ENDS,phi,node(ENDS,bl,u)),rest),x);
     }
     if(e.k==HCOM_SYS) {
         Term pb=t[e.a];
