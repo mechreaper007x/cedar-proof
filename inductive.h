@@ -208,6 +208,42 @@ static Id bdry_dep(Id m,Data *c,MutualGroup *g,unsigned nparam,unsigned nterm,un
         }
         return var(env_under+slots+previous+M+(rel-nterm));
     }
+    /* B5/B6: interpret the cap in the motive, transporting its proof
+       along the original operation with a fresh target coordinate w.
+       The sort (possibly a sibling) selects the motive. */
+    if(e.k==HCOM || e.k==FCOE) {
+        Id lifted=lift_ctor_under(m,c,g,nterm,previous,2,env_under);
+        Term rs=t[t[lifted].a], body=t[t[lifted].b];
+        Id args[2*FIELDS],sort;
+        unsigned n=appl_args(body.a,args,2*FIELDS,&sort,NULL);
+        if(t[sort].k!=SORT || n<nparam) fail("invalid boundary family");
+        Data *sd=&data[t[sort].b];
+        if(!sd->group_id || &groups[sd->group_id-1]!=g || n!=nparam+sd->nindex)
+            fail("wrong boundary family");
+        Id mot=var(env_under+slots+previous+M-1-sd->sort_pos);
+        Id line=walk(mot,0,false,1,d+1);
+        for(unsigned i=nparam;i<n;i++)
+            line=app(line,e.k==FCOE ? args[i] : walk(args[i],0,false,1,d+1));
+        Id endpoints=node(ENDS,walk(rs.a,0,false,1,d+1),var(0));
+        Id raised=walk(lifted,0,false,1,d+1);
+        line=app(line,node(e.k,endpoints,t[raised].b));
+        Term original=t[e.b];
+        Id cap=e.k==FCOE ? original.b : t[original.b].b;
+        Id proof=bdry_dep(cap,c,g,nparam,nterm,previous,env_under,d+1);
+        Id moved=node(COE,t[lifted].a,node(ENDS,line,proof));
+        if(e.k==FCOE) return moved;
+        Id sys=0,*tail=&sys;
+        for(Id q=t[original.b].a;q;q=t[q].b) {
+            Term pb=t[t[q].a];
+            Id phi=lift_ctor_under(pb.a,c,g,nterm,previous,2,env_under);
+            Id u=bdry_dep(pb.b,c,g,nparam,nterm,previous,env_under+1,d+1);
+            Id to=node(ENDS,var(0),walk(rs.b,0,false,1,d+1));
+            Id tube=node(COE,to,node(ENDS,walk(line,1,false,1,d+1),u));
+            *tail=copy_hint(node(HCOM_SYS,node(ENDS,phi,tube),0),q);
+            tail=&t[*tail].b;
+        }
+        return node(HCOM,t[lifted].a,node(ENDS,instantiate(line,rs.b),node(ENDS,sys,moved)));
+    }
     if(e.k==APP || e.k==CTOR || e.k==LAPPLY) {
         Id args[2*FIELDS], hd=0;
         unsigned n=appl_args(m,args,2*FIELDS,&hd,NULL);

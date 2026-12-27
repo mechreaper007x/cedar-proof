@@ -35,7 +35,7 @@ Exit 0 means this implementation checked all input declarations. Exit 1 covers d
 - Plain data composition (G1) projects matching constructors under each explicit disjunct. Fields that mention earlier fields in their written domains are transported along the earlier fillers. The equality check for composition tubes compares coverage in both directions and checks bodies in the corresponding face contexts.
 - Empty-type equality (E5) applies at a fully applied, unindexed sort after its declaration closes without constructors. An empty assumption alone gives no equality at another type.
 - Transport across formal composite types (HU2) supports distinct constant endpoints on both axes when sides are stable or disappear at the target. The general correction for newly appearing sides and variable endpoints is still missing.
-- Fixed limits on nodes, definitions, names, input size, reduction fuel and recursion. The traversal depth limit is 384. Each declaration gets a budget of 4,000,000 steps. Data declarations support up to 128 fields per constructor. Boundary scopes distinguish term and dimension binders across all 384 positions. Completed cofibration splits release unused clause slots before nested checks. The checker reclaims temporary terms after each declaration. Exceeding a limit is a failure.
+- Fixed limits on nodes, definitions, names, input size, reduction fuel and recursion. The traversal depth limit is 640 and the context holds 384 binders. Each declaration gets a budget of 4,000,000 steps. Data declarations support up to 128 fields per constructor. Boundary scopes distinguish term and dimension binders across all 384 positions. Completed cofibration splits release unused clause slots before nested checks. The checker reclaims temporary terms after each declaration. Exceeding a limit is a failure.
 
 ## Validation
 
@@ -47,7 +47,7 @@ The report compatibility.tsv lists every pinned kernel accept/reject input. Clos
 
 Work remains on general inductive families, higher inductives, cubical composition, cofibrations and universe polymorphism. The full toolchain also needs elaboration, tactics, library replay, ownership checking, proof generation, a general compiler and a runtime. The current tests give no memory estimate for the full system.
 
-CI checks all 1,756 outcomes in baseline.txt individually. The [reference run](https://github.com/mechreaper007x/cedar-proof/actions/runs/52157029088) checked 2,291 core fixtures and matched 81 normal forms. Peak memory including compilation was 303,927,296 bytes. It left 111 valid fixtures unsupported and 424 rejections unconfirmed. The baseline includes 914 closed positive verdicts, 89 conditional positive verdicts and 753 matching diagnostics at the expected declaration. Any missing or changed entry fails the build even when total coverage improves.
+CI checks all 1,823 outcomes in baseline.txt individually. The [reference run](https://github.com/mechreaper007x/cedar-proof/actions/runs/52160113878) checked 2,291 core fixtures and matched 86 normal forms. Peak memory including compilation was 304,500,736 bytes. It left 72 valid fixtures unsupported and 396 rejections unconfirmed. The baseline includes 948 closed positive verdicts, 94 conditional positive verdicts and 781 matching diagnostics at the expected declaration. Any missing or changed entry fails the build even when total coverage improves.
 
 ## Finite program compiler
 
