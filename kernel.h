@@ -828,7 +828,7 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
         if(!pty) return 0;
         Term path=t[head(pty,d+1)];
         if(path.k==PATH && t[e.b].k!=ENDS) return instantiate(path.a,e.b);
-        if(path.k==CUBE) return cube_at(path.b,e.b,path.a+1);
+        if(path.k==CUBE) return cube_at(t[path.b].a,e.b,path.a+1);
         return 0;
     }
     default: return 0;
@@ -858,7 +858,20 @@ static Id endpoint_step(Id x,unsigned env,unsigned d) {
     }
     if(t[x].k!=AT) return x;
     Id r=t[x].b;
-    if(t[r].k==ENDS) return x;
+    if(t[r].k==ENDS) {
+        Id pty=synth_neutral(t[x].a,env,d+1);
+        if(!pty) return x;
+        Term path=t[head(pty,d+1)];
+        if(path.k!=CUBE) return x;
+        Id csys=t[path.b].b;
+        if(!csys) return x;
+        for(Id cur=csys;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
+            Term pb=t[t[cur].a];
+            Id phi=cube_at(pb.a,r,path.a+1);
+            if(cof_entails(&cur_cof,phi,env)) return cube_at(pb.b,r,path.a+1);
+        }
+        return x;
+    }
     int side=-1;
     if(cof_dims_equal(&cur_cof,r,node(POINT,0,0),env)) side=0;
     else if(cof_dims_equal(&cur_cof,r,node(POINT,1,0),env)) side=1;
@@ -1372,7 +1385,14 @@ static void walk_raw(Id x,unsigned env,bool is_type,unsigned d) {
         if(e.a+1>=DEPTH-env) fail("cube depth");
         Id saved[DEPTH];
         for(unsigned i=0;i<=e.a;i++) { saved[i]=ctx[env+i]; ctx[env+i]=0; }
-        walk_raw(e.b,env+e.a+1,e.k==CUBE,d+1);
+        if(e.k==CUBE) {
+            walk_raw(t[e.b].a,env+e.a+1,true,d+1);
+            for(Id cur=t[e.b].b;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
+                Term pb=t[t[cur].a];
+                check_cof(pb.a,env+e.a+1,d+1);
+                walk_raw(pb.b,env+e.a+1,false,d+1);
+            }
+        } else walk_raw(e.b,env+e.a+1,false,d+1);
         for(unsigned i=0;i<=e.a;i++) ctx[env+i]=saved[i];
         return;
     }
@@ -1537,9 +1557,24 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         Term path=t[head(expected,0)];
         if(path.k==CUBE) {
             if(path.a!=t[x].a || path.a+1>=DEPTH-env) fail("wrong dimension count");
+            Id cbody=t[path.b].a, csys=t[path.b].b;
+            unsigned nenv=env+path.a+1;
             CofCtx saved_cof=cur_cof;
             for(unsigned i=0;i<=path.a;i++) { ctx[env+i]=0; (void)cof_push_env(env+i); }
-            check(t[x].b,path.b,env+path.a+1,d+1);
+            check(t[x].b,cbody,nenv,d+1);
+            CofCtx base_cof=cur_cof;
+            for(Id cur=csys;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
+                Term pb=t[t[cur].a];
+                unsigned cmark=cof_used;
+                CofCtx *clauses=cof_alloc(MAX_DNF);
+                unsigned nc=cof_dnf(&base_cof,pb.a,nenv,clauses,MAX_DNF,d+1);
+                for(unsigned ci=0;ci<nc;ci++) {
+                    cur_cof=clauses[ci];
+                    if(!equal_at(t[x].b,pb.b,cbody,nenv,d+1)) fail("path boundary mismatch");
+                }
+                cof_used=cmark;
+                cur_cof=base_cof;
+            }
             cur_cof=saved_cof;
             return;
         }
@@ -1928,9 +1963,40 @@ static Id infer(Id x,unsigned env,unsigned d) {
     case SYS: fail("system needs expected type");
     case CUBE: {
         if(e.a+1>=DEPTH-env) fail("cube depth");
+        Id cbody=t[e.b].a, csys=t[e.b].b;
+        unsigned nenv=env+e.a+1;
         CofCtx saved_cof=cur_cof;
         for(unsigned i=0;i<=e.a;i++) { ctx[env+i]=0; (void)cof_push_env(env+i); }
-        unsigned level=universe(e.b,env+e.a+1,d+1);
+        unsigned level=universe(cbody,nenv,d+1);
+        CofCtx base_cof=cur_cof;
+        Id prev_phi[MAX_DNF], prev_m[MAX_DNF];
+        unsigned nprev=0;
+        for(Id cur=csys;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
+            Term pb=t[t[cur].a];
+            check_cof(pb.a,nenv,d+1);
+            unsigned cmark=cof_used;
+            CofCtx *clauses=cof_alloc(MAX_DNF);
+            unsigned nc=cof_dnf(&base_cof,pb.a,nenv,clauses,MAX_DNF,d+1);
+            if(!nc) walk_raw(pb.b,nenv,false,d+1);
+            for(unsigned ci=0;ci<nc;ci++) {
+                cur_cof=clauses[ci];
+                check(pb.b,cbody,nenv,d+1);
+                for(unsigned pj=0;pj<nprev;pj++) {
+                    unsigned omark=cof_used;
+                    CofCtx *ov=cof_alloc(MAX_DNF);
+                    unsigned no=cof_dnf(&clauses[ci],prev_phi[pj],nenv,ov,MAX_DNF,d+1);
+                    for(unsigned oi=0;oi<no;oi++) {
+                        cur_cof=ov[oi];
+                        if(!equal_at(prev_m[pj],pb.b,cbody,nenv,d+1)) fail("path boundary mismatch");
+                    }
+                    cof_used=omark;
+                }
+            }
+            cof_used=cmark;
+            cur_cof=base_cof;
+            if(nprev<MAX_DNF) { prev_phi[nprev]=pb.a; prev_m[nprev]=pb.b; ++nprev; }
+            else fail("extension face limit");
+        }
         cur_cof=saved_cof;
         return node(U,level,0);
     }
@@ -2026,7 +2092,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
                 coords=t[coords].b;
             }
             if(coords) fail("expected path");
-            return cube_at(path.b,e.b,path.a+1);
+            return cube_at(t[path.b].a,e.b,path.a+1);
         }
         if(path.k!=PATH || t[e.b].k==ENDS) fail("expected path");
         dimension(e.b,env);

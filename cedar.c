@@ -250,24 +250,51 @@ static Id simple(unsigned env,unsigned d) {
         need(")");
         need("[");
         if(n>env+1) {
-            need("]");
-            return node(CUBE,n-env-1,family);
+            Id sys=0, *stail=&sys;
+            if(!take("]")) {
+                do {
+                    Id phi=cof_expr(n,d+1);
+                    need("↦");
+                    Id body=expr(n,d+1);
+                    *stail=node(SYS,node(ENDS,phi,body),0);
+                    stail=&t[*stail].b;
+                } while(take("|"));
+                need("]");
+            }
+            return node(CUBE,n-env-1,node(ENDS,family,sys));
         }
+        char *sp_ext=pos;
+        Name st_ext;
+        strcpy(st_ext,tok);
         Id ends[2]={0,0};
+        bool simple_path=true;
         if(!take("]")) {
             do {
-                if(!key[0]) fail("unnamed face");
+                if(!key[0] || !is(key)) { simple_path=false; break; }
                 need(key);
-                need("=");
+                if(!take("=")) { simple_path=false; break; }
+                if(!is("0") && !is("1")) { simple_path=false; break; }
                 unsigned side=number();
                 if(side>1 || ends[side]) fail("invalid extension face");
-                need("↦");
+                if(!take("↦")) { simple_path=false; break; }
                 Id value=expr(env+1,d+1);
                 ends[side]=instantiate(value,node(POINT,side,0));
             } while(take("|"));
-            need("]");
+            if(simple_path) need("]");
         }
-        return node(PATH,family,node(ENDS,ends[0],ends[1]));
+        if(simple_path) return node(PATH,family,node(ENDS,ends[0],ends[1]));
+        pos=sp_ext;
+        strcpy(tok,st_ext);
+        Id sys=0, *stail=&sys;
+        do {
+            Id phi=cof_expr(n,d+1);
+            need("↦");
+            Id body=expr(n,d+1);
+            *stail=node(SYS,node(ENDS,phi,body),0);
+            stail=&t[*stail].b;
+        } while(take("|"));
+        need("]");
+        return node(CUBE,0,node(ENDS,family,sys));
     }
     if(is("Path") || is("PathP")) {
         bool dependent=is("PathP");

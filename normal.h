@@ -225,12 +225,18 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             ctx[env]=0;
             fputs(scope[env++],stdout);
         }
-        if(e.k==PLAM) fputs("⟩ ",stdout);
-        else fputs(". ",stdout);
-        render(e.b,env,0,d+1);
+        if(e.k==PLAM) {
+            fputs("⟩ ",stdout);
+            render(e.b,env,0,d+1);
+        } else {
+            fputs(". ",stdout);
+            render(t[e.b].a,env,0,d+1);
+            fputs(") ",stdout);
+            if(t[e.b].b) render(t[e.b].b,env,0,d+1);
+            else fputs("[]",stdout);
+        }
         cur_cof=saved_cof;
         while(env>base_env) { --env; ctx[env]=saved_ctx[env-base_env]; }
-        if(e.k==CUBE) fputs(") []",stdout);
         if(precedence) putchar(')');
         return;
     }

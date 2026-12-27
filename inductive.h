@@ -256,31 +256,44 @@ static Id branch_group(MutualGroup *g,unsigned ci) {
     Id rargs[2*FIELDS];
     Id rhead;
     appl_args(c->result,rargs,2*FIELDS,&rhead,NULL);
-    if(ndim==1) {
-        /* 1D path constructor: PathP (i. P ē (c ps x̄ i)) m0ᴰ m1ᴰ. */
-        Id mot_line=var((M-1-owner_pos)+previous+slots+1);
-        for(unsigned m=0;m<nindex;m++)
-            mot_line=app(mot_line,lift_ctor_under(rargs[nparam+m],c,g,total,previous,2,1));
-        Id cval=ctor;
-        for(unsigned p=0;p<nparam;p++) cval=app(cval,var(slots+previous+M+nparam-1-p+1));
-        for(unsigned f=0;f<total;f++)
-            cval=app(cval,var(1+slots-1-(f+rec_before_group(c,g,f))));
-        cval=app(cval,var(0));
-        mot_line=app(mot_line,cval);
+    if(ndim>0) {
+        bool is_1d_path=(ndim==1);
         Id m0=0, m1=0;
-        for(Id cur=c->boundary;cur;cur=t[cur].b) {
-            Term pb=t[t[cur].a];
-            Id phi=pb.a, body=pb.b;
-            if(t[phi].k==COF_EQ) {
+        if(is_1d_path) {
+            for(Id cur=c->boundary;cur;cur=t[cur].b) {
+                Term pb=t[t[cur].a];
+                Id phi=pb.a;
+                if(t[phi].k!=COF_EQ) { is_1d_path=false; break; }
                 Id a=t[phi].a, b=t[phi].b;
                 int side=-1;
                 if(t[a].k==VAR && t[a].a==0 && t[b].k==POINT && t[b].a<=1) side=(int)t[b].a;
                 else if(t[b].k==VAR && t[b].a==0 && t[a].k==POINT && t[a].a<=1) side=(int)t[a].a;
-                if(side==0) m0=bdry_dep(instantiate(body,node(POINT,0,0)),c,g,nparam,total,previous,0,0);
-                else if(side==1) m1=bdry_dep(instantiate(body,node(POINT,1,0)),c,g,nparam,total,previous,0,0);
+                if(side==0) m0=bdry_dep(instantiate(pb.b,node(POINT,0,0)),c,g,nparam,total,previous,0,0);
+                else if(side==1) m1=bdry_dep(instantiate(pb.b,node(POINT,1,0)),c,g,nparam,total,previous,0,0);
+                else { is_1d_path=false; break; }
             }
         }
-        result=node(PATH,mot_line,node(ENDS,m0,m1));
+        Id mot_line=var((M-1-owner_pos)+previous+slots+ndim);
+        for(unsigned m=0;m<nindex;m++)
+            mot_line=app(mot_line,lift_ctor_under(rargs[nparam+m],c,g,total,previous,2,ndim));
+        Id cval=ctor;
+        for(unsigned p=0;p<nparam;p++) cval=app(cval,var(slots+previous+M+nparam-1-p+ndim));
+        for(unsigned f=0;f<total;f++)
+            cval=app(cval,var(ndim+slots-1-(f+rec_before_group(c,g,f))));
+        for(unsigned k=ndim;k;k--) cval=app(cval,var(k-1));
+        mot_line=app(mot_line,cval);
+        if(is_1d_path) {
+            result=node(PATH,mot_line,node(ENDS,m0,m1));
+        } else {
+            Id bsys=0, *btail=&bsys;
+            for(Id cur=c->boundary;cur;cur=t[cur].b) {
+                Term pb=t[t[cur].a];
+                Id bd=bdry_dep(pb.b,c,g,nparam,total,previous,ndim,0);
+                *btail=node(SYS,node(ENDS,pb.a,bd),0);
+                btail=&t[*btail].b;
+            }
+            result=node(CUBE,ndim-1,node(ENDS,mot_line,bsys));
+        }
     } else {
         result=var((M-1-owner_pos)+previous+slots);
         for(unsigned m=0;m<nindex;m++)

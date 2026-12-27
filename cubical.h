@@ -481,10 +481,10 @@ static Id reduce_coe(Id x,unsigned d) {
         node_hint[pl]=0xFFFFu;
         return pl;
     }
-    if(e.k==CUBE && e.a==0) {
+    if(e.k==CUBE && e.a==0 && !t[e.b].b) {
         Id r1=walk(r,0,false,1,d+1), s1=walk(s,0,false,1,d+1);
         Id arg1=walk(arg,0,false,1,d+1);
-        Id cap_line=swap01(e.b,0,d+1);
+        Id cap_line=swap01(t[e.b].a,0,d+1);
         return node(PLAM,0,make_coe(r1,s1,cap_line,node(AT,arg1,var(0))));
     }
     if(e.k==VTYPE) {
@@ -764,7 +764,7 @@ static Id reduce_hcom(Id x,unsigned d) {
         }
         return node(PLAM,0,make_hcom(r1,s1,e.a,nsys,cap1));
     }
-    if(e.k==CUBE && e.a==0) {
+    if(e.k==CUBE && e.a==0 && !t[e.b].b) {
         Id r1=walk(r,0,false,1,d+1), s1=walk(s,0,false,1,d+1);
         Id cap1=node(AT,walk(cap,0,false,1,d+1),var(0));
         Id nsys=0, *tail=&nsys;
@@ -775,7 +775,7 @@ static Id reduce_hcom(Id x,unsigned d) {
             *tail=copy_hint(node(HCOM_SYS,node(ENDS,phi1,body1),0),cur);
             tail=&t[*tail].b;
         }
-        return node(PLAM,0,make_hcom(r1,s1,e.b,nsys,cap1));
+        return node(PLAM,0,make_hcom(r1,s1,t[e.b].a,nsys,cap1));
     }
     if(e.k==VTYPE) {
         Term vra=t[e.a], vbe=t[e.b];
