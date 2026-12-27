@@ -9,7 +9,7 @@
 
 enum { NODES=1<<22, DEPTH=256, LINE=65536, DEFINITIONS=8192 };
 typedef uint32_t Id;
-enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, PATH, ENDS, PLAM, AT, CUBE, POINT, INTERVAL, PRETYPE, GLOBAL, SORT, CTOR, ELIM, PARAM, RSORT, LEVEL, LAPPLY, COF_TOP, COF_BOT, COF_EQ, COF_AND, COF_OR, COE, HCOM, HCOM_SYS };
+enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, PATH, ENDS, PLAM, AT, CUBE, POINT, INTERVAL, PRETYPE, GLOBAL, SORT, CTOR, ELIM, PARAM, RSORT, LEVEL, LAPPLY, COF_TOP, COF_BOT, COF_EQ, COF_AND, COF_OR, COE, HCOM, HCOM_SYS, FCOE, TCOE };
 typedef struct { enum Kind k; Id a,b; } Term;
 static Term t[NODES];
 static Id used=1,ctx[DEPTH];
@@ -150,11 +150,17 @@ static Id walk(Id x, unsigned c, bool sub, Id n, unsigned d) {
         Id a=walk(e.a,c,sub,n,d+1), b=walk(e.b,c,sub,n,d+1);
         return a==e.a && b==e.b ? x : node(e.k,a,b);
     }
-    if(e.k==COE) {
+    if(e.k==COE || e.k==FCOE) {
         Term rs=t[e.a], ba=t[e.b];
         Id r=walk(rs.a,c,sub,n,d+1), s=walk(rs.b,c,sub,n,d+1);
         Id A=walk(ba.a,c+1,sub,n,d+1), arg=walk(ba.b,c,sub,n,d+1);
-        return (r==rs.a && s==rs.b && A==ba.a && arg==ba.b) ? x : node(COE,node(ENDS,r,s),node(ENDS,A,arg));
+        return (r==rs.a && s==rs.b && A==ba.a && arg==ba.b) ? x : node(e.k,node(ENDS,r,s),node(ENDS,A,arg));
+    }
+    if(e.k==TCOE) {
+        Term rs=t[e.a], sa=t[e.b], si=t[sa.a];
+        Id r=walk(rs.a,c,sub,n,d+1), s=walk(rs.b,c,sub,n,d+1);
+        Id sl=walk(si.a,c+1,sub,n,d+1), idx=walk(si.b,c,sub,n,d+1), arg=walk(sa.b,c,sub,n,d+1);
+        return (r==rs.a && s==rs.b && sl==si.a && idx==si.b && arg==sa.b) ? x : node(TCOE,node(ENDS,r,s),node(ENDS,node(ENDS,sl,idx),arg));
     }
     if(e.k==HCOM) {
         Term rs=t[e.a], a_sc=t[e.b], sc=t[a_sc.b];
@@ -218,7 +224,7 @@ static Id subst_levels(Id x,unsigned *atoms,unsigned *vals,unsigned n,unsigned d
         Id b=subst_levels(e.b,atoms,vals,n,d+1);
         return a==e.a && b==e.b ? x : node(LAPPLY,a,b);
     }
-    if(e.k==COE || e.k==HCOM || e.k==HCOM_SYS) {
+    if(e.k==COE || e.k==FCOE || e.k==TCOE || e.k==HCOM || e.k==HCOM_SYS) {
         Id a=subst_levels(e.a,atoms,vals,n,d+1);
         Id b=subst_levels(e.b,atoms,vals,n,d+1);
         return a==e.a && b==e.b ? x : node(e.k,a,b);
@@ -282,10 +288,16 @@ static bool scan_vars_set(Id x,unsigned depth,Id *bad,unsigned nbad,unsigned d) 
     }
     if(e.k==COF_TOP || e.k==COF_BOT) return false;
     if(e.k==COF_EQ || e.k==COF_AND || e.k==COF_OR) return scan_vars_set(e.a,depth,bad,nbad,d+1) || scan_vars_set(e.b,depth,bad,nbad,d+1);
-    if(e.k==COE) {
+    if(e.k==COE || e.k==FCOE) {
         Term rs=t[e.a], ba=t[e.b];
         return scan_vars_set(rs.a,depth,bad,nbad,d+1) || scan_vars_set(rs.b,depth,bad,nbad,d+1)
             || scan_vars_set(ba.a,depth+1,bad,nbad,d+1) || scan_vars_set(ba.b,depth,bad,nbad,d+1);
+    }
+    if(e.k==TCOE) {
+        Term rs=t[e.a], sa=t[e.b], si=t[sa.a];
+        return scan_vars_set(rs.a,depth,bad,nbad,d+1) || scan_vars_set(rs.b,depth,bad,nbad,d+1)
+            || scan_vars_set(si.a,depth+1,bad,nbad,d+1) || scan_vars_set(si.b,depth,bad,nbad,d+1)
+            || scan_vars_set(sa.b,depth,bad,nbad,d+1);
     }
     if(e.k==HCOM) {
         Term rs=t[e.a], a_sc=t[e.b], sc=t[a_sc.b];
@@ -310,9 +322,21 @@ static Id global_body[DEFINITIONS];
 #include "inductive.h"
 #include "cubical.h"
 static Id head(Id x,unsigned d) {
-    while(t[x].k==APP || t[x].k==GLOBAL || t[x].k==ASC || t[x].k==LET || t[x].k==PROJ || t[x].k==AT || t[x].k==LAPPLY || t[x].k==COE || t[x].k==HCOM) {
+    while(t[x].k==APP || t[x].k==GLOBAL || t[x].k==ASC || t[x].k==LET || t[x].k==PROJ || t[x].k==AT || t[x].k==LAPPLY || t[x].k==COE || t[x].k==FCOE || t[x].k==TCOE || t[x].k==HCOM) {
         if(t[x].k==COE) {
             Id r=reduce_coe(x,d);
+            if(r==x) return x;
+            x=r;
+            continue;
+        }
+        if(t[x].k==FCOE) {
+            Id r=reduce_fcoe(x,d);
+            if(r==x) return x;
+            x=r;
+            continue;
+        }
+        if(t[x].k==TCOE) {
+            Id r=reduce_tcoe(x,d);
             if(r==x) return x;
             x=r;
             continue;
@@ -485,9 +509,14 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
         }
         return 0;
     }
-    case COE: {
+    case COE: case FCOE: {
         Term rs=t[e.a], ba=t[e.b];
         return instantiate(ba.a,rs.b);
+    }
+    case TCOE: {
+        Term rs=t[e.a], sa=t[e.b], si=t[sa.a];
+        Id sort_s=instantiate(si.a,rs.b);
+        return sort_s;
     }
     case HCOM: {
         return t[e.b].a;
@@ -837,6 +866,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
         fail("unexpected level arguments");
     }
     case INTERVAL: case PRETYPE: fail("pretype used as a term");
+    case FCOE: case TCOE: fail("invalid internal coercion");
     case ENDS: case POINT: case PLAM: case LEVEL: case COF_TOP: case COF_BOT: case COF_EQ: case COF_AND: case COF_OR: case HCOM_SYS: fail("invalid interval term");
     case CUBE: {
         if(e.a+1>=DEPTH-env) fail("cube depth");

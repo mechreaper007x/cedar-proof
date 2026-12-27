@@ -77,7 +77,7 @@ static bool mentions_group(Id x,MutualGroup *g,unsigned d) {
     if(e.k==LAPPLY) return mentions_group(e.a,g,d+1) || mentions_group(e.b,g,d+1);
     if(e.k==COF_TOP || e.k==COF_BOT) return false;
     if(e.k==COF_EQ || e.k==COF_AND || e.k==COF_OR) return mentions_group(e.a,g,d+1) || mentions_group(e.b,g,d+1);
-    if(e.k==COE || e.k==HCOM || e.k==HCOM_SYS) return mentions_group(e.a,g,d+1) || mentions_group(e.b,g,d+1);
+    if(e.k==COE || e.k==FCOE || e.k==TCOE || e.k==HCOM || e.k==HCOM_SYS) return mentions_group(e.a,g,d+1) || mentions_group(e.b,g,d+1);
     if(e.k==ELIM) return mentions_group(e.a,g,d+1);
     if(e.k==U || e.k>=POINT) return false;
     if(e.k!=LAM && mentions_group(e.a,g,d+1)) return true;
@@ -325,6 +325,28 @@ static Id reduce_case(Id x,unsigned d) {
     Id fn=x;
     for(unsigned i=0;i<s->nindex+1;i++) fn=t[fn].a;
     Id v=head(t[x].b,d+1), args[FIELDS];
+    if(t[v].k==FCOE) {
+        /* CH Fig. 9: elim (fcoe r s (z. X ps e(z)) w) ->
+           coe r s (z. motive (e z) (fcoe r z (z'. X ps e(z')) w)) (elim (e r) w) */
+        Term rs=t[t[v].a], ba=t[t[v].b];
+        Id r=rs.a, s_dim=rs.b, line=ba.a, inner=ba.b;
+        Id r1=walk(r,0,false,1,d+1);
+        Id largs[2*FIELDS];
+        Id lhead;
+        unsigned ln=appl_args(line,largs,2*FIELDS,&lhead,NULL);
+        if(ln!=s->nparam+s->nindex) return x;
+        Id mot=eargs[s->nparam+tpos];
+        Id mot_line=walk(mot,0,false,1,d+1);
+        for(unsigned m=0;m<s->nindex;m++) mot_line=app(mot_line,largs[s->nparam+m]);
+        Id line_z=walk(line,1,false,1,d+1);
+        Id inner_z=walk(inner,0,false,1,d+1);
+        Id fcoe_z=node(FCOE,node(ENDS,r1,var(0)),node(ENDS,line_z,inner_z));
+        mot_line=app(mot_line,fcoe_z);
+        Id base_call=fn;
+        for(unsigned m=0;m<s->nindex;m++) base_call=app(base_call,instantiate(largs[s->nparam+m],r));
+        base_call=app(base_call,inner);
+        return node(COE,node(ENDS,r,s_dim),node(ENDS,mot_line,base_call));
+    }
     unsigned arity=0;
     while(t[v].k==APP) {
         if(arity==FIELDS) return x;

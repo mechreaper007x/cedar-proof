@@ -109,6 +109,61 @@ static CofCtx cof_push_env(unsigned env) {
 static Id make_coe(Id r,Id s,Id body,Id arg) {
     return node(COE,node(ENDS,r,s),node(ENDS,body,arg));
 }
+static Id make_fcoe(Id r,Id s,Id body,Id arg) {
+    return node(FCOE,node(ENDS,r,s),node(ENDS,body,arg));
+}
+static Id make_tcoe(Id r,Id s,Id sort_line,Id idx,Id arg) {
+    return node(TCOE,node(ENDS,r,s),node(ENDS,node(ENDS,sort_line,idx),arg));
+}
+static Id apply_sort_levels(Id sort,Data *sd,Id lvlchain) {
+    (void)sd;
+    return lvlchain ? node(LAPPLY,sort,lvlchain) : sort;
+}
+/* Build mcoe r s (z. Δ[ps z]) e_in along a sort's index telescope.
+   ps[] are over [z(0), env...]; e_in[] are over [env...]. */
+static void mcoe_indices(Id r,Id s,Data *sd,Id *ps,Id *e_in,Id *e_out,unsigned d) {
+    Id fillers[FIELDS];
+    for(unsigned m=0;m<sd->nindex;m++) {
+        Id ty=sd->indextype[m];
+        /* ty is over [params(nparam), earlier indices(m)].
+           Lift z=var(0) underneath: substitute params at m+nparam-1-j,
+           earlier indices at m-1-k. */
+        Id ty_z=walk(ty,0,false,0,d+1);
+        /* Build ty over [z(0), env...] */
+        Id lifted=walk(ty_z,sd->nparam+m,false,1,d+1);
+        Id fline=subst_params_fields_under(lifted,m,ps,sd->nparam,fillers,0);
+        e_out[m]=make_coe(r,s,fline,e_in[m]);
+        Id r1=walk(r,0,false,1,d+1);
+        fillers[m]=make_coe(r1,var(0),walk(fline,1,false,1,d+1),walk(e_in[m],0,false,1,d+1));
+    }
+}
+/* Coerce a constructor c's fields from r to s along sort_line (z. X {lvls} ps(z)). */
+static Id coerce_ctor_fields(Id r,Id s,Id sort,Data *sd,Id lvlchain,Id *ps_z,Id ctor,Id *fargs,unsigned d,Id *fillers_out) {
+    Data *c=&data[t[ctor].b];
+    unsigned nf=c->fields;
+    unsigned lvls[FIELDS];
+    unsigned nl=lvlchain ? collect_levels(lvlchain,lvls) : 0;
+    Id cvals[FIELDS];
+    for(unsigned f=0;f<nf;f++) {
+        Id fline=walk(c->domain[f],sd->nparam+f,false,1,d+1);
+        if(nl) fline=subst_levels(fline,sd->levelatom,lvls,nl,d+1);
+        fline=subst_params_fields_under(fline,f,ps_z,sd->nparam,fillers_out,0);
+        cvals[f]=make_coe(r,s,fline,fargs[f]);
+        Id r1=walk(r,0,false,1,d+1);
+        fillers_out[f]=make_coe(r1,var(0),walk(fline,1,false,1,d+1),walk(fargs[f],0,false,1,d+1));
+    }
+    Id res=ctor;
+    for(unsigned f=0;f<nf;f++) res=app(res,cvals[f]);
+    (void)sort;
+    return res;
+}
+/* Build the applied sort head X {lvls} ps[0..nparam-1] idx[0..nindex-1]. */
+static Id build_sort_app(Id sort,Data *sd,Id lvlchain,Id *ps,Id *idx) {
+    Id h=apply_sort_levels(sort,sd,lvlchain);
+    for(unsigned j=0;j<sd->nparam;j++) h=app(h,ps[j]);
+    for(unsigned m=0;m<sd->nindex;m++) h=app(h,idx[m]);
+    return h;
+}
 static Id make_hcom(Id r,Id s,Id ty,Id sys,Id cap) {
     return node(HCOM,node(ENDS,r,s),node(ENDS,ty,node(ENDS,sys,cap)));
 }
@@ -133,11 +188,17 @@ static Id swap01(Id x,unsigned base,unsigned d) {
         return a==e.a ? x : node(e.k,a,e.b);
     }
     if(e.k==LAPPLY) return x;
-    if(e.k==COE) {
+    if(e.k==COE || e.k==FCOE) {
         Term rs=t[e.a], ba=t[e.b];
         Id r=swap01(rs.a,base,d+1), s=swap01(rs.b,base,d+1);
         Id A=swap01(ba.a,base+1,d+1), arg=swap01(ba.b,base,d+1);
-        return (r==rs.a && s==rs.b && A==ba.a && arg==ba.b) ? x : make_coe(r,s,A,arg);
+        return (r==rs.a && s==rs.b && A==ba.a && arg==ba.b) ? x : node(e.k,node(ENDS,r,s),node(ENDS,A,arg));
+    }
+    if(e.k==TCOE) {
+        Term rs=t[e.a], sa=t[e.b], si=t[sa.a];
+        Id r=swap01(rs.a,base,d+1), s=swap01(rs.b,base,d+1);
+        Id sl=swap01(si.a,base+1,d+1), idx=swap01(si.b,base,d+1), arg=swap01(sa.b,base,d+1);
+        return (r==rs.a && s==rs.b && sl==si.a && idx==si.b && arg==sa.b) ? x : make_tcoe(r,s,sl,idx,arg);
     }
     if(e.k==HCOM) {
         Term rs=t[e.a], a_sc=t[e.b], sc=t[a_sc.b];
@@ -165,13 +226,63 @@ static Id reduce_coe(Id x,unsigned d) {
     cur_cof=saved;
     Term e=t[A];
     if(e.k==U) return arg;
-    if(e.k==SORT) {
-        Data *sd=&data[e.b];
-        if(sd->nparam || sd->nindex) return x;
-        MutualGroup *g=&groups[sd->group_id-1];
-        for(unsigned i=0;i<g->nsorts;i++)
-            if(data[g->sorts[i]].nparam || data[g->sorts[i]].nindex) return x;
-        return arg;
+    if(e.k==SORT || (e.k==APP || e.k==LAPPLY)) {
+        Id largs[2*FIELDS], lhead=0, lvlchain=0;
+        unsigned ln=appl_args(A,largs,2*FIELDS,&lhead,&lvlchain);
+        if(t[lhead].k==SORT) {
+            Data *sd=&data[t[lhead].b];
+            if(ln!=sd->nparam+sd->nindex) return x;
+            /* Closed declaration: no params and no indices on any sibling sort. */
+            bool closed=!sd->nparam && !sd->nindex;
+            if(closed) {
+                MutualGroup *g=&groups[sd->group_id-1];
+                for(unsigned i=0;i<g->nsorts;i++)
+                    if(data[g->sorts[i]].nparam || data[g->sorts[i]].nindex) { closed=false; break; }
+            }
+            if(closed) return arg;
+            /* Build sort_line (params only) and idx_r = e(r). */
+            Id sort_line=apply_sort_levels(lhead,sd,lvlchain);
+            for(unsigned j=0;j<sd->nparam;j++) sort_line=app(sort_line,largs[j]);
+            if(!sd->nindex) {
+                /* Empty index telescope: tcoe is coe. Reduce on constructor. */
+                Id v=head(arg,d+1), cargs_rev[FIELDS];
+                unsigned arity=0;
+                while(t[v].k==APP) {
+                    if(arity>=FIELDS) return x;
+                    cargs_rev[arity++]=t[v].b;
+                    v=t[v].a;
+                }
+                if(t[v].k!=CTOR) return x;
+                MutualGroup *g=&groups[sd->group_id-1];
+                bool ours=false;
+                for(unsigned j=0;j<g->nctors;j++)
+                    if(g->ctors[j]==t[v].b && g->ctor_owner[j]==sd->sort_pos) { ours=true; break; }
+                if(!ours || data[t[v].b].fields!=arity) return x;
+                Id fargs[FIELDS], fillers[FIELDS];
+                for(unsigned i=0;i<arity;i++) fargs[i]=cargs_rev[arity-1-i];
+                return coerce_ctor_fields(r,s,lhead,sd,lvlchain,largs,v,fargs,d,fillers);
+            }
+            /* Indexed family (CH Fig. 8):
+               coe r s (z. X ps(z) e(z)) v ->
+               fcoe r s (z. X ps(s) (mcoe z s (z'. Δ[ps z']) (e z))) (tcoe r s (z. X ps(z)) <e r> v) */
+            Id ps_s[FIELDS], idx_r[FIELDS], idx_z[FIELDS];
+            for(unsigned j=0;j<sd->nparam;j++) ps_s[j]=instantiate(largs[j],s);
+            for(unsigned m=0;m<sd->nindex;m++) {
+                idx_r[m]=instantiate(largs[sd->nparam+m],r);
+                idx_z[m]=largs[sd->nparam+m];
+            }
+            /* Outer fcoe line binds z at var(0); inner mcoe uses z' at var(0). */
+            Id ps_z1[FIELDS], idx_out[FIELDS];
+            for(unsigned j=0;j<sd->nparam;j++) ps_z1[j]=walk(largs[j],1,false,1,d+1);
+            Id s1=walk(s,0,false,1,d+1);
+            mcoe_indices(var(0),s1,sd,ps_z1,idx_z,idx_out,d+1);
+            Id ps_s1[FIELDS];
+            for(unsigned j=0;j<sd->nparam;j++) ps_s1[j]=walk(ps_s[j],0,false,1,d+1);
+            Id fcoe_line=build_sort_app(lhead,sd,lvlchain,ps_s1,idx_out);
+            Id idx_chain=0;
+            for(unsigned m=sd->nindex;m;m--) idx_chain=node(ENDS,idx_r[m-1],idx_chain);
+            return make_fcoe(r,s,fcoe_line,make_tcoe(r,s,sort_line,idx_chain,arg));
+        }
     }
     if(e.k==PI && t[e.a].k!=INTERVAL) {
         Id dom=e.a, cod=e.b;
@@ -241,6 +352,90 @@ static Id reduce_coe(Id x,unsigned d) {
         return root;
     }
     return x;
+}
+/* Reduce fcoe r s (z. X ps e(z)) arg: steps on r==s or empty index telescope. */
+static Id reduce_fcoe(Id x,unsigned d) {
+    step(d);
+    Term rs=t[t[x].a], ba=t[t[x].b];
+    Id r=rs.a, s=rs.b, line=ba.a, arg=ba.b;
+    if(cof_dims_equal(&cur_cof,r,s,cur_cof.env)) return arg;
+    Id largs[2*FIELDS], lhead=0, lvlchain=0;
+    appl_args(line,largs,2*FIELDS,&lhead,&lvlchain);
+    if(t[lhead].k==SORT && !data[t[lhead].b].nindex) return arg;
+    return x;
+}
+/* Reduce tcoe r s (z. X ps(z)) <e> arg (CH Fig. 8). */
+static Id reduce_tcoe(Id x,unsigned d) {
+    step(d);
+    Term rs=t[t[x].a], sa=t[t[x].b], si=t[sa.a];
+    Id r=rs.a, s=rs.b, sort_line=si.a, idx_chain=si.b, arg=sa.b;
+    (void)idx_chain;
+    if(cof_dims_equal(&cur_cof,r,s,cur_cof.env)) return arg;
+    Id pargs[FIELDS], lhead=0, lvlchain=0;
+    unsigned np=appl_args(sort_line,pargs,FIELDS,&lhead,&lvlchain);
+    if(t[lhead].k!=SORT) return x;
+    Data *sd=&data[t[lhead].b];
+    if(np!=sd->nparam) return x;
+    Id v=head(arg,d+1);
+    if(t[v].k==FCOE) {
+        Term urs=t[t[v].a], uba=t[t[v].b];
+        Id u=urs.a, w=urs.b, fline=uba.a, inner=uba.b;
+        Id fargs[2*FIELDS], fh=0, flev=0;
+        unsigned fn=appl_args(fline,fargs,2*FIELDS,&fh,&flev);
+        if(fn!=sd->nparam+sd->nindex) return x;
+        /* fargs[nparam..] are over [y(0), env...]. Move z to inner binder 0. */
+        Id ps_z1[FIELDS], idx_in[FIELDS], idx_out[FIELDS];
+        for(unsigned j=0;j<sd->nparam;j++) ps_z1[j]=walk(pargs[j],1,false,1,d+1);
+        for(unsigned m=0;m<sd->nindex;m++) idx_in[m]=fargs[sd->nparam+m];
+        Id r1=walk(r,0,false,1,d+1), s1=walk(s,0,false,1,d+1);
+        mcoe_indices(r1,s1,sd,ps_z1,idx_in,idx_out,d+1);
+        Id ps_s1[FIELDS];
+        for(unsigned j=0;j<sd->nparam;j++) ps_s1[j]=walk(instantiate(pargs[j],s),0,false,1,d+1);
+        Id nfline=build_sort_app(lhead,sd,lvlchain,ps_s1,idx_out);
+        Id nidx=0;
+        for(unsigned m=sd->nindex;m;m--) nidx=node(ENDS,instantiate(idx_in[m-1],u),nidx);
+        return make_fcoe(u,w,nfline,make_tcoe(r,s,sort_line,nidx,inner));
+    }
+    Id cargs_rev[FIELDS];
+    unsigned arity=0;
+    while(t[v].k==APP) {
+        if(arity>=FIELDS) return x;
+        cargs_rev[arity++]=t[v].b;
+        v=t[v].a;
+    }
+    if(t[v].k!=CTOR) {
+        if(!sd->nindex) return make_coe(r,s,sort_line,arg);
+        return x;
+    }
+    MutualGroup *g=&groups[sd->group_id-1];
+    bool ours=false;
+    for(unsigned j=0;j<g->nctors;j++)
+        if(g->ctors[j]==t[v].b && g->ctor_owner[j]==sd->sort_pos) { ours=true; break; }
+    if(!ours || data[t[v].b].fields!=arity) return x;
+    Id fargs[FIELDS], fillers[FIELDS];
+    for(unsigned i=0;i<arity;i++) fargs[i]=cargs_rev[arity-1-i];
+    Id rebuilt=coerce_ctor_fields(r,s,lhead,sd,lvlchain,pargs,v,fargs,d,fillers);
+    if(!sd->nindex) return rebuilt;
+    /* L(z) = mcoe z s (z'. Δ[ps z']) J[x^z] */
+    Data *c=&data[t[v].b];
+    Id rargs[2*FIELDS], rhead=0;
+    appl_args(c->result,rargs,2*FIELDS,&rhead,NULL);
+    unsigned lvls[FIELDS];
+    unsigned nl=lvlchain ? collect_levels(lvlchain,lvls) : 0;
+    Id Jz[FIELDS], ps_z1[FIELDS], L_out[FIELDS], ps_s1[FIELDS];
+    for(unsigned j=0;j<sd->nparam;j++) {
+        ps_z1[j]=walk(pargs[j],1,false,1,d+1);
+        ps_s1[j]=walk(instantiate(pargs[j],s),0,false,1,d+1);
+    }
+    for(unsigned m=0;m<sd->nindex;m++) {
+        Id jraw=walk(rargs[sd->nparam+m],sd->nparam+arity,false,1,d+1);
+        if(nl) jraw=subst_levels(jraw,sd->levelatom,lvls,nl,d+1);
+        Jz[m]=subst_params_fields_under(jraw,arity,pargs,sd->nparam,fillers,0);
+    }
+    Id s1=walk(s,0,false,1,d+1);
+    mcoe_indices(var(0),s1,sd,ps_z1,Jz,L_out,d+1);
+    Id fcoe_line=build_sort_app(lhead,sd,lvlchain,ps_s1,L_out);
+    return make_fcoe(s,r,fcoe_line,rebuilt);
 }
 /* Reduce hcom r s A sys cap when r == s, some face holds in cur_cof,
    or A has a canonical head former. */

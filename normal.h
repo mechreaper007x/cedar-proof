@@ -145,6 +145,34 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         if(precedence>1) putchar(')');
         return;
     }
+    case LAPPLY:
+        render(e.a,env,precedence,d+1);
+        return;
+    case COE: case FCOE: {
+        if(precedence>1) putchar('(');
+        fputs(e.k==COE ? "coe " : "fcoe ",stdout);
+        Term rs=t[e.a], ba=t[e.b];
+        render(rs.a,env,2,d+1);
+        putchar(' ');
+        render(rs.b,env,2,d+1);
+        fputs(" (",stdout);
+        step(d);
+        if(env>=DEPTH) fail("normal binder limit");
+        const char *cands[]={"i","j","k","l","z","z'"};
+        const char *pick="z";
+        for(unsigned ci=0;ci<6;ci++) {
+            bool used_n=false;
+            for(unsigned j=0;j<env;j++) if(!strcmp(scope[j],cands[ci])) used_n=true;
+            if(!used_n) { pick=cands[ci]; break; }
+        }
+        strcpy(scope[env],pick);
+        printf("%s. ",pick);
+        render(ba.a,env+1,0,d+1);
+        fputs(") ",stdout);
+        render(ba.b,env,2,d+1);
+        if(precedence>1) putchar(')');
+        return;
+    }
     case REC:
         fputs("record {",stdout);
         for(Id r=id;t[r].a;r=t[r].b) {
