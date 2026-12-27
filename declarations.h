@@ -68,3 +68,79 @@ static bool datatype(void) {
     }
     return false;
 }
+
+/* Nominal record: fields are checked over the uniform parameters and
+   earlier fields before the record name exists, so a record cannot
+   mention itself. Each field universe must be absorbed by the
+   declared one: l_A <= l. No parameter or field name repeats, and a
+   field may not reuse a parameter name. Level parameters and
+   anonymous parameters are refused rather than guessed at. */
+static bool record_decl(void) {
+    fresh_name();
+    Data *s=&data[count];
+    s->first=0; s->cases=0; s->fields=0; s->parameter=0; s->owner=0;
+    s->nparam=0;
+    while(is("(")) {
+        next();
+        Name group[DEPTH];
+        unsigned m=0;
+        for(;;) {
+            if(m>=DEPTH) fail("parameter limit");
+            if(is("_")) fail("anonymous record parameter");
+            name(group[m]);
+            ++m;
+            if(is(":")) break;
+        }
+        need(":");
+        unsigned before=s->nparam;
+        Id type=expr(before,0);
+        need(")");
+        for(unsigned j=0;j<before;j++)
+            for(unsigned k=0;k<m;k++)
+                if(!strcmp(local[j],group[k])) fail("duplicate parameter name");
+        for(unsigned j=0;j<m;j++)
+            for(unsigned k=j;k;k--)
+                if(!strcmp(group[k-1],group[j])) fail("duplicate parameter name");
+        if(before+m>FIELDS) fail("parameter limit");
+        if(formation(type,before,0)==LARGE) fail("dimension parameter type");
+        for(unsigned j=0;j<m;j++) {
+            strcpy(local[s->nparam],group[j]);
+            s->paramtype[s->nparam]=type;
+            ctx[s->nparam]=type;
+            ++s->nparam;
+        }
+    }
+    need(":");
+    need("Type");
+    unsigned level=number();
+    need("where");
+    if(tok[0]) fail("unexpected record header");
+    size_t indent=0;
+    bool more=false;
+    while(read_line()) {
+        if(buf[0]!=' ') { more=true; break; }
+        size_t spaces=strspn(buf," ");
+        if(indent && spaces!=indent) fail("inconsistent field indentation");
+        indent=spaces;
+        if(s->fields==FIELDS) fail("field limit");
+        Name field;
+        name(field);
+        unsigned env=s->nparam+s->fields;
+        for(unsigned j=0;j<env;j++)
+            if(!strcmp(local[j],field)) fail("duplicate record name");
+        need(":");
+        Id type=expr(env,0);
+        if(tok[0]) fail("unexpected field input");
+        unsigned field_level=formation(type,env,0);
+        if(field_level==LARGE || field_level>level) fail("field universe too large");
+        strcpy(local[env],field);
+        ctx[env]=type;
+        s->reclabel[s->fields]=intern_label(field);
+        s->domain[s->fields++]=type;
+    }
+    Id kind=node(U,level,0);
+    for(unsigned k=s->nparam;k;k--) kind=pi(s->paramtype[k-1],kind);
+    globals[count]=node(RSORT,kind,count);
+    ++count;
+    return more;
+}

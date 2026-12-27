@@ -22,7 +22,7 @@ static bool read_line(void) {
     if(!pending[0] && !read_source()) return false;
     start=physical;
     strcpy(buf,pending);
-    bool join=buf[0]!=' ' && strncmp(buf,"data ",5);
+    bool join=buf[0]!=' ' && strncmp(buf,"data ",5) && strncmp(buf,"record ",7);
     size_t n=strlen(buf);
     while(read_source() && join && pending[0]==' ') {
         size_t len=strlen(pending);

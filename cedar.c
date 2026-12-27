@@ -328,6 +328,7 @@ int main(int argc,char **argv) {
         if(buf[0]==' ') fail("unexpected indentation");
         checking="";
         if(take("data")) { more=datatype(); continue; }
+        if(take("record")) { more=record_decl(); continue; }
         bool axiom=take("axiom");
         if(axiom && !open) fail("assumptions disabled");
         fresh_name();

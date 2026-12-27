@@ -9,7 +9,7 @@
 
 enum { NODES=1<<22, DEPTH=256, LINE=65536, DEFINITIONS=8192 };
 typedef uint32_t Id;
-enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, PATH, ENDS, PLAM, AT, CUBE, POINT, INTERVAL, PRETYPE, GLOBAL, SORT, CTOR, ELIM, PARAM };
+enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, PATH, ENDS, PLAM, AT, CUBE, POINT, INTERVAL, PRETYPE, GLOBAL, SORT, CTOR, ELIM, PARAM, RSORT };
 typedef struct { enum Kind k; Id a,b; } Term;
 static Term t[NODES];
 static Id used=1,ctx[DEPTH];
@@ -143,7 +143,7 @@ static bool equal(Id x,Id y,unsigned d) {
     if(a.k==CUBE || a.k==PLAM) return a.a==b.a && equal(a.b,b.b,d+1);
     if(a.k==FIELD || a.k==PROJ) return a.b==b.b && equal(a.a,b.a,d+1);
     if((a.k==ROW || a.k==REC) && (!a.a || !b.a)) return a.a==b.a;
-    if(a.k==SORT || a.k==CTOR || a.k==PARAM) return a.b==b.b;
+    if(a.k==SORT || a.k==CTOR || a.k==PARAM || a.k==RSORT) return a.b==b.b;
     if(a.k==ELIM) return a.b==b.b && equal(a.a,b.a,d+1);
     if(a.k==U || a.k==VAR || a.k==POINT) return a.a==b.a;
     return (a.k==LAM || a.k==PLAM || equal(a.a,b.a,d+1)) && equal(a.b,b.b,d+1);
@@ -218,7 +218,8 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
     }
     if(t[x].k==REC) {
         Id row=head(expected,0);
-        if(t[row].k!=ROW) fail("expected record type");
+        if(t[row].k==APP || t[row].k==RSORT) row=instantiate_record(row);
+        if(!row || t[row].k!=ROW) fail("expected record type");
         for(;t[x].a;x=t[x].b) {
             step(d);
             Term item=t[t[x].a];
@@ -251,7 +252,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
     case CTOR:
         if(data[t[data[e.b].owner].b].parameter) fail("constructor needs expected type");
         return e.a;
-    case PARAM: case SORT: case ELIM: case GLOBAL: return e.a;
+    case PARAM: case SORT: case ELIM: case GLOBAL: case RSORT: return e.a;
     case INTERVAL: case PRETYPE: fail("pretype used as a term");
     case ENDS: case POINT: case PLAM: fail("invalid interval term");
     case CUBE: {
@@ -300,6 +301,10 @@ static Id infer(Id x,unsigned env,unsigned d) {
     }
     case PROJ: {
         Id row=head(infer(e.a,env,d+1),0);
+        if(t[row].k==APP || t[row].k==RSORT) {
+            Id named=instantiate_record(row);
+            if(named) row=named;
+        }
         if(t[row].k!=ROW) fail("expected record");
         while(t[row].a) {
             Term f=t[t[row].a];

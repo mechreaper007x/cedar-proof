@@ -84,3 +84,27 @@ reject "$(head -n4 examples/square.antt)" 'bad : B
 bad = square @ 1 0 0'
 reject "$(head -n8 examples/square.antt)" 'bad : (A : Type 0) (p : Ext (i j. A) []) → Path (Ext (i j. A) []) (swap A p) p
 bad = λ A p. ⟨_⟩ p'
+./cedar < examples/declared.antt
+./cedar < upstream/antt/fixtures/accept/cubical/DeclaredRecordFieldIsALineTwin.core.antt
+./cedar < upstream/antt/fixtures/accept/cubical/DeclaredRecordParameterIsALineTwin.core.antt
+reject 'record Bad : Type 0 where' '  x : Bad'
+reject 'record Bad : Type 0 where' '  T : Type 1'
+reject 'record Bad (A : Type 0) : Type 0 where' '  A : Type 0'
+reject 'record Bad : Type 0 where' $'  x : Type 0\n  x : Type 0'
+reject 'record Bad (A : Type 0) : Type 0 where' '  f : (i : 𝕀) → A'
+reject 'record P : Type 0 where
+  fst : Type 0
+  snd : Type 0
+record Q : Type 0 where
+  fst : Type 0
+  snd : Type 0
+bad : P → Q
+bad = λ q. q'
+reject "$(head -n7 examples/declared.antt)" 'bad : P
+bad = record {fst = true}'
+reject "$(head -n7 examples/declared.antt)" 'bad : P
+bad = record {fst = true; snd = record {fst = true; snd = true}}'
+reject "$(head -n7 examples/declared.antt)" 'bad : P → Bool
+bad = λ p. p.zzz'
+reject "$(head -n14 examples/declared.antt)" 'bad : Box
+bad = record {A = Bool; x = record {A = Bool; x = true}}'

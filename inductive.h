@@ -5,6 +5,11 @@ typedef struct {
     unsigned first, cases, fields;
     Id parameter, owner;
     Id domain[FIELDS];
+    /* Declared records: domain holds field types over the parameters
+       and earlier fields; reclabel holds their labels. */
+    unsigned nparam;
+    Id paramtype[FIELDS];
+    Id reclabel[FIELDS];
 } Data;
 static Data data[DEFINITIONS];
 
@@ -49,6 +54,34 @@ static Id eliminator(Id sort,unsigned level) {
     type=pi(pi(s->parameter ? app(sort,var(0)) : sort,node(U,level,0)),type);
     if(s->parameter) type=pi(s->parameter,type);
     return node(ELIM,type,t[sort].b);
+}
+
+/* Instantiate a declared record type at its spine arguments. Field
+   type i is stored over [params, earlier fields]; substituting the
+   last parameter first (it sits at index i), then the next, and so
+   on, leaves exactly the earlier-field variables an anonymous row
+   would carry. Returns 0 when the head is not a declared record. */
+static Id instantiate_record(Id type) {
+    Id args[DEPTH];
+    unsigned n=0;
+    Id head=type;
+    while(t[head].k==APP) {
+        if(n>=DEPTH) fail("record parameter limit");
+        args[n++]=t[head].b;
+        head=t[head].a;
+    }
+    if(t[head].k!=RSORT) return 0;
+    Data *s=&data[t[head].b];
+    if(n!=s->nparam) fail("record parameter arity");
+    Id root=node(ROW,0,0), end=root;
+    for(unsigned i=0;i<s->fields;i++) {
+        Id field=s->domain[i];
+        for(unsigned k=0;k<n;k++) field=walk(field,i,true,args[k],0);
+        t[end].a=node(FIELD,field,s->reclabel[i]);
+        t[end].b=node(ROW,0,0);
+        end=t[end].b;
+    }
+    return root;
 }
 
 static Id head(Id x,unsigned d);

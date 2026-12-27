@@ -1,0 +1,32 @@
+data Bool : Type 0 where
+  true : Bool
+  false : Bool
+
+record P : Type 0 where
+  fst : Bool
+  snd : Bool
+
+record Wrap (A : Type 0) : Type 0 where
+  item : A
+
+record Box : Type 0 where
+  A : Type 0
+  x : A
+
+usePair : P
+usePair = record {fst = true; snd = false}
+
+getFst : P → Bool
+getFst = λ p. p.fst
+
+wrapBool : Wrap Bool
+wrapBool = record {item = false}
+
+getItem : Wrap Bool → Bool
+getItem = λ w. w.item
+
+useBox : Box
+useBox = record {A = Bool; x = true}
+
+getX : (b : Box) → b.A
+getX = λ b. b.x
