@@ -1255,6 +1255,16 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
     if(!x || !y) return false;
     Id mark=used;
     bool ok=false;
+    /* Simplify path endpoints before a transport expands into a box.
+       Its principal would otherwise be buried in every generated tube. */
+    if(t[x].k==COE) {
+        Id ex=endpoint_step(x,env,d+1);
+        if(ex!=x) { ok=equal_at(ex,y,ty,env,d+1); used=mark; return ok; }
+    }
+    if(t[y].k==COE) {
+        Id ey=endpoint_step(y,env,d+1);
+        if(ey!=y) { ok=equal_at(x,ey,ty,env,d+1); used=mark; return ok; }
+    }
     if(ty && env<DEPTH) {
         Id r=head(ty,d+1);
         Id er=endpoint_step(r,env,d+1);
