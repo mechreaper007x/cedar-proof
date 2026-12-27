@@ -18,7 +18,7 @@ static int size,nargs,depth,current,body,pre,post;
 static Type result;
 static struct { char name[64]; Type type; bool mut; int before,now; } params[PARAMS];
 static char input[65536],tok[64],*p;
-static uint64_t table[MAX_STATES];
+
 static _Noreturn void die(const char *why) {
     fprintf(stderr,"rejected: %s near '%s'\n",why,tok);
     exit(1);
@@ -271,37 +271,15 @@ static void verify(unsigned states) {
         current=eval(body,false);
         if(!eval(post,true)) witness("postcondition");
         ++valid;
-        /* The high bit distinguishes valid calls from excluded inputs. */
-        uint64_t out=(UINT64_C(1)<<63)|(uint64_t)current;
-        for(int i=0;i<nargs;i++) out|=(uint64_t)params[i].now<<(8*(i+1));
-        table[k]=out;
     }
     if(!valid) die("unsatisfiable precondition");
     fprintf(stderr,"checked %u admissible of %u total inputs\n",valid,states);
 }
-static void emit(unsigned states) {
-    puts("#include <stdint.h>\n#include <stddef.h>");
-    printf("static const uint64_t answers[%u]={\n",states);
-    for(unsigned i=0;i<states;i++)
-        if(table[i]) printf("[%u]=UINT64_C(%" PRIu64 "),\n",i,table[i]);
-    puts("};\nint cedar_call(uint8_t *slots, size_t len, uint8_t *ret) {");
-    printf(" if(!ret || !slots || len!=%d) return 0;\n",nargs);
-    puts(" unsigned k=0;");
-    for(int i=nargs-1;i>=0;i--) {
-        printf(" if(ret==slots+%d) return 0;\n",i);
-        if(params[i].type==BOOL) printf(" if(slots[%d]>1) return 0;\n",i);
-        printf(" k=k*%du+slots[%d];\n",params[i].type==BOOL?2:256,i);
-    }
-    puts(" uint64_t x=answers[k];\n if(!x) return 0;\n *ret=(uint8_t)x;");
-    for(int i=0;i<nargs;i++) if(params[i].mut)
-        printf(" slots[%d]=(uint8_t)(x>>%d);\n",i,8*(i+1));
-    puts(" return 1;\n}");
-    if(fflush(stdout)||ferror(stdout)) die("write failed");
-}
+#include "lower.h"
 int main(int argc,char **argv) {
     if(argc>2 || (argc==2 && strcmp(argv[1],"--emit-c"))) die("usage: finite [--emit-c]");
     unsigned states=parse();
     verify(states);
-    if(argc==2) emit(states);
+    if(argc==2) emit();
     return 0;
 }
