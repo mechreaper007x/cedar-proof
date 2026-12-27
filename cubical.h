@@ -199,12 +199,76 @@ static Id apply_sort_levels(Id sort,Data *sd,Id lvlchain) {
     (void)sd;
     return lvlchain ? node(LAPPLY,sort,lvlchain) : sort;
 }
+static Id move_to_0_at(Id x,unsigned idx,unsigned depth,unsigned d) {
+    step(d);
+    if(!x || !idx) return x;
+    Term e=t[x];
+    if(e.k==U || e.k>=POINT) return x;
+    if((e.k==ROW || e.k==REC) && !e.a) return x;
+    if(e.k==VAR) {
+        if(e.a==idx+depth) return node(VAR,depth,0);
+        if(e.a>=depth && e.a<idx+depth) return node(VAR,e.a+1,0);
+        return x;
+    }
+    if(e.k==CUBE || e.k==PLAM) {
+        Id b=move_to_0_at(e.b,idx,depth+e.a+1,d+1);
+        return b==e.b ? x : copy_hint(node(e.k,e.a,b),x);
+    }
+    if(e.k==FIELD || e.k==PROJ) {
+        Id v=move_to_0_at(e.a,idx,depth,d+1);
+        return v==e.a ? x : node(e.k,v,e.b);
+    }
+    if(e.k==LAPPLY) {
+        Id a=move_to_0_at(e.a,idx,depth,d+1), b=move_to_0_at(e.b,idx,depth,d+1);
+        return a==e.a && b==e.b ? x : node(LAPPLY,a,b);
+    }
+    if(e.k==COE || e.k==FCOE) {
+        Term rs=t[e.a], ba=t[e.b];
+        Id r=move_to_0_at(rs.a,idx,depth,d+1), s=move_to_0_at(rs.b,idx,depth,d+1);
+        Id A=move_to_0_at(ba.a,idx,depth+1,d+1), arg=move_to_0_at(ba.b,idx,depth,d+1);
+        return (r==rs.a && s==rs.b && A==ba.a && arg==ba.b) ? x : copy_hint(node(e.k,node(ENDS,r,s),node(ENDS,A,arg)),x);
+    }
+    if(e.k==TCOE) {
+        Term rs=t[e.a], sa=t[e.b], si=t[sa.a];
+        Id r=move_to_0_at(rs.a,idx,depth,d+1), s=move_to_0_at(rs.b,idx,depth,d+1);
+        Id sl=move_to_0_at(si.a,idx,depth+1,d+1), idxc=move_to_0_at(si.b,idx,depth,d+1), arg=move_to_0_at(sa.b,idx,depth,d+1);
+        return (r==rs.a && s==rs.b && sl==si.a && idxc==si.b && arg==sa.b) ? x : copy_hint(node(TCOE,node(ENDS,r,s),node(ENDS,node(ENDS,sl,idxc),arg)),x);
+    }
+    if(e.k==HCOM || e.k==BOX || e.k==CAP) {
+        Term rs=t[e.a], a_sc=t[e.b], sc=t[a_sc.b];
+        Id r=move_to_0_at(rs.a,idx,depth,d+1), s=move_to_0_at(rs.b,idx,depth,d+1);
+        Id ty=move_to_0_at(a_sc.a,idx,depth,d+1), sys=move_to_0_at(sc.a,idx,depth,d+1), cap=move_to_0_at(sc.b,idx,depth,d+1);
+        return (r==rs.a && s==rs.b && ty==a_sc.a && sys==sc.a && cap==sc.b) ? x : node(e.k,node(ENDS,r,s),node(ENDS,ty,node(ENDS,sys,cap)));
+    }
+    if(e.k==BOX_SYS) {
+        Term pbu=t[e.a], bu=t[pbu.b];
+        Id phi=move_to_0_at(pbu.a,idx,depth,d+1), bl=move_to_0_at(bu.a,idx,depth+1,d+1), u=move_to_0_at(bu.b,idx,depth,d+1), rest=move_to_0_at(e.b,idx,depth,d+1);
+        return (phi==pbu.a && bl==bu.a && u==bu.b && rest==e.b) ? x : copy_hint(node(BOX_SYS,node(ENDS,phi,node(ENDS,bl,u)),rest),x);
+    }
+    if(e.k==HCOM_SYS) {
+        Term pb=t[e.a];
+        Id phi=move_to_0_at(pb.a,idx,depth,d+1), body=move_to_0_at(pb.b,idx,depth+1,d+1), rest=move_to_0_at(e.b,idx,depth,d+1);
+        return (phi==pb.a && body==pb.b && rest==e.b) ? x : copy_hint(node(HCOM_SYS,node(ENDS,phi,body),rest),x);
+    }
+    if(e.k==LAM && (e.a&3u)==DOM_PROOF) {
+        Term pb=t[e.b];
+        Id p=move_to_0_at(pb.a,idx,depth,d+1), b=move_to_0_at(pb.b,idx,depth+1,d+1);
+        return (p==pb.a && b==pb.b) ? x : copy_hint(node(LAM,e.a,node(ENDS,p,b)),x);
+    }
+    Id a=(e.k==LAM) ? e.a : move_to_0_at(e.a,idx,depth+(e.k==PATH),d+1);
+    Id b=move_to_0_at(e.b,idx,depth+(e.k==PI || e.k==LAM || e.k==LET || e.k==ROW),d+1);
+    return a==e.a && b==e.b ? x : copy_hint(node(e.k,a,b),x);
+}
+static Id move_to_0(Id x,unsigned idx,unsigned d) {
+    return move_to_0_at(x,idx,0,d);
+}
 /* Build mcoe r s (z. Δ[ps z]) e_in along a sort's index telescope.
    ps[] are over [z(0), env...]; e_in[] are over [env...]. */
-static void mcoe_indices(Id r,Id s,Data *sd,Id *ps,Id *e_in,Id *e_out,unsigned d,uint16_t hint) {
+static void mcoe_indices(Id r,Id s,Data *sd,Id *ps,Id *e_in,Id *e_out,unsigned *lvls,unsigned nl,unsigned d,uint16_t hint) {
     Id fillers[FIELDS];
     for(unsigned m=0;m<sd->nindex;m++) {
         Id ty=sd->indextype[m];
+        if(nl) ty=subst_levels(ty,sd->levelatom,lvls,nl,d+1);
         Id lifted=walk(ty,sd->nparam+m,false,1,d+1);
         Id fline=subst_params_fields_under(lifted,m,ps,sd->nparam,fillers,0);
         e_out[m]=make_coe(r,s,fline,e_in[m]);
@@ -381,6 +445,8 @@ static Id reduce_coe(Id x,unsigned d) {
                     cargs_rev[arity++]=t[v].b;
                     v=t[v].a;
                 }
+                Id clvl=0;
+                if(t[v].k==LAPPLY) { clvl=t[v].b; v=t[v].a; }
                 if(t[v].k!=CTOR) return x;
                 MutualGroup *g=&groups[sd->group_id-1];
                 bool ours=false;
@@ -391,7 +457,10 @@ static Id reduce_coe(Id x,unsigned d) {
                 if(!ours || off+c->fields!=arity) return x;
                 Id fargs[FIELDS], fillers[FIELDS];
                 for(unsigned i=0;i<c->fields;i++) fargs[i]=cargs_rev[arity-1-off-i];
-                Id rebuilt=coerce_ctor_fields(r,s,lhead,sd,lvlchain,largs,v,fargs,d,fillers,node_hint[x]);
+                Id use_lvl=clvl ? clvl : lvlchain;
+                unsigned clvls[FIELDS];
+                unsigned nclv=use_lvl ? collect_levels(use_lvl,clvls,FIELDS) : 0;
+                Id rebuilt=coerce_ctor_fields(r,s,lhead,sd,use_lvl,largs,v,fargs,d,fillers,node_hint[x]);
                 if(!c->boundary) return rebuilt;
                 /* CH Lemma 6.17: backward fhcom s r correction along original faces. */
                 Id ps_s[FIELDS];
@@ -404,6 +473,7 @@ static Id reduce_coe(Id x,unsigned d) {
                     Term pb=t[t[cur].a];
                     Id phi_sub=subst_params_fields(pb.a,c->fields,largs,sd->nparam,fargs);
                     Id m_z=subst_params_fields(pb.b,c->fields,largs,sd->nparam,fillers);
+                    if(nclv) m_z=subst_levels(m_z,sd->levelatom,clvls,nclv,d+1);
                     Id tb=make_coe(var(0),s1,line_1,m_z);
                     Id hsn=node(HCOM_SYS,node(ENDS,phi_sub,tb),0);
                     node_hint[hsn]=0xFFFDu;
@@ -425,7 +495,7 @@ static Id reduce_coe(Id x,unsigned d) {
             Id ps_z1[FIELDS], idx_out[FIELDS];
             for(unsigned j=0;j<sd->nparam;j++) ps_z1[j]=walk(largs[j],1,false,1,d+1);
             Id s1=walk(s,0,false,1,d+1);
-            mcoe_indices(var(0),s1,sd,ps_z1,idx_z,idx_out,d+1,node_hint[x]);
+            mcoe_indices(var(0),s1,sd,ps_z1,idx_z,idx_out,lvls,nl,d+1,node_hint[x]);
             Id ps_s1[FIELDS];
             for(unsigned j=0;j<sd->nparam;j++) ps_s1[j]=walk(ps_s[j],0,false,1,d+1);
             Id fcoe_line=build_sort_app(lhead,sd,lvlchain,ps_s1,idx_out);
@@ -481,11 +551,36 @@ static Id reduce_coe(Id x,unsigned d) {
         node_hint[pl]=0xFFFFu;
         return pl;
     }
-    if(e.k==CUBE && e.a==0 && !t[e.b].b) {
-        Id r1=walk(r,0,false,1,d+1), s1=walk(s,0,false,1,d+1);
-        Id arg1=walk(arg,0,false,1,d+1);
-        Id cap_line=swap01(t[e.b].a,0,d+1);
-        return node(PLAM,0,make_coe(r1,s1,cap_line,node(AT,arg1,var(0))));
+    if(e.k==CUBE) {
+        unsigned arity=e.a+1;
+        Id cbody=t[e.b].a, csys=t[e.b].b;
+        Id r_a=walk(r,0,false,arity,d+1), s_a=walk(s,0,false,arity,d+1);
+        Id arg_a=walk(arg,0,false,arity,d+1);
+        Id coords=0;
+        if(arity==1) coords=var(0);
+        else for(unsigned k=arity;k;k--) coords=node(ENDS,var(k-1),coords);
+        Id cap_line=move_to_0(cbody,arity,d+1);
+        Id cap_coe=make_coe(r_a,s_a,cap_line,node(AT,arg_a,coords));
+        if(!csys) return node(PLAM,e.a,cap_coe);
+        Id A_s=walk(cbody,arity,true,s,d+1);
+        Id cap_line_1=walk(cap_line,1,false,1,d+1);
+        Id s_a1=walk(s_a,0,false,1,d+1);
+        Id nsys=0, *tail=&nsys;
+        for(Id cur=csys;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
+            Term pb=t[t[cur].a];
+            Id phi_s=walk(pb.a,arity,true,s,d+1);
+            Id u_body=move_to_0(pb.b,arity,d+1);
+            Id tb=make_coe(var(0),s_a1,cap_line_1,u_body);
+            node_hint[tb]=0xFFFEu;
+            Id hsn=node(HCOM_SYS,node(ENDS,phi_s,tb),0);
+            node_hint[hsn]=0xFFFFu;
+            *tail=hsn;
+            tail=&t[*tail].b;
+        }
+        node_hint[cap_coe]=0xFFFEu;
+        Id pl=node(PLAM,e.a,make_hcom(r_a,s_a,A_s,nsys,cap_coe));
+        node_hint[pl]=0xFFFFu;
+        return pl;
     }
     if(e.k==VTYPE) {
         Term vra=t[e.a], vbe=t[e.b];
@@ -605,7 +700,7 @@ static Id reduce_tcoe(Id x,unsigned d) {
         }
         if(ni!=sd->nindex) return x;
         for(unsigned j=0;j<sd->nparam;j++) ps_s[j]=instantiate(pargs[j],s);
-        mcoe_indices(r,s,sd,pargs,e_in,e_out,d+1,node_hint[x]);
+        mcoe_indices(r,s,sd,pargs,e_in,e_out,lvls,nl,d+1,node_hint[x]);
         Id out_ty=build_sort_app(lhead,sd,lvlchain,ps_s,e_out);
         Id r1=walk(r,0,false,1,d+1), s1=walk(s,0,false,1,d+1);
         Id sl1=walk(sort_line,1,false,1,d+1), idx1=walk(idx_chain,0,false,1,d+1);
@@ -632,7 +727,7 @@ static Id reduce_tcoe(Id x,unsigned d) {
         for(unsigned j=0;j<sd->nparam;j++) ps_z1[j]=walk(pargs[j],1,false,1,d+1);
         for(unsigned m=0;m<sd->nindex;m++) idx_in[m]=fargs[sd->nparam+m];
         Id r1=walk(r,0,false,1,d+1), s1=walk(s,0,false,1,d+1);
-        mcoe_indices(r1,s1,sd,ps_z1,idx_in,idx_out,d+1,node_hint[x]);
+        mcoe_indices(r1,s1,sd,ps_z1,idx_in,idx_out,lvls,nl,d+1,node_hint[x]);
         Id ps_s1[FIELDS];
         for(unsigned j=0;j<sd->nparam;j++) ps_s1[j]=walk(instantiate(pargs[j],s),0,false,1,d+1);
         Id nfline=build_sort_app(lhead,sd,lvlchain,ps_s1,idx_out);
@@ -651,6 +746,8 @@ static Id reduce_tcoe(Id x,unsigned d) {
         cargs_rev[arity++]=t[v].b;
         v=t[v].a;
     }
+    Id clvl=0;
+    if(t[v].k==LAPPLY) { clvl=t[v].b; v=t[v].a; }
     if(t[v].k!=CTOR) {
         if(!sd->nindex) return make_coe(r,s,sort_line,arg);
         return x;
@@ -664,13 +761,14 @@ static Id reduce_tcoe(Id x,unsigned d) {
     if(!ours || off+c->fields!=arity) return x;
     Id fargs[FIELDS], fillers[FIELDS];
     for(unsigned i=0;i<c->fields;i++) fargs[i]=cargs_rev[arity-1-off-i];
-    Id rebuilt=coerce_ctor_fields(r,s,lhead,sd,lvlchain,pargs,v,fargs,d,fillers,node_hint[x]);
+    Id use_lvl=clvl ? clvl : lvlchain;
+    Id rebuilt=coerce_ctor_fields(r,s,lhead,sd,use_lvl,pargs,v,fargs,d,fillers,node_hint[x]);
     if(!sd->nindex) return rebuilt;
     /* L(z) = mcoe z s (z'. Δ[ps z']) J[x^z] */
     Id rargs[2*FIELDS], rhead=0;
     appl_args(c->result,rargs,2*FIELDS,&rhead,NULL);
     unsigned lvls[FIELDS];
-    unsigned nl=lvlchain ? collect_levels(lvlchain,lvls,FIELDS) : 0;
+    unsigned nl=use_lvl ? collect_levels(use_lvl,lvls,FIELDS) : 0;
     Id Jz[FIELDS], ps_z1[FIELDS], L_out[FIELDS], ps_s1[FIELDS];
     for(unsigned j=0;j<sd->nparam;j++) {
         ps_z1[j]=walk(pargs[j],1,false,1,d+1);
@@ -682,7 +780,7 @@ static Id reduce_tcoe(Id x,unsigned d) {
         Jz[m]=subst_params_fields_under(jraw,c->fields,pargs,sd->nparam,fillers,0);
     }
     Id s1=walk(s,0,false,1,d+1);
-    mcoe_indices(var(0),s1,sd,ps_z1,Jz,L_out,d+1,node_hint[x]);
+    mcoe_indices(var(0),s1,sd,ps_z1,Jz,L_out,lvls,nl,d+1,node_hint[x]);
     Id fcoe_line=build_sort_app(lhead,sd,lvlchain,ps_s1,L_out);
     Id fc=make_fcoe(s,r,fcoe_line,rebuilt);
     node_hint[fc]=node_hint[x];
@@ -700,6 +798,7 @@ static Id reduce_tcoe(Id x,unsigned d) {
         Term pb=t[t[cur].a];
         Id phi_sub=subst_params_fields(pb.a,c->fields,pargs,sd->nparam,fargs);
         Id m_y=subst_params_fields(pb.b,c->fields,pargs,sd->nparam,fillers);
+        if(nl) m_y=subst_levels(m_y,sd->levelatom,lvls,nl,d+1);
         Id jy_chain=0;
         for(unsigned m=sd->nindex;m;m--) jy_chain=node(ENDS,Jz[m-1],jy_chain);
         Id tc=make_tcoe(var(0),s1,sort_line_1,jy_chain,m_y);
@@ -764,18 +863,34 @@ static Id reduce_hcom(Id x,unsigned d) {
         }
         return node(PLAM,0,make_hcom(r1,s1,e.a,nsys,cap1));
     }
-    if(e.k==CUBE && e.a==0 && !t[e.b].b) {
-        Id r1=walk(r,0,false,1,d+1), s1=walk(s,0,false,1,d+1);
-        Id cap1=node(AT,walk(cap,0,false,1,d+1),var(0));
+    if(e.k==CUBE) {
+        unsigned arity=e.a+1;
+        Id cbody=t[e.b].a, csys=t[e.b].b;
+        Id r_a=walk(r,0,false,arity,d+1), s_a=walk(s,0,false,arity,d+1);
+        Id coords0=0, coords1=0;
+        if(arity==1) { coords0=var(0); coords1=var(1); }
+        else for(unsigned k=arity;k;k--) {
+            coords0=node(ENDS,var(k-1),coords0);
+            coords1=node(ENDS,var(k),coords1);
+        }
+        Id cap_at=node(AT,walk(cap,0,false,arity,d+1),coords0);
         Id nsys=0, *tail=&nsys;
-        for(Id cur=sys;cur;cur=t[cur].b) {
+        for(Id cur=csys;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
             Term pb=t[t[cur].a];
-            Id phi1=walk(pb.a,0,false,1,d+1);
-            Id body1=node(AT,walk(pb.b,1,false,1,d+1),var(1));
-            *tail=copy_hint(node(HCOM_SYS,node(ENDS,phi1,body1),0),cur);
+            Id u_body=walk(pb.b,0,false,1,d+1);
+            Id hsn=node(HCOM_SYS,node(ENDS,pb.a,u_body),0);
+            node_hint[hsn]=0xFFFFu;
+            *tail=hsn;
             tail=&t[*tail].b;
         }
-        return node(PLAM,0,make_hcom(r1,s1,t[e.b].a,nsys,cap1));
+        for(Id cur=sys;cur;cur=t[cur].b) {
+            Term pb=t[t[cur].a];
+            Id phi_a=walk(pb.a,0,false,arity,d+1);
+            Id body_a=node(AT,walk(pb.b,1,false,arity,d+1),coords1);
+            *tail=copy_hint(node(HCOM_SYS,node(ENDS,phi_a,body_a),0),cur);
+            tail=&t[*tail].b;
+        }
+        return node(PLAM,e.a,make_hcom(r_a,s_a,cbody,nsys,cap_at));
     }
     if(e.k==VTYPE) {
         Term vra=t[e.a], vbe=t[e.b];
@@ -865,7 +980,7 @@ static Id reduce_hcom(Id x,unsigned d) {
                 t[end].b=node(REC,0,0);
                 end=t[end].b;
             } else {
-                Id fline=fld.a;
+                Id fline=walk(fld.a,nf,false,1,d+1);
                 for(unsigned j=0;j<nf;j++)
                     fline=walk(fline,nf-1-j,true,fvals[j],d+1);
                 Id fty_s=instantiate(fline,s);

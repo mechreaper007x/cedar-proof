@@ -91,6 +91,7 @@ static void decode_name(const char *raw,Name out) {
             if(raw[i+1]=='u' && i+2<len-1 && raw[i+2]=='{') {
                 size_t j=i+3;
                 if(j>=len-1 || raw[j]=='}') fail("invalid escape");
+                if(raw[j]=='0' && j+1<len-1 && raw[j+1]!='}') fail("invalid escape");
                 while(j<len-1 && raw[j]!='}') {
                     char ch=raw[j++];
                     unsigned d;
@@ -102,6 +103,7 @@ static void decode_name(const char *raw,Name out) {
                     cp=cp*16u+d;
                 }
                 if(j>=len-1 || raw[j]!='}' || cp>0x10FFFFu) fail("invalid escape");
+                if(cp>=0x20u && cp<0x7Fu && cp!='"' && cp!='\\') fail("unnecessary escape");
                 i=j+1;
             } else {
                 cp=(unsigned char)raw[i+1];
@@ -245,7 +247,7 @@ static Id row_expr(unsigned env,unsigned d,bool literal) {
 }
 static Id atom(unsigned env,unsigned d);
 static Id cof_expr(unsigned env,unsigned d);
-static bool in_let_type;
+static bool in_let_type, in_elim_sort;
 static void sym_name(Name out) {
     if(tok[0]=='"') {
         strcpy(out,tok);
@@ -361,8 +363,11 @@ static Id simple(unsigned env,unsigned d) {
         bool simple_path=true;
         if(!take("]")) {
             do {
-                if(!key[0] || !is(key)) { simple_path=false; break; }
-                need(key);
+                Name ek;
+                if(!key[0] || (!identifier() && !is(key))) { simple_path=false; break; }
+                decode_name(tok,ek);
+                if(strcmp(ek,key)) { simple_path=false; break; }
+                next();
                 if(!take("=")) { simple_path=false; break; }
                 if(!is("0") && !is("1")) { simple_path=false; break; }
                 unsigned side=number();
@@ -578,7 +583,10 @@ static Id simple(unsigned env,unsigned d) {
         return node(ASC,type,atom(env,d+1));
     }
     if(take("elim")) {
+        bool saved_elim=in_elim_sort;
+        in_elim_sort=true;
         Id sort=atom(env,d+1);
+        in_elim_sort=saved_elim;
         if(t[sort].k!=SORT) fail("expected sort");
         need("{");
         Data *sd=&data[t[sort].b];
@@ -604,22 +612,15 @@ static Id simple(unsigned env,unsigned d) {
     name(s);
     unsigned skip=0;
     if(is("@") && pos-buf>=2 && pos[-2]!=' ' && isdigit((unsigned char)*pos)) {
+        if(in_elim_sort) fail("mark after elim");
         next();
         if(tok[0]=='0' && tok[1]) fail("leading zero");
         if(!tok[0] || strspn(tok,"0123456789")!=strlen(tok) || strlen(tok)>8) fail("invalid mark");
         skip=(unsigned)strtoul(tok,NULL,10);
+        if(!skip) fail("invalid mark");
         next();
     }
     (void)after_name;
-    if(!was_quoted && skip==0 && !strcmp(s,"Prim") && is(".") && pos-buf>=2 && pos[-2]!=' ' && *pos!=' ') {
-        next();
-        Name q;
-        field_name(q);
-        if(!strcmp(q,"Fiber")) return globals[PRIM_FIBER_IDX];
-        if(!strcmp(q,"IsContr")) return globals[PRIM_ISCONTR_IDX];
-        if(!strcmp(q,"Equiv")) return globals[PRIM_EQUIV_IDX];
-        fail("unknown name");
-    }
     Id found=0;
     for(unsigned i=env;i;i--) {
         if(!strcmp(local[i-1],s)) {
@@ -649,6 +650,15 @@ static Id simple(unsigned env,unsigned d) {
                 --skip;
             }
         }
+    }
+    if(!was_quoted && skip==0 && !strcmp(s,"Prim") && is(".") && pos-buf>=2 && pos[-2]!=' ' && *pos!=' ') {
+        next();
+        Name q;
+        field_name(q);
+        if(!strcmp(q,"Fiber")) return globals[PRIM_FIBER_IDX];
+        if(!strcmp(q,"IsContr")) return globals[PRIM_ISCONTR_IDX];
+        if(!strcmp(q,"Equiv")) return globals[PRIM_EQUIV_IDX];
+        fail("unknown name");
     }
     if(!skip && (!strcmp(s,"Fiber") || !strcmp(s,"IsContr") || !strcmp(s,"Equiv"))) {
         if(!strcmp(s,"Fiber")) found=globals[PRIM_FIBER_IDX];

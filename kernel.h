@@ -520,14 +520,18 @@ static Id head(Id x,unsigned d) {
         Id fn=head(t[x].a,d+1);
         if(t[fn].k!=LAM) {
             Id stuck=fn==t[x].a ? x : app(fn,t[x].b);
-            /* Path constructor boundary reduction (CH Fig. 5): c ps x̄ r̄ ≡ ⟦mₖ⟧ under φₖ[r̄]. */
+            /* Path constructor boundary reduction (CH Fig. 5): c {lvls} ps x̄ r̄ ≡ ⟦mₖ⟧ under φₖ[r̄]. */
             Id sp=stuck, sargs_rev[2*FIELDS];
+            Id clvl=0;
             unsigned sn=0;
             while(t[sp].k==APP && sn<2*FIELDS) { sargs_rev[sn++]=t[sp].b; sp=t[sp].a; }
+            if(t[sp].k==LAPPLY) { clvl=t[sp].b; sp=t[sp].a; }
             if(t[sp].k==CTOR && data[t[sp].b].boundary) {
                 Data *bc=&data[t[sp].b];
                 Data *bo=&data[t[bc->owner].b];
                 if(sn==bo->nparam+bc->fields) {
+                    unsigned clvls[FIELDS];
+                    unsigned nclv=clvl ? collect_levels(clvl,clvls,FIELDS) : 0;
                     Id bparams[FIELDS], bfargs[FIELDS];
                     for(unsigned j=0;j<bo->nparam;j++) bparams[j]=sargs_rev[sn-1-j];
                     for(unsigned j=0;j<bc->fields;j++) bfargs[j]=sargs_rev[sn-1-bo->nparam-j];
@@ -536,7 +540,9 @@ static Id head(Id x,unsigned d) {
                         Id phi_sub=subst_params_fields(pb.a,bc->fields,bparams,bo->nparam,bfargs);
                         if(cof_entails(&cur_cof,phi_sub,cur_cof.env)) {
                             step(d);
-                            x=subst_params_fields(pb.b,bc->fields,bparams,bo->nparam,bfargs);
+                            Id rhs=subst_params_fields(pb.b,bc->fields,bparams,bo->nparam,bfargs);
+                            if(nclv) rhs=subst_levels(rhs,bo->levelatom,clvls,nclv,d+1);
+                            x=rhs;
                             goto head_next;
                         }
                     }
@@ -2079,7 +2085,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
             check(e_in[m],ity,env,d+1);
         }
         check(sa.b,build_sort_app(lhead,sd,lvlchain,ps_r,e_in),env,d+1);
-        mcoe_indices(rs.a,rs.b,sd,pargs,e_in,e_out,d+1,node_hint[x]);
+        mcoe_indices(rs.a,rs.b,sd,pargs,e_in,e_out,lvls,nl,d+1,node_hint[x]);
         return build_sort_app(lhead,sd,lvlchain,ps_s,e_out);
     }
     case ENDS: case POINT: case PLAM: case LEVEL: case HCOM_SYS: fail("invalid interval term");

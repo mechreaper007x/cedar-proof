@@ -1,6 +1,7 @@
 static void fresh_name(void) {
     if(count==DEFINITIONS) fail("definition limit");
     name(names[count]);
+    if(!strcmp(names[count],"hcom:V")) fail("duplicate definition");
     for(unsigned i=0;i<count;i++)
         if(!strcmp(names[i],names[count])) fail("duplicate definition");
 }
