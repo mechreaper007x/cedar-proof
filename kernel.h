@@ -195,11 +195,11 @@ static Id subst_levels(Id x,unsigned *atoms,unsigned *vals,unsigned n,unsigned d
 /* Level argument chain (ENDS of LEVEL nodes, last argument first)
    collected in argument order. */
 static unsigned collect_levels(Id chain,unsigned *out) {
-    unsigned rev[FIELDS];
+    unsigned rev[DEPTH];
     unsigned n=0;
     for(Id c=chain;c;) {
         if(t[c].k!=ENDS) fail("bad level arguments");
-        if(n>=FIELDS) fail("level argument limit");
+        if(n>=DEPTH) fail("level argument limit");
         if(t[t[c].a].k!=LEVEL) fail("bad level arguments");
         rev[n++]=t[t[c].a].a;
         c=t[c].b;
@@ -496,7 +496,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
         fail("unexpected level arguments");
     }
     case INTERVAL: case PRETYPE: fail("pretype used as a term");
-    case ENDS: case POINT: case PLAM: fail("invalid interval term");
+    case ENDS: case POINT: case PLAM: case LEVEL: fail("invalid interval term");
     case CUBE: {
         if(e.a+1>=DEPTH-env) fail("cube depth");
         for(unsigned i=0;i<=e.a;i++) ctx[env+i]=0;
