@@ -659,13 +659,14 @@ static Id reduce_tcoe(Id x,unsigned d) {
     bool ours=false;
     for(unsigned j=0;j<g->nctors;j++)
         if(g->ctors[j]==t[v].b && g->ctor_owner[j]==sd->sort_pos) { ours=true; break; }
-    if(!ours || data[t[v].b].fields!=arity) return x;
+    Data *c=&data[t[v].b];
+    unsigned off=c->ndim ? sd->nparam : 0;
+    if(!ours || off+c->fields!=arity) return x;
     Id fargs[FIELDS], fillers[FIELDS];
-    for(unsigned i=0;i<arity;i++) fargs[i]=cargs_rev[arity-1-i];
+    for(unsigned i=0;i<c->fields;i++) fargs[i]=cargs_rev[arity-1-off-i];
     Id rebuilt=coerce_ctor_fields(r,s,lhead,sd,lvlchain,pargs,v,fargs,d,fillers,node_hint[x]);
     if(!sd->nindex) return rebuilt;
     /* L(z) = mcoe z s (z'. Δ[ps z']) J[x^z] */
-    Data *c=&data[t[v].b];
     Id rargs[2*FIELDS], rhead=0;
     appl_args(c->result,rargs,2*FIELDS,&rhead,NULL);
     unsigned lvls[FIELDS];
@@ -676,16 +677,41 @@ static Id reduce_tcoe(Id x,unsigned d) {
         ps_s1[j]=walk(instantiate(pargs[j],s),0,false,1,d+1);
     }
     for(unsigned m=0;m<sd->nindex;m++) {
-        Id jraw=walk(rargs[sd->nparam+m],sd->nparam+arity,false,1,d+1);
+        Id jraw=walk(rargs[sd->nparam+m],sd->nparam+c->fields,false,1,d+1);
         if(nl) jraw=subst_levels(jraw,sd->levelatom,lvls,nl,d+1);
-        Jz[m]=subst_params_fields_under(jraw,arity,pargs,sd->nparam,fillers,0);
+        Jz[m]=subst_params_fields_under(jraw,c->fields,pargs,sd->nparam,fillers,0);
     }
     Id s1=walk(s,0,false,1,d+1);
     mcoe_indices(var(0),s1,sd,ps_z1,Jz,L_out,d+1,node_hint[x]);
     Id fcoe_line=build_sort_app(lhead,sd,lvlchain,ps_s1,L_out);
     Id fc=make_fcoe(s,r,fcoe_line,rebuilt);
     node_hint[fc]=node_hint[x];
-    return fc;
+    if(!c->boundary) return fc;
+    /* CH Fig. 8 rule 4 (indexed path constructor with boundary). */
+    Id ps_s[FIELDS], L_r[FIELDS];
+    for(unsigned j=0;j<sd->nparam;j++) ps_s[j]=instantiate(pargs[j],s);
+    for(unsigned m=0;m<sd->nindex;m++) L_r[m]=instantiate(L_out[m],r);
+    Id out_ty=build_sort_app(lhead,sd,lvlchain,ps_s,L_r);
+    Id r1=walk(r,0,false,1,d+1);
+    Id fcoe_line_1=walk(fcoe_line,1,false,1,d+1);
+    Id sort_line_1=walk(sort_line,1,false,1,d+1);
+    Id csys=0, *ctail=&csys;
+    for(Id cur=c->boundary;cur;cur=t[cur].b) {
+        Term pb=t[t[cur].a];
+        Id phi_sub=subst_params_fields(pb.a,c->fields,pargs,sd->nparam,fargs);
+        Id m_y=subst_params_fields(pb.b,c->fields,pargs,sd->nparam,fillers);
+        Id jy_chain=0;
+        for(unsigned m=sd->nindex;m;m--) jy_chain=node(ENDS,Jz[m-1],jy_chain);
+        Id tc=make_tcoe(var(0),s1,sort_line_1,jy_chain,m_y);
+        node_hint[tc]=node_hint[x];
+        Id fcy=make_fcoe(var(0),r1,fcoe_line_1,tc);
+        node_hint[fcy]=node_hint[x];
+        Id hsn=node(HCOM_SYS,node(ENDS,phi_sub,fcy),0);
+        node_hint[hsn]=0xFFFDu;
+        *ctail=hsn;
+        ctail=&t[*ctail].b;
+    }
+    return make_hcom(s,r,out_ty,csys,fc);
 }
 /* Reduce hcom r s A sys cap when r == s, some face holds in cur_cof,
    or A has a canonical head former. */
