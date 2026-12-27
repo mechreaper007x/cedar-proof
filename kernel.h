@@ -69,6 +69,43 @@ static Id cube_at(Id body,Id coords,unsigned arity) {
     if(coords) fail("too many coordinates");
     return body;
 }
+/* Lift variables by segment. bound[r] is the first index of segment
+   r+1 and inc[r] the extra shift that segment receives over the
+   previous one; segments are applied from the outermost inward so
+   every segment accumulates exactly its total shift. */
+static Id lift_telescope(Id x,unsigned *bound,unsigned *inc,unsigned nseg) {
+    for(unsigned r=nseg;r;) { unsigned i=--r; if(inc[i]) x=walk(x,bound[i],false,inc[i],0); }
+    return x;
+}
+/* Traversals mirroring walk's binder offsets. scan_vars reports a
+   variable referring to one of the first `limit` binders from the
+   inside, ignoring variables bound within the term itself. */
+static bool scan_vars(Id x,unsigned depth,unsigned limit,unsigned d) {
+    step(d);
+    if(!x) return false;
+    Term e=t[x];
+    if((e.k==ROW || e.k==REC) && !e.a) return false;
+    if(e.k==CUBE || e.k==PLAM) return scan_vars(e.b,depth+e.a+1,limit,d+1);
+    if(e.k==FIELD || e.k==PROJ) return scan_vars(e.a,depth,limit,d+1);
+    if(e.k==VAR) return e.a>=depth && e.a-depth<limit;
+    if(e.k==U || e.k>=POINT) return false;
+    unsigned ad=(e.k==PATH) ? depth+1 : depth;
+    unsigned bd=(e.k==PI || e.k==LAM || e.k==LET || e.k==ROW) ? depth+1 : depth;
+    if(e.k!=LAM && scan_vars(e.a,ad,limit,d+1)) return true;
+    return scan_vars(e.b,bd,limit,d+1);
+}
+static bool mentions_sort(Id x,unsigned decl,unsigned d) {
+    step(d);
+    if(!x) return false;
+    Term e=t[x];
+    if(e.k==SORT && e.b==decl) return true;
+    if((e.k==ROW || e.k==REC) && !e.a) return false;
+    if(e.k==CUBE || e.k==PLAM) return mentions_sort(e.b,decl,d+1);
+    if(e.k==FIELD || e.k==PROJ) return mentions_sort(e.a,decl,d+1);
+    if(e.k==U || e.k>=POINT) return false;
+    if(e.k!=LAM && mentions_sort(e.a,decl,d+1)) return true;
+    return mentions_sort(e.b,decl,d+1);
+}
 static Id globals[DEFINITIONS];
 #include "inductive.h"
 static Id head(Id x,unsigned d) {
@@ -171,8 +208,10 @@ static unsigned universe(Id x,unsigned env,unsigned d) {
 static void check(Id x,Id expected,unsigned env,unsigned d) {
     step(d);
     if(env>=DEPTH) fail("context limit");
-    /* Point constructors do not spell their uniform parameter. Recover
-       it from the expected sort. Never synthesize it as a free variable. */
+    /* Point constructors do not spell their uniform parameters or
+       indices. Recover both from the expected sort application and
+       verify the constructor's result indices against it. Never
+       synthesize them as free variables. */
     if(t[x].k==APP || t[x].k==CTOR) {
         Id ctor=x, args[FIELDS];
         unsigned n=0;
@@ -183,14 +222,25 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         if(t[ctor].k==CTOR) {
             Data *c=&data[t[ctor].b];
             Id owner=c->owner;
-            if(data[t[owner].b].parameter) {
-                Id want=head(expected,0);
-                if(t[want].k!=APP || t[want].a!=owner || n!=c->fields)
-                    fail("type mismatch");
-                for(unsigned k=0;k<n;k++) {
-                    Id field=c->domain[k];
-                    Id ty=field==owner ? want : field ? field : t[want].b;
-                    check(args[n-1-k],ty,env,d+1);
+            Data *o=&data[t[owner].b];
+            if(o->nparam || o->nindex) {
+                if(n!=c->fields) fail("type mismatch");
+                Id fargs[FIELDS];
+                for(unsigned k=0;k<n;k++) fargs[k]=args[n-1-k];
+                Id wargs[2*FIELDS];
+                Id whead;
+                unsigned wn=appl_args(head(expected,0),wargs,2*FIELDS,&whead);
+                if(whead!=owner || wn!=o->nparam+o->nindex) fail("type mismatch");
+                Id rargs[2*FIELDS];
+                Id rhead;
+                appl_args(c->result,rargs,2*FIELDS,&rhead);
+                for(unsigned k=0;k<o->nindex;k++) {
+                    Id idx=subst_params_fields(rargs[o->nparam+k],c->fields,wargs,o->nparam,fargs);
+                    if(!equal(idx,wargs[o->nparam+k],0)) fail("type mismatch");
+                }
+                for(unsigned f=0;f<c->fields;f++) {
+                    Id ty=subst_params_fields(c->domain[f],f,wargs,o->nparam,fargs);
+                    check(fargs[f],ty,env,d+1);
                 }
                 return;
             }
@@ -250,7 +300,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
     Term e=t[x];
     switch(e.k) {
     case CTOR:
-        if(data[t[data[e.b].owner].b].parameter) fail("constructor needs expected type");
+        if(data[t[data[e.b].owner].b].nparam || data[t[data[e.b].owner].b].nindex) fail("constructor needs expected type");
         return e.a;
     case PARAM: case SORT: case ELIM: case GLOBAL: case RSORT: return e.a;
     case INTERVAL: case PRETYPE: fail("pretype used as a term");

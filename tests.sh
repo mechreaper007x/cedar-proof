@@ -108,3 +108,16 @@ reject "$(head -n7 examples/declared.antt)" 'bad : P → Bool
 bad = λ p. p.zzz'
 reject "$(head -n14 examples/declared.antt)" 'bad : Box
 bad = record {A = Bool; x = record {A = Bool; x = true}}'
+./cedar < examples/indexed.antt
+printf '%s\n' 'data Pair (A B : Type 0) : Type 0 where' '  mk : A → B → Pair A B' 'useMk : (A B : Type 0) → A → B → Pair A B' 'useMk = λ A B a b. mk a b' 'getFst : (A B : Type 0) → Pair A B → A' 'getFst = λ A B p. elim Pair {0} A B (λ q. A) (λ a b. a) p' | ./cedar
+reject "$(head -n7 examples/indexed.antt)" 'bad : Vec ℕ (suc zero)
+bad = vnil'
+reject "$(head -n7 examples/indexed.antt)" 'bad : Vec ℕ (suc (suc zero))
+bad = vcons zero zero vnil'
+reject "$(head -n10 examples/indexed.antt)" 'bad : (A : Type 0) (a b : A) → Id A a b
+bad = λ A a b. refl'
+reject 'data M9 (A : Type 0) (B : Type 0) : Type 0 where' '  mk : M9 B A'
+reject 'data Pair (A B : Type 0) : Type 0 where' '  mk : A → B → Pair B A'
+reject 'data Bad : Type 0 where' '  mk : Bad → Type 0 → Bad'
+reject 'data W : Type 0 where' '  sup : (W → W) → W'
+reject 'data Bad (A : Type 0) : Type 0 where' '  mk : A → Bad A A'

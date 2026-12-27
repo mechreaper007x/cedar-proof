@@ -196,7 +196,7 @@ static Id spine(unsigned env,unsigned d) {
         args++;
     }
     if(t[root].k==CTOR && args!=data[t[root].b].fields) fail("constructor arity");
-    if(t[root].k==ELIM && args!=data[t[root].b].cases+2+(data[t[root].b].parameter!=0)) fail("eliminator arity");
+    if(t[root].k==ELIM && args!=data[t[root].b].cases+2+data[t[root].b].nparam+data[t[root].b].nindex) fail("eliminator arity");
     if(take("@")) {
         Id coords=0;
         unsigned n=0;

@@ -1,0 +1,22 @@
+data ℕ : Type 0 where
+  zero : ℕ
+  suc : ℕ → ℕ
+
+data Vec (A : Type 0) : ℕ → Type 0 where
+  vnil : Vec A zero
+  vcons : (n : ℕ) → A → Vec A n → Vec A (suc n)
+
+data Id (A : Type 0) (a : A) : A → Type 0 where
+  refl : Id A a a
+
+len : (A : Type 0) → (n : ℕ) → Vec A n → ℕ
+len = λ A n v. elim Vec {0} A (λ k _. ℕ) zero (λ m x xs ih. suc ih) n v
+
+twoVec : Vec ℕ (suc (suc zero))
+twoVec = vcons (suc zero) (suc zero) (vcons zero zero vnil)
+
+castId : (A : Type 0) (a b : A) → Id A a b → A
+castId = λ A a b p. elim Id {0} A a (λ b _. A) a b p
+
+startId : (A : Type 0) (a : A) → Id A a a
+startId = λ A a. refl
