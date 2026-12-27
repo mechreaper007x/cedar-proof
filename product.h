@@ -26,6 +26,7 @@ static Id component(unsigned env,unsigned d,Name binder) {
     if(named_component(true)) {
         need("(");
         if(!take("_")) name(binder);
+        need(":");
         Id type=expr(env,d+1);
         need(")");
         if(is("→")) fail("ambiguous product before arrow");
