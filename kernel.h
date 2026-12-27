@@ -94,6 +94,25 @@ static bool scan_vars(Id x,unsigned depth,unsigned limit,unsigned d) {
     if(e.k!=LAM && scan_vars(e.a,ad,limit,d+1)) return true;
     return scan_vars(e.b,bd,limit,d+1);
 }
+static bool scan_vars_set(Id x,unsigned depth,Id *bad,unsigned nbad,unsigned d) {
+    step(d);
+    if(!x) return false;
+    Term e=t[x];
+    if((e.k==ROW || e.k==REC) && !e.a) return false;
+    if(e.k==CUBE || e.k==PLAM) return scan_vars_set(e.b,depth+e.a+1,bad,nbad,d+1);
+    if(e.k==FIELD || e.k==PROJ) return scan_vars_set(e.a,depth,bad,nbad,d+1);
+    if(e.k==VAR) {
+        if(e.a<depth) return false;
+        unsigned rel=e.a-depth;
+        for(unsigned i=0;i<nbad;i++) if(bad[i]==rel) return true;
+        return false;
+    }
+    if(e.k==U || e.k>=POINT) return false;
+    unsigned ad=(e.k==PATH) ? depth+1 : depth;
+    unsigned bd=(e.k==PI || e.k==LAM || e.k==LET || e.k==ROW) ? depth+1 : depth;
+    if(e.k!=LAM && scan_vars_set(e.a,ad,bad,nbad,d+1)) return true;
+    return scan_vars_set(e.b,bd,bad,nbad,d+1);
+}
 static bool mentions_sort(Id x,unsigned decl,unsigned d) {
     step(d);
     if(!x) return false;

@@ -5,13 +5,14 @@ static void fresh_name(void) {
         if(!strcmp(names[i],names[count])) fail("duplicate definition");
 }
 /* One sort with a telescope of uniform parameters and an index
-   telescope at one declared level. External fields (ambient types
-   over the parameters and earlier external fields, universes
-   absorbed by the declared level, this sort not mentioned) precede
-   recursive fields (this sort at the uniform parameters and
-   external index terms). Constructor results are checked the same
-   way. Mutual sorts, level parameters, dimension parameters,
-   boundary faces and infinitary fields are refused: a dimension or
+   telescope at one declared level. External fields are ambient
+   types over the parameters and earlier external fields (universes
+   absorbed by the declared level, this sort not mentioned, earlier
+   recursive fields not referenced); recursive fields name this
+   sort at the uniform parameters and external index terms.
+   Constructor results are checked the same way. Mutual sorts,
+   level parameters, dimension parameters, boundary faces and
+   infinitary fields are refused: a dimension or
    function-into-this-sort field is caught by the formation and
    sort-mention checks, not silently reinterpreted. */
 static bool datatype(void) {
@@ -127,34 +128,37 @@ static bool datatype(void) {
         Id type=expr(s->nparam,0);
         if(tok[0]) fail("unexpected constructor input");
         Id result=type;
-        bool seenRec=false;
-        unsigned nExt=0;
         while(t[result].k==PI) {
             Id field=t[result].a;
             unsigned f=c->fields;
             if(f==FIELDS) fail("field limit");
+            /* Stored indices of earlier recursive fields, which
+               external types and index terms may not mention. */
+            Id bad[FIELDS];
+            unsigned nbad=0;
+            for(unsigned e=0;e<f;e++)
+                if(recursive_field(c,sort,e)) bad[nbad++]=f-1-e;
             Id fargs[2*FIELDS];
             Id fhead;
             unsigned fn=appl_args(field,fargs,2*FIELDS,&fhead);
             if(fhead==sort) {
-                seenRec=true;
                 if(fn!=s->nparam+s->nindex) fail("wrong sort application");
                 for(unsigned j=0;j<s->nparam;j++)
                     if(t[fargs[j]].k!=VAR || t[fargs[j]].a!=f+s->nparam-1-j)
                         fail("non-uniform parameter argument");
                 for(unsigned k=0;k<s->nindex;k++) {
-                    if(scan_vars(fargs[s->nparam+k],0,f-nExt,0))
+                    if(scan_vars_set(fargs[s->nparam+k],0,bad,nbad,0))
                         fail("index mentions recursive field");
                     if(mentions_sort(fargs[s->nparam+k],sortIndex,0))
                         fail("index mentions its own sort");
                 }
                 if(formation(field,s->nparam+f,0)==LARGE) fail("recursive field is a pretype");
             } else {
-                if(seenRec) fail("external field after recursive field");
                 if(mentions_sort(field,sortIndex,0)) fail("field mentions its own sort");
+                if(scan_vars_set(field,0,bad,nbad,0))
+                    fail("external field mentions recursive field");
                 unsigned lv=formation(field,s->nparam+f,0);
                 if(lv==LARGE || lv>level) fail("field universe too large");
-                ++nExt;
             }
             ctx[s->nparam+f]=field;
             c->domain[c->fields++]=field;
@@ -169,8 +173,12 @@ static bool datatype(void) {
             for(unsigned j=0;j<s->nparam;j++)
                 if(t[rargs[j]].k!=VAR || t[rargs[j]].a!=f+s->nparam-1-j)
                     fail("non-uniform parameter argument");
+            Id bad[FIELDS];
+            unsigned nbad=0;
+            for(unsigned e=0;e<f;e++)
+                if(recursive_field(c,sort,e)) bad[nbad++]=f-1-e;
             for(unsigned k=0;k<s->nindex;k++) {
-                if(scan_vars(rargs[s->nparam+k],0,f-nExt,0))
+                if(scan_vars_set(rargs[s->nparam+k],0,bad,nbad,0))
                     fail("result index mentions recursive field");
                 if(mentions_sort(rargs[s->nparam+k],sortIndex,0))
                     fail("result index mentions its own sort");

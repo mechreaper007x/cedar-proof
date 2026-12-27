@@ -119,6 +119,7 @@ reject "$(head -n10 examples/indexed.antt)" 'bad : (A : Type 0) (a b : A) → Id
 bad = λ A a b. refl'
 reject 'data M9 (A : Type 0) (B : Type 0) : Type 0 where' '  mk : M9 B A'
 reject 'data Pair (A B : Type 0) : Type 0 where' '  mk : A → B → Pair B A'
-reject 'data Bad : Type 0 where' '  mk : Bad → Type 0 → Bad'
+printf '%s\n' 'data B : Type 0 where' '  t : B' '  f : B' 'data L : Type 0 where' '  nil : L' '  cons : L → B → L' 'tag : L → B' 'tag = λ xs. elim L {0} (λ q. B) t (λ ys b ih. b) xs' | ./cedar
+reject 'data Bad : Type 0 where' $'  mk : (xs : Bad) → (ys : xs) → Bad'
 reject 'data W : Type 0 where' '  sup : (W → W) → W'
 reject 'data Bad (A : Type 0) : Type 0 where' '  mk : A → Bad A A'
