@@ -1,0 +1,249 @@
+/* C17. Closed definitions, de Bruijn indices, predicative universes.
+   All allocation and normalization limits fail closed. */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+#include <stdbool.h>
+
+enum { NODES=1<<22, DEPTH=256, LINE=65536, DEFINITIONS=8192 };
+typedef uint32_t Id;
+enum Kind { U, VAR, PI, LAM, APP, GLOBAL };
+typedef struct { enum Kind k; Id a,b; } Term;
+static Term t[NODES];
+static Id used,ctx[DEPTH];
+static unsigned line, fuel;
+static _Noreturn void fail(const char *msg) {
+    fprintf(stderr,"line %u: %s\n",line,msg);
+    exit(1);
+}
+static void step(unsigned d) {
+    if(d>=DEPTH || !fuel) fail("resource limit");
+    --fuel;
+}
+static Id node(enum Kind k, Id a, Id b) {
+    if(used==NODES) fail("arena exhausted");
+    t[used]=(Term){k,a,b};
+    return used++;
+}
+/* Substitute the deleted binder at cutoff c, or weaken free variables
+   by n when sub is false. Inserted terms must cross c local binders. */
+static Id walk(Id x, unsigned c, bool sub, Id n, unsigned d) {
+    step(d);
+    Term e=t[x];
+    if(e.k==U || e.k==GLOBAL) return x;
+    if(e.k==VAR) {
+        if(e.a<c) return x;
+        if(sub && e.a==c) return walk(n,0,false,c,d+1);
+        if(!sub && e.a>UINT32_MAX-n) fail("index overflow");
+        return node(VAR,sub ? e.a-1 : e.a+n,0);
+    }
+    Id a=e.k==LAM ? 0 : walk(e.a,c,sub,n,d+1);
+    Id b=walk(e.b,c+(e.k!=APP),sub,n,d+1);
+    return a==e.a && b==e.b ? x : node(e.k,a,b);
+}
+static Id instantiate(Id body,Id arg) {
+    return walk(body,0,true,arg,0);
+}
+static Id head(Id x,unsigned d) {
+    while(t[x].k==APP || t[x].k==GLOBAL) {
+        if(t[x].k==GLOBAL) { step(d); x=t[x].b; continue; }
+        step(d);
+        Id fn=head(t[x].a,d+1);
+        if(t[fn].k!=LAM) return fn==t[x].a ? x : node(APP,fn,t[x].b);
+        x=instantiate(t[fn].b,t[x].b);
+    }
+    return x;
+}
+static bool equal(Id x,Id y,unsigned d) {
+    step(d);
+    if(x==y) return true;
+    Term a=t[head(x,0)], b=t[head(y,0)];
+    if(a.k!=b.k) return false;
+    if(a.k==U || a.k==VAR) return a.a==b.a;
+    return (a.k==LAM || equal(a.a,b.a,d+1)) && equal(a.b,b.b,d+1);
+}
+static Id infer(Id x,unsigned env,unsigned d);
+static unsigned universe(Id x,unsigned env,unsigned d) {
+    Term ty=t[head(infer(x,env,d+1),0)];
+    if(ty.k!=U) fail("expected a type");
+    return ty.a;
+}
+static void check(Id x,Id expected,unsigned env,unsigned d) {
+    step(d);
+    if(env>=DEPTH) fail("context limit");
+    if(t[x].k==LAM) {
+        Term p=t[head(expected,0)];
+        if(p.k!=PI) fail("expected function type");
+        ctx[env]=p.a;
+        check(t[x].b,p.b,env+1,d+1);
+    } else if(!equal(infer(x,env,d+1),expected,0)) fail("type mismatch");
+}
+static Id infer(Id x,unsigned env,unsigned d) {
+    step(d);
+    if(env>=DEPTH) fail("context limit");
+    Term e=t[x];
+    switch(e.k) {
+    case GLOBAL: return e.a;
+    case U:
+        if(e.a>=65535) fail("universe limit");
+        return node(U,e.a+1,0);
+    case VAR:
+        if(e.a>=env) fail("free variable");
+        return walk(ctx[env-1-e.a],0,false,e.a+1,0);
+    case PI: {
+        unsigned a=universe(e.a,env,d);
+        ctx[env]=e.a;
+        unsigned b=universe(e.b,env+1,d);
+        return node(U,a>b?a:b,0);
+    }
+    case APP: {
+        Term p=t[head(infer(e.a,env,d+1),0)];
+        if(p.k!=PI) fail("application of nonfunction");
+        check(e.b,p.a,env,d+1);
+        return instantiate(p.b,e.b);
+    }
+    case LAM: fail("lambda needs expected type");
+    }
+    fail("invalid term");
+}
+
+typedef char Name[64];
+static Name local[DEPTH],names[DEFINITIONS],tok;
+static Id globals[DEFINITIONS];
+static unsigned count;
+static char buf[LINE], *pos;
+static bool is(const char *s) { return !strcmp(tok,s); }
+static bool letter(unsigned char c) { return isalpha(c) || c=='_'; }
+static void next(void) {
+    while(isspace((unsigned char)*pos)) ++pos;
+    char *start=pos;
+    if(!*pos || !strncmp(pos,"--",2)) { tok[0]=0; return; }
+    if(!strncmp(pos,"→",3)) pos+=3;
+    else if(!strncmp(pos,"λ",2)) pos+=2;
+    else if(letter(*pos) || isdigit((unsigned char)*pos)) {
+        do { ++pos; } while(letter(*pos) || isdigit((unsigned char)*pos));
+    } else if(strchr("():=.",*pos)) ++pos;
+    else fail("unsupported token");
+    size_t n=(size_t)(pos-start);
+    if(n>=sizeof tok) fail("token too long");
+    memcpy(tok,start,n);
+    tok[n]=0;
+}
+static bool take(const char *s) {
+    if(!is(s)) return false;
+    next();
+    return true;
+}
+static void need(const char *s) { if(!take(s)) fail("unexpected token"); }
+static void name(Name out) {
+    if(!letter(tok[0]) || is("Type") || is("_")) fail("expected identifier");
+    strcpy(out,tok);
+    next();
+}
+static Id expr(unsigned env,unsigned d);
+static Id atom(unsigned env,unsigned d) {
+    step(d);
+    if(take("(")) {
+        Id x=expr(env,d+1);
+        need(")");
+        return x;
+    }
+    if(take("Type")) {
+        if(!tok[0] || strspn(tok,"0123456789")!=strlen(tok) || strlen(tok)>5)
+            fail("bad universe level");
+        unsigned level=(unsigned)strtoul(tok,NULL,10);
+        if(level>=65535) fail("universe limit");
+        next();
+        return node(U,level,0);
+    }
+    Name s;
+    name(s);
+    for(unsigned i=env;i;i--) if(!strcmp(local[i-1],s)) return node(VAR,env-i,0);
+    for(unsigned i=0;i<count;i++) if(!strcmp(names[i],s)) return globals[i];
+    fail("unknown name");
+}
+static Id expr(unsigned env,unsigned d) {
+    step(d);
+    if(env>=DEPTH) fail("binder limit");
+    if(take("λ")) {
+        name(local[env]);
+        need(".");
+        return node(LAM,0,expr(env+1,d+1));
+    }
+    if(is("(")) {
+        char *saved=pos;
+        next();
+        if(letter(tok[0]) && !is("Type")) {
+            Name s;
+            name(s);
+            if(take(":")) {
+                Id domain=expr(env,d+1);
+                need(")");
+                need("→");
+                strcpy(local[env],s);
+                return node(PI,domain,expr(env+1,d+1));
+            }
+        }
+        pos=saved;
+        strcpy(tok,"(");
+    }
+    Id x=atom(env,d+1);
+    while(is("(") || letter(tok[0])) x=node(APP,x,atom(env,d+1));
+    if(take("→")) {
+        local[env][0]=0;
+        return node(PI,x,expr(env+1,d+1));
+    }
+    return x;
+}
+static bool read_line(void) {
+    for(;;) {
+        int c;
+        size_t n=0;
+        while((c=getchar())!=EOF && c!='\n') {
+            if(!c || n>=LINE-1) fail("bad input line");
+            buf[n++]=(char)c;
+        }
+        if(ferror(stdin)) fail("input error");
+        if(!n && c==EOF) return false;
+        ++line;
+        buf[n]=0;
+        pos=buf;
+        next();
+        if(tok[0]) return true;
+    }
+}
+int main(void) {
+    while(read_line()) {
+        if(count==DEFINITIONS) fail("definition limit");
+        fuel=1000000;
+        name(names[count]);
+        for(unsigned i=0;i<count;i++)
+            if(!strcmp(names[i],names[count])) fail("duplicate definition");
+        need(":");
+        Id type=expr(0,0);
+        if(tok[0]) fail("extra signature input");
+        Id mark=used;
+        universe(type,0,0);
+        used=mark;
+        if(!read_line()) fail("missing definition");
+        need(names[count]);
+        unsigned n=0;
+        while(!is("=")) {
+            if(n>=DEPTH) fail("parameter limit");
+            name(local[n++]);
+        }
+        need("=");
+        Id body=expr(n,0);
+        if(tok[0]) fail("extra body input");
+        while(n) { --n; body=node(LAM,0,body); }
+        mark=used;
+        check(body,type,0,0);
+        used=mark;
+        globals[count++]=node(GLOBAL,type,body);
+    }
+    if(!count) fail("empty module");
+    printf("Checked %u definitions, %u retained nodes\n",count,used);
+    return 0;
+}

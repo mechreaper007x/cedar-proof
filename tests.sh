@@ -1,0 +1,16 @@
+set -eu
+./cedar < examples/basic.antt
+reject() {
+  rc=0
+  printf '%s\n' "$1" "$2" | ./cedar || rc=$?
+  test "$rc" = 1
+}
+reject 'bad : Type 0' 'bad = Type 0'
+reject 'bad : (A : Type 0) → (B : Type 0) → A → B' 'bad A B a = a'
+reject 'bad : (A : Type 0) → A' 'bad A = bad A'
+reject 'bad : Type 1' 'bad = Type 999999999999999999'
+reject 'bad : Type 1' 'bad = Type 0 extra'
+reject 'bad : Type 1' 'bad = λ x. x'
+reject 'bad : (A : Type 0) → (P : A → Type 0) → (x : A) → (y : A) → P x → P y' 'bad A P x y a = a'
+reject 'bad : Type 1' 'bad = Type 0 Type 0'
+awk 'BEGIN { for(i=0;i<8000;i++){print "id" i " : (A : Type 0) → A → A";print "id" i " A x = x"} }' | ./cedar

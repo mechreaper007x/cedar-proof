@@ -1,0 +1,12 @@
+id : (A : Type 0) → A → A
+id A x = x
+keep : (A : Type 0) → (B : Type 0) → A → B → A
+keep A B a b = a
+apply : (A : Type 0) → (B : Type 0) → (A → B) → A → B
+apply A B f x = f (id A x)
+identityType : Type 0 → Type 0
+identityType A = A
+convert : (A : Type 0) → A → identityType A
+convert = λ A. λ x. x
+dependent : (A : Type 0) → (P : A → Type 0) → ((x : A) → P x) → (x : A) → P x
+dependent A P f x = f x

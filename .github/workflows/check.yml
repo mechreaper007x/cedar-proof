@@ -1,0 +1,14 @@
+name: bounded-check
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo systemd-run --wait --collect --pipe --uid="$(id -u)" --working-directory="$PWD" -p MemoryMax=4000000000 -p MemorySwapMax=0 /bin/bash ci.sh
