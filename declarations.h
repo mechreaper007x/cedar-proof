@@ -52,6 +52,162 @@ static Id wrap_field_levels_group(Id x,MutualGroup *g,unsigned d) {
     }
     return wrap_sort_levels_group(x,g,d+1);
 }
+static bool face_eq_canon(Id phi,unsigned ndim,unsigned *oa,unsigned *ob) {
+    if(t[phi].k!=COF_EQ) return false;
+    Id ea=t[phi].a, eb=t[phi].b;
+    unsigned ca, cb;
+    if(t[ea].k==POINT && t[ea].a<=1) ca=t[ea].a;
+    else if(t[ea].k==VAR && ea && t[ea].a<ndim) ca=2+t[ea].a;
+    else return false;
+    if(t[eb].k==POINT && t[eb].a<=1) cb=t[eb].a;
+    else if(t[eb].k==VAR && eb && t[eb].a<ndim) cb=2+t[eb].a;
+    else return false;
+    if(ca<2 && cb<2) return false;
+    if(ca==cb) return false;
+    if(ca>cb) { unsigned tmp=ca; ca=cb; cb=tmp; }
+    *oa=ca; *ob=cb;
+    return true;
+}
+static void check_face_eq(Id phi,unsigned ndim,Id *prev,unsigned nprev) {
+    unsigned ca=0, cb=0;
+    if(!face_eq_canon(phi,ndim,&ca,&cb)) fail("invalid boundary face");
+    for(unsigned j=0;j<nprev;j++) {
+        unsigned pa=0, pb=0;
+        if(face_eq_canon(prev[j],ndim,&pa,&pb) && pa==ca && pb==cb)
+            fail("duplicate boundary face");
+    }
+}
+static void check_b_ext(Id x,MutualGroup *g,Id *bad_rec,unsigned nbad_rec,unsigned env_under,unsigned ndim) {
+    if(mentions_group(x,g,0)) fail("boundary external term mentions sort");
+    if(mentions_ctor_from(x,g,0,0)) fail("boundary external term mentions constructor");
+    if(nbad_rec && scan_vars_set(x,env_under+ndim,bad_rec,nbad_rec,0))
+        fail("boundary external term mentions recursive field");
+}
+static void check_b_dim(Id x,unsigned ndim,unsigned env_under,uint64_t term_mask) {
+    if(t[x].k==POINT && t[x].a<=1) return;
+    if(t[x].k==VAR) {
+        if(t[x].a<env_under) {
+            if(t[x].a<64 && ((term_mask>>t[x].a)&1ULL)) fail("expected dimension in boundary");
+            return;
+        }
+        if(t[x].a<env_under+ndim) return;
+    }
+    fail("expected dimension in boundary");
+}
+static bool is_exact_param_var(Id x,unsigned param_idx,unsigned nparam,unsigned nterm,unsigned ndim,unsigned env_under) {
+    return t[x].k==VAR && t[x].a==env_under+ndim+nterm+(nparam-1-param_idx);
+}
+/* Enforce CH Def. 3.1 / B1..B6 closed boundary grammar (also on dead faces). */
+static void check_boundary_term(Id m,Id expected_ty,Data *c,MutualGroup *g,unsigned nparam,unsigned nterm,unsigned ndim,Id *bad_rec,unsigned nbad_rec,unsigned env_under,uint64_t term_mask,unsigned d) {
+    step(d);
+    if(!m) fail("invalid boundary term");
+    Term e=t[m];
+    if(e.k==LAM) {
+        if(t[expected_ty].k!=PI) fail("unexpected lambda in boundary");
+        if((e.a&3u)!=DOM_TERM && (e.a&3u)!=DOM_DIM) fail("invalid lambda binder in boundary");
+        uint64_t nmask=((term_mask<<1)|(((e.a&3u)==DOM_TERM)?1ULL:0ULL));
+        check_boundary_term(e.b,t[expected_ty].b,c,g,nparam,nterm,ndim,bad_rec,nbad_rec,env_under+1,nmask,d+1);
+        return;
+    }
+    Id targs[2*FIELDS], thead=0;
+    appl_args(expected_ty,targs,2*FIELDS,&thead,NULL);
+    if(t[thead].k!=SORT) fail("invalid boundary target");
+    unsigned want_sort=t[thead].b;
+    if(e.k==HCOM) {
+        Term rs=t[e.a], a_sc=t[e.b], sc=t[a_sc.b];
+        check_b_dim(rs.a,ndim,env_under,term_mask);
+        check_b_dim(rs.b,ndim,env_under,term_mask);
+        Id hargs[2*FIELDS], hhead=0;
+        unsigned hn=appl_args(a_sc.a,hargs,2*FIELDS,&hhead,NULL);
+        if(t[hhead].k!=SORT || t[hhead].b!=want_sort) fail("invalid boundary hcom sort");
+        Data *hs=&data[t[hhead].b];
+        if(hn!=nparam+hs->nindex) fail("invalid boundary hcom arity");
+        for(unsigned j=0;j<nparam;j++)
+            if(!is_exact_param_var(hargs[j],j,nparam,nterm,ndim,env_under))
+                fail("boundary hcom parameter mismatch");
+        for(unsigned k=0;k<hs->nindex;k++)
+            check_b_ext(hargs[nparam+k],g,bad_rec,nbad_rec,env_under,ndim);
+        Id prev_t[MAX_DNF];
+        unsigned nt=0;
+        for(Id cur=sc.a;cur;cur=t[cur].b) {
+            Term pb=t[t[cur].a];
+            unsigned ca=0, cb=0;
+            if(!face_eq_canon(pb.a,ndim,&ca,&cb)) fail("invalid boundary tube face");
+            for(unsigned j=0;j<nt;j++) {
+                unsigned pa=0, pb2=0;
+                if(face_eq_canon(prev_t[j],ndim,&pa,&pb2) && pa==ca && pb2==cb)
+                    fail("duplicate boundary tube face");
+            }
+            if(nt<MAX_DNF) prev_t[nt++]=pb.a;
+            check_boundary_term(pb.b,expected_ty,c,g,nparam,nterm,ndim,bad_rec,nbad_rec,env_under+1,term_mask<<1,d+1);
+        }
+        check_boundary_term(sc.b,expected_ty,c,g,nparam,nterm,ndim,bad_rec,nbad_rec,env_under,term_mask,d+1);
+        return;
+    }
+    if(e.k==FCOE) {
+        Term rs=t[e.a], ba=t[e.b];
+        check_b_dim(rs.a,ndim,env_under,term_mask);
+        check_b_dim(rs.b,ndim,env_under,term_mask);
+        Id fargs[2*FIELDS], fhead=0;
+        unsigned fn=appl_args(ba.a,fargs,2*FIELDS,&fhead,NULL);
+        if(t[fhead].k!=SORT || t[fhead].b!=want_sort) fail("invalid boundary fcoe sort");
+        Data *fs=&data[t[fhead].b];
+        if(fn!=nparam+fs->nindex) fail("invalid boundary fcoe arity");
+        for(unsigned j=0;j<nparam;j++)
+            if(!is_exact_param_var(fargs[j],j,nparam,nterm,ndim,env_under+1))
+                fail("boundary fcoe parameter mismatch");
+        for(unsigned k=0;k<fs->nindex;k++)
+            check_b_ext(fargs[nparam+k],g,bad_rec,nbad_rec,env_under+1,ndim);
+        check_boundary_term(ba.b,expected_ty,c,g,nparam,nterm,ndim,bad_rec,nbad_rec,env_under,term_mask,d+1);
+        return;
+    }
+    if(e.k==VAR || e.k==APP || e.k==CTOR || e.k==LAPPLY) {
+        Id args[2*FIELDS], hd=0;
+        unsigned n=appl_args(m,args,2*FIELDS,&hd,NULL);
+        if(t[hd].k==VAR) {
+            if(t[hd].a<env_under+ndim) fail("invalid variable in boundary");
+            unsigned rel=t[hd].a-(env_under+ndim);
+            if(rel>=nterm) fail("invalid variable in boundary");
+            unsigned f=nterm-1-rel;
+            Id target=0;
+            unsigned tpos=0;
+            unsigned ra=rec_field_group(c->domain[f],g,&target,&tpos);
+            if(!ra) fail("external variable used as boundary term");
+            unsigned k=ra-1;
+            if(n!=k) fail("recursive field arity in boundary");
+            if(g->sorts[tpos]!=want_sort) fail("recursive field sort mismatch in boundary");
+            for(unsigned i=0;i<k;i++)
+                check_b_ext(args[i],g,bad_rec,nbad_rec,env_under,ndim);
+            return;
+        }
+        if(t[hd].k==CTOR) {
+            unsigned cj=g->nctors;
+            for(unsigned j=0;j<g->nctors;j++) if(g->ctors[j]==t[hd].b) { cj=j; break; }
+            if(cj>=g->nctors) fail("boundary mentions unknown or later constructor");
+            Data *c2=&data[g->ctors[cj]];
+            if(g->sorts[g->ctor_owner[cj]]!=want_sort) fail("boundary constructor sort mismatch");
+            unsigned off=c2->ndim ? nparam : 0;
+            if(n!=off+c2->fields) fail("boundary constructor arity");
+            if(c2->ndim) {
+                for(unsigned j=0;j<nparam;j++)
+                    if(!is_exact_param_var(args[j],j,nparam,nterm,ndim,env_under))
+                        fail("boundary constructor parameter mismatch");
+            }
+            unsigned c2term=c2->fields-c2->ndim;
+            for(unsigned f2=0;f2<c2term;f2++) {
+                Id tgt=0;
+                if(rec_field_group(c2->domain[f2],g,&tgt,NULL))
+                    check_boundary_term(args[off+f2],c2->domain[f2],c,g,nparam,nterm,ndim,bad_rec,nbad_rec,env_under,term_mask,d+1);
+                else
+                    check_b_ext(args[off+f2],g,bad_rec,nbad_rec,env_under,ndim);
+            }
+            for(unsigned f2=c2term;f2<c2->fields;f2++)
+                check_b_dim(args[off+f2],ndim,env_under,term_mask);
+            return;
+        }
+    }
+    fail("boundary term outside grammar");
+}
 /* Parse uniform parameters into paramtype/local/ctx starting at nparam. */
 static void parse_data_params(Id *paramtype,unsigned *nparam) {
     while(is("(")) {
@@ -357,6 +513,15 @@ static bool datatype(void) {
                     need("↦");
                     Id mk=expr(env,0);
                     check_cof(phi,env,0);
+                    check_face_eq(phi,c->ndim,prev_phi,nprev);
+                    {
+                        unsigned nterm=c->fields-c->ndim;
+                        Id bad_rec[FIELDS];
+                        unsigned nbad_rec=0;
+                        for(unsigned e=0;e<nterm;e++)
+                            if(recursive_field_group(c,g,e)) bad_rec[nbad_rec++]=nterm-1-e;
+                        check_boundary_term(mk,result,c,g,nparam,nterm,c->ndim,bad_rec,nbad_rec,0,0,0);
+                    }
                     if(mentions_ctor_from(mk,g,g->nctors,0)) fail("boundary mentions later constructor");
                     unsigned cmark=cof_used;
                     CofCtx bsaved=cur_cof;

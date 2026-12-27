@@ -416,6 +416,11 @@ static Id instantiate_record(Id type) {
 }
 
 static Id head(Id x,unsigned d);
+static bool is_plain_group(MutualGroup *g) {
+    for(unsigned i=0;i<g->nsorts;i++) if(data[g->sorts[i]].nindex) return false;
+    for(unsigned i=0;i<g->nctors;i++) if(data[g->ctors[i]].ndim) return false;
+    return true;
+}
 /* Reduce a fully applied eliminator only if the scrutinee exposes a
    constructor of this very sort. Cross-sort recursive fields build the
    corresponding sibling eliminator at the same params, motives, branches
@@ -464,7 +469,7 @@ static Id reduce_case(Id x,unsigned d) {
         node_hint[c]=0xFFFEu;
         return c;
     }
-    if(t[v].k==HCOM) {
+    if(t[v].k==HCOM && !is_plain_group(g)) {
         /* CH Fig. 9: elim ps P m ē (hcom r s (X ps ē) [ψ -> y. u] cap) ->
            hcom r s (P ē (hcom r s ...))
              [ψ -> y. coe y s (z. P ē (hcom r z ...)) (elim ps P m ē u)]
