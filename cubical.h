@@ -495,6 +495,8 @@ static Id reduce_coe(Id x,unsigned d) {
             Id ps_z1[FIELDS], idx_out[FIELDS];
             for(unsigned j=0;j<sd->nparam;j++) ps_z1[j]=walk(largs[j],1,false,1,d+1);
             Id s1=walk(s,0,false,1,d+1);
+            unsigned lvls[FIELDS];
+            unsigned nl=lvlchain ? collect_levels(lvlchain,lvls,FIELDS) : 0;
             mcoe_indices(var(0),s1,sd,ps_z1,idx_z,idx_out,lvls,nl,d+1,node_hint[x]);
             Id ps_s1[FIELDS];
             for(unsigned j=0;j<sd->nparam;j++) ps_s1[j]=walk(ps_s[j],0,false,1,d+1);
@@ -700,6 +702,8 @@ static Id reduce_tcoe(Id x,unsigned d) {
         }
         if(ni!=sd->nindex) return x;
         for(unsigned j=0;j<sd->nparam;j++) ps_s[j]=instantiate(pargs[j],s);
+        unsigned lvls[FIELDS];
+        unsigned nl=lvlchain ? collect_levels(lvlchain,lvls,FIELDS) : 0;
         mcoe_indices(r,s,sd,pargs,e_in,e_out,lvls,nl,d+1,node_hint[x]);
         Id out_ty=build_sort_app(lhead,sd,lvlchain,ps_s,e_out);
         Id r1=walk(r,0,false,1,d+1), s1=walk(s,0,false,1,d+1);
@@ -727,6 +731,8 @@ static Id reduce_tcoe(Id x,unsigned d) {
         for(unsigned j=0;j<sd->nparam;j++) ps_z1[j]=walk(pargs[j],1,false,1,d+1);
         for(unsigned m=0;m<sd->nindex;m++) idx_in[m]=fargs[sd->nparam+m];
         Id r1=walk(r,0,false,1,d+1), s1=walk(s,0,false,1,d+1);
+        unsigned lvls[FIELDS];
+        unsigned nl=lvlchain ? collect_levels(lvlchain,lvls,FIELDS) : 0;
         mcoe_indices(r1,s1,sd,ps_z1,idx_in,idx_out,lvls,nl,d+1,node_hint[x]);
         Id ps_s1[FIELDS];
         for(unsigned j=0;j<sd->nparam;j++) ps_s1[j]=walk(instantiate(pargs[j],s),0,false,1,d+1);

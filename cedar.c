@@ -725,13 +725,26 @@ static Id level_args(Id head) {
     }
     return node(LAPPLY,head,chain);
 }
+static bool looks_like_level_args(void) {
+    char *p=pos;
+    while(*p==' ') ++p;
+    if(*p=='}') return false;
+    unsigned depth=0;
+    while(*p && !(*p=='}' && depth==0)) {
+        if(*p=='(' || *p=='{' || *p=='[') ++depth;
+        else if(*p==')' || *p=='}' || *p==']') { if(depth) --depth; }
+        else if((*p==':' || *p==';') && depth==0) return false;
+        ++p;
+    }
+    return true;
+}
 static Id spine(unsigned env,unsigned d) {
     bool paren=is("(");
     bool allow_levels=!paren;
     Id x=atom(env,d+1);
     unsigned args=0;
     Id root=x;
-    if(allow_levels && is("{")) x=level_args(x);
+    if(allow_levels && is("{") && looks_like_level_args()) x=level_args(x);
     while(is("(") || is("{") || is("0") || is("1") || is("*") || is("⊤") || is("⊥") || (identifier() && !is("in")) || (is("[") && t[root].k!=SORT && t[root].k!=U)) {
         Id arg=is("[") ? v_arg(env,d+1) : atom(env,d+1);
         if(t[arg].k==CTOR && !data[t[arg].b].ndim && data[t[arg].b].fields) fail("constructor arity");

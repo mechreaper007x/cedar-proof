@@ -936,10 +936,32 @@ static Id endpoint_step(Id x,unsigned env,unsigned d) {
             }
         }
     }
+    {
+        Id pty=synth_neutral(t[x].a,env,d+1);
+        if(pty) {
+            Term path=t[head(pty,d+1)];
+            if(path.k==CUBE && path.a==0 && t[path.b].b) {
+                for(Id cur=t[path.b].b;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
+                    Term pb=t[t[cur].a];
+                    Id phi=cube_at(pb.a,r,1);
+                    if(cof_entails(&cur_cof,phi,env)) return cube_at(pb.b,r,1);
+                }
+            }
+        }
+    }
     Id ha=head(t[x].a,d+1);
     Id r0=endpoint_step(ha,env,d+1);
     if(r0!=ha) return node(AT,r0,r);
     return x;
+}
+static Id head_ep(Id x,unsigned env,unsigned d) {
+    for(unsigned i=0;i<DEPTH;i++) {
+        Id h=head(x,d);
+        Id e=endpoint_step(h,env,d+1);
+        if(e==h) return h;
+        x=e;
+    }
+    fail("resource limit");
 }
 static bool sys_covered(Id sys,unsigned env,unsigned d);
 static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d);
@@ -2287,8 +2309,12 @@ static Id infer(Id x,unsigned env,unsigned d) {
         return ty;
     }
     case AT: {
-        Term path=t[head(infer(e.a,env,d+1),0)];
+        Term path=t[head_ep(infer(e.a,env,d+1),env,d+1)];
         if(path.k==CUBE) {
+            if(path.a==0 && t[e.b].k!=ENDS) {
+                dimension(e.b,env);
+                return cube_at(t[path.b].a,e.b,1);
+            }
             Id coords=e.b;
             for(unsigned i=0;i<=path.a;i++) {
                 if(!coords || t[coords].k!=ENDS) fail("expected path");
@@ -2318,7 +2344,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
         return node(U,level,0);
     }
     case PROJ: {
-        Id row=head(infer(e.a,env,d+1),0);
+        Id row=head_ep(infer(e.a,env,d+1),env,d+1);
         if(t[row].k==APP || t[row].k==RSORT || t[row].k==LAPPLY) {
             Id named=instantiate_record(row);
             if(named) row=named;
@@ -2378,7 +2404,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
         return node(U,level_join(a,b),0);
     }
     case APP: {
-        Term p=t[head(infer(e.a,env,d+1),0)];
+        Term p=t[head_ep(infer(e.a,env,d+1),env,d+1)];
         if(p.k!=PI) fail("application of nonfunction");
         enum DomSort ds=dom_sort(p.a);
         if(ds==DOM_DIM) dimension(e.b,env);
