@@ -24,10 +24,15 @@ static _Noreturn void fail(const char *msg) {
     fprintf(stderr,"line %u: %s [%s]\n",line,msg,checking);
     exit(1);
 }
-static void step(unsigned d) {
-    if(d>=DEPTH || !fuel) fail("resource limit");
+static void spend_step(unsigned d,const char *site) {
+    if(d>=DEPTH || !fuel) {
+        fprintf(stderr,"line %u: %s limit in %s [%s]\n",line,
+                d>=DEPTH ? "depth" : "step",site,checking);
+        exit(1);
+    }
     --fuel;
 }
+#define step(d) spend_step((d),__func__)
 static Id node(enum Kind k, Id a, Id b) {
     if(used==NODES) fail("arena exhausted");
     t[used]=(Term){k,a,b};
@@ -961,7 +966,7 @@ static Id head_ep(Id x,unsigned env,unsigned d) {
         if(e==h) return h;
         x=e;
     }
-    fail("resource limit");
+    fail("endpoint reduction limit");
 }
 static bool sys_covered(Id sys,unsigned env,unsigned d);
 static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d);

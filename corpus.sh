@@ -43,3 +43,18 @@ while read -r path; do
         echo
     fi
 done
+
+# Keep the original diagnostic. A refusal alone does not establish the
+# requested kernel judgment, including when the expected error is Parse.
+awk -F '\t' '
+  $2=="positive-failed" && $3 ~ / limit/ { print "LIMIT", $1, $3 }
+  $2=="rejection-unconfirmed" {
+    if ((getline header < $1) <= 0) exit 1
+    close($1)
+    split(header,parts," ")
+    split($3,message,": ")
+    sub(/ \[.*/, "", message[2])
+    grouped[parts[4] " / " message[2]]++
+  }
+  END {for(k in grouped) print "DIAG", grouped[k], k}
+' compatibility.tsv | sort -k2,2nr
