@@ -421,3 +421,57 @@ rc=0
 msg=$(hu2_new_face 'coe 0 1 (z. B 1 z) P' | ./cedar 2>&1) || rc=$?
 test "$rc" = 1
 [[ $msg == *': path boundary mismatch [move]' ]]
+
+# Two overlapping faces, one x-dependent disjunction and one stable
+# variable. In the explicit right side, combine the identical tubes
+# into one union. The phi universal part is only chi OR psi, never the
+# x=0 disjunct. Omitting psi leaves a legal but inequivalent element.
+hu2_overlap() {
+    cat <<EOF
+move : (A : 𝕀 → Type 0) (u v : 𝕀) (χ ψ : 𝔽)
+  (m : hcom 0 1 (Type 0) [χ ∨ u = 0 ↦ z. A u | ψ ↦ z. A u] (A u)) →
+  Path (hcom 0 1 (Type 0) [χ ∨ v = 0 ↦ z. A v | ψ ↦ z. A v] (A v))
+    (coe u v (x. hcom 0 1 (Type 0) [χ ∨ x = 0 ↦ z. A x | ψ ↦ z. A x] (A x)) m)
+    (let N : (w z : 𝕀) → [χ ∨ ψ] → A w =
+        λ (w z : 𝕀). λ [χ ∨ ψ]. coe 1 z (q. A w) (coe u w (x. A x) m) in
+     let O : 𝕀 → A u =
+        λ (z : 𝕀). hcom 1 z (A u)
+          [(χ ∨ u = 0) ∨ ψ ↦ y. coe y 0 (q. A u) (coe 1 y (q. A u) m)]
+          (cap 0 1 (A u) [χ ∨ u = 0 ↦ z. A u | ψ ↦ z. A u] m) in
+     let P : A v = hcom u v (A v)
+        [$1 ↦ x. coe x v (q. A q) (N x 0 *)]
+        (coe u v (x. A x) (O 0)) in
+     let Q : (z : 𝕀) → [(χ ∨ v = 0) ∨ ψ] → A v =
+        λ (z : 𝕀). λ [(χ ∨ v = 0) ∨ ψ]. hcom 0 z (A v)
+          [$1 ↦ y. coe y z (q. A v) (N v y *)
+          | u = v ↦ y. coe y z (q. A v) (coe 1 y (q. A v) m)]
+          (coe 0 z (q. A v) P) in
+     box 0 1 (A v)
+       [χ ∨ v = 0 ↦ (z. A v) (Q 1 *) | ψ ↦ (z. A v) (Q 1 *)]
+       (hcom 0 1 (A v) [(χ ∨ v = 0) ∨ ψ ↦ y. coe y 0 (q. A v) (Q y *)
+                       | u = v ↦ y. O y] P))
+move = λ A (u v : 𝕀) (χ ψ : 𝔽) m. ⟨_⟩ coe u v (x. hcom 0 1 (Type 0) [χ ∨ x = 0 ↦ z. A x | ψ ↦ z. A x] (A x)) m
+EOF
+}
+hu2_overlap 'χ ∨ ψ' | ./cedar
+rc=0
+msg=$(hu2_overlap 'χ' | ./cedar 2>&1) || rc=$?
+test "$rc" = 1
+[[ $msg == *': path boundary mismatch [move]' ]]
+
+# Reflexivity holds at a free line variable, but the disjunction of its
+# two point faces does not. The latter holds at both endpoints only:
+# collapsing the line to its far-end tube would be unsound.
+hu2_reflexive() {
+    cat <<EOF
+same : (A : 𝕀 → Type 0) (m : A 1) →
+  Path (A 1) (coe 0 1 (x. hcom 0 1 (Type 0) [$1 ↦ z. A z] (A 0)) m)
+    (coe 0 1 (x. A 1) m)
+same = λ A m. ⟨_⟩ coe 0 1 (x. A 1) m
+EOF
+}
+hu2_reflexive 'x = x' | ./cedar
+rc=0
+msg=$(hu2_reflexive 'x = 0 ∨ x = 1' | ./cedar 2>&1) || rc=$?
+test "$rc" = 1
+[[ $msg == *': path boundary mismatch [same]' ]]
