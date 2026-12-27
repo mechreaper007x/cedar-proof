@@ -14,3 +14,6 @@ reject 'bad : Type 1' 'bad = λ x. x'
 reject 'bad : (A : Type 0) → (P : A → Type 0) → (x : A) → (y : A) → P x → P y' 'bad A P x y a = a'
 reject 'bad : Type 1' 'bad = Type 0 Type 0'
 awk 'BEGIN { for(i=0;i<8000;i++){print "id" i " : (A : Type 0) → A → A";print "id" i " A x = x"} }' | ./cedar
+reject 'A : Type 01' 'A = Type 0'
+reject $'A :\tType 1' 'A = Type 0'
+reject 'bad : Type 0 → Type 0' 'bad = λ x.(x)'

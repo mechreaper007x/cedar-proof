@@ -7,6 +7,7 @@ for cc in gcc clang; do
   bash tests.sh
 done
 set +x
+./cedar < upstream/antt/fixtures/accept/core/RussellTwin.core.antt
 bash corpus.sh
 echo "Peak bytes including compilation"
 cat "$group/memory.peak"

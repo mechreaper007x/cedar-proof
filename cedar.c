@@ -117,7 +117,7 @@ static char buf[LINE], *pos;
 static bool is(const char *s) { return !strcmp(tok,s); }
 static bool letter(unsigned char c) { return isalpha(c) || c=='_'; }
 static void next(void) {
-    while(isspace((unsigned char)*pos)) ++pos;
+    while(*pos==' ') ++pos;
     char *start=pos;
     if(!*pos || !strncmp(pos,"--",2)) { tok[0]=0; return; }
     if(!strncmp(pos,"→",3)) pos+=3;
@@ -151,6 +151,7 @@ static Id atom(unsigned env,unsigned d) {
         return x;
     }
     if(take("Type")) {
+        if(tok[0]=='0' && tok[1]) fail("leading zero");
         if(!tok[0] || strspn(tok,"0123456789")!=strlen(tok) || strlen(tok)>5)
             fail("bad universe level");
         unsigned level=(unsigned)strtoul(tok,NULL,10);
@@ -168,9 +169,16 @@ static Id expr(unsigned env,unsigned d) {
     step(d);
     if(env>=DEPTH) fail("binder limit");
     if(take("λ")) {
-        name(local[env]);
-        need(".");
-        return node(LAM,0,expr(env+1,d+1));
+        unsigned n=env;
+        do {
+            if(n>=DEPTH) fail("binder limit");
+            name(local[n++]);
+        } while(!is("."));
+        if(*pos!=' ') fail("missing space after binder");
+        next();
+        Id body=expr(n,d+1);
+        while(n>env) { --n; body=node(LAM,0,body); }
+        return body;
     }
     if(is("(")) {
         char *saved=pos;
@@ -202,7 +210,7 @@ static bool read_line(void) {
         int c;
         size_t n=0;
         while((c=getchar())!=EOF && c!='\n') {
-            if(!c || n>=LINE-1) fail("bad input line");
+            if(c<32 || n>=LINE-1) fail("bad input line");
             buf[n++]=(char)c;
         }
         if(ferror(stdin)) fail("input error");
