@@ -1,6 +1,14 @@
 # Cedar
 
-C17 implementation work toward an all-C counterpart to [Rattle](https://github.com/anthropics/rattle). The implemented component is an experimental checker for a subset of the AnTT textual core. A separate finite-domain compiler processes a restricted Rattle-like fragment. The checker has no external library dependencies beyond the C library.
+A native C17 experimental proof checker and finite-domain compiler, designed for transparent verification, bounded resource usage, and reproducible regression testing.
+
+Cedar checks a supported subset of the AnTT textual core. Its separate finite-domain compiler evaluates and generates C for a restricted program fragment. The checker has no external library dependencies beyond the C standard library.
+
+**Status:** Active research and development; incomplete and unaudited. Cedar is not a production proof system and does not certify arbitrary programs. A passing regression suite is not a proof of soundness.
+
+[Anthropic Rattle](https://github.com/anthropics/rattle) is the original comparison target and source of the pinned compatibility fixtures. Cedar's independent C implementation is not affiliated with Anthropic and does not yet cover all of Rattle's semantics.
+
+[Build](#build) · [Implemented fragment](#implemented-fragment) · [Validation](#validation) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Accessibility](ACCESSIBILITY.md)
 
 ## Build
 
