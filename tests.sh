@@ -253,3 +253,12 @@ rc=0
     printf ': A) → Type 0 where\n'
 } | ./cedar || rc=$?
 test "$rc" = 1
+
+# No boundary gives pointwise transport. A restricted boundary still
+# gives a composite even when the chosen coordinate misses every face.
+./cedar <<'EOF'
+free : (A : 𝕀 → 𝕀 → Type 0) (r s i : 𝕀) (p : Ext (j. A r j) []) →
+  Path (A s i) ((coe r s (z. Ext (j. A z j) []) p) @ i) (coe r s (z. A z i) (p @ i))
+free = λ A (r s i : 𝕀) p. ⟨_⟩ coe r s (z. A z i) (p @ i)
+EOF
+reject 'bad : (A : Type 0) (a : A) (p : Ext (i. A) [i = 0 ↦ a]) → Path A ((coe 0 1 (z. Ext (i. A) [i = 0 ↦ a]) p) @ 1) (coe 0 1 (z. A) (p @ 1))' 'bad = λ A a p. ⟨_⟩ coe 0 1 (z. A) (p @ 1)'

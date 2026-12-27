@@ -1270,6 +1270,11 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
         Id er=endpoint_step(r,env,d+1);
         if(er!=r) r=head(er,d+1);
         Term e=t[r];
+        if(e.k==U) {
+            ok=equal_type(x,y,env,d+1);
+            used=mark;
+            return ok;
+        }
         /* E5 compares two already typed elements only at a fully
            applied, unindexed declaration with no constructors. */
         Id base=r;

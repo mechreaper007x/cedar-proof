@@ -606,7 +606,7 @@ static Id reduce_coe(Id x,unsigned d) {
         Term ends=t[e.b];
         Id r1=walk(r,0,false,1,d+1), s1=walk(s,0,false,1,d+1);
         Id arg1=walk(arg,0,false,1,d+1);
-        Id fam_s=walk(fam,1,true,s1,d+1);
+        Id fam_s=walk(fam,1,true,s,d+1);
         Id sys=0;
         for(unsigned side=2;side--;) {
             Id end=side ? ends.b : ends.a;
@@ -616,14 +616,15 @@ static Id reduce_coe(Id x,unsigned d) {
             Id fam_end_line=walk(fam_end,1,false,2,d+1);
             Id s2=walk(s1,0,false,1,d+1);
             Id face_body=make_coe(var(0),s2,fam_end_line,end_body);
-            node_hint[face_body]=0xFFFEu;
+            node_hint[face_body]=node_hint[x] ? node_hint[x] : 0xFFFEu;
             Id phi=node(COF_EQ,var(0),node(POINT,side,0));
-            sys=node(HCOM_SYS,node(ENDS,phi,face_body),sys);
+            sys=copy_hint(node(HCOM_SYS,node(ENDS,phi,face_body),sys),x);
         }
         Id cap_line=swap01(fam,0,d+1);
         Id cap_body=make_coe(r1,s1,cap_line,node(AT,arg1,var(0)));
-        node_hint[cap_body]=0xFFFEu;
-        Id pl=node(PLAM,0,make_hcom(r1,s1,fam_s,sys,cap_body));
+        node_hint[cap_body]=node_hint[x] ? node_hint[x] : 0xFFFEu;
+        /* Decide from the original boundary, before any restriction. */
+        Id pl=node(PLAM,0,sys ? make_hcom(r1,s1,fam_s,sys,cap_body) : cap_body);
         node_hint[pl]=0xFFFFu;
         return pl;
     }
