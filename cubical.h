@@ -252,14 +252,6 @@ static Id swap01(Id x,unsigned base,unsigned d) {
     step(d);
     if(!x) return 0;
     Term e=t[x];
-    if(e.k==SYM) {
-        if(!cap) fail("cofibration limit");
-        CofCtx tmp=*base;
-        tmp.env=env;
-        cof_assume_sym(&tmp,e.b);
-        out[0]=tmp;
-        return 1;
-    }
     if(e.k==VAR) {
         if(e.a==base) return node(VAR,base+1,0);
         if(e.a==base+1) return node(VAR,base,0);
