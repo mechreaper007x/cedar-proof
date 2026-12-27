@@ -14,6 +14,22 @@ while IFS= read -r -d '' path; do
             header=$(head -n1 "$path")
             target=${header#*] }
             case "$header" in
+                '-- expect: reject [IllSorted] '*)
+                    case "$message" in
+                        *": pretype used as a term [$target]"|*": expected dimension [$target]"|*": expected term variable [$target]"|*": expected a type [$target]"|*": expected cofibration [$target]")
+                            result=matched-sort-error ;;
+                    esac ;;
+                '-- expect: reject [CofibrationNotEntailed] '*)
+                    if [[ $message == *": cofibration not entailed [$target]" ]]; then result=matched-entailment-error; fi ;;
+                '-- expect: reject [InvalidSeal] '*)
+                    if [[ $message == *": invalid seal [$target]" ]]; then result=matched-seal-error; fi ;;
+                '-- expect: reject [DuplicateDefinition] '*)
+                    if [[ $message == *": duplicate definition [$target]" ]]; then result=matched-duplicate-error; fi ;;
+                '-- expect: reject [CannotInfer] '*)
+                    case "$message" in
+                        *": box needs expected type [$target]"|*": vin needs expected type [$target]"|*": lambda needs expected type [$target]"|*": record needs expected type [$target]")
+                            result=matched-inference-error ;;
+                    esac ;;
                 '-- expect: reject [TypeMismatch] '*)
                     if [[ $message == *": type mismatch [$target]" ]]; then result=matched-type-error; fi ;;
                 '-- expect: reject [BoundaryMismatch] '*)

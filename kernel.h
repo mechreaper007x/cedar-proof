@@ -142,71 +142,96 @@ static unsigned level_subst(unsigned id,unsigned *atoms,unsigned *vals,unsigned 
 }
 /* Substitute the deleted binder at cutoff c, or weaken free variables
    by n when sub is false. Inserted terms must cross c local binders. */
-static Id walk(Id x, unsigned c, bool sub, Id n, unsigned d) {
+/* A shared subterm has the same substitution only at the same cutoff,
+   with the same argument and mode. A cache generation lasts one walk.
+   No entry can survive a rollback of the scratch arena. */
+enum { WALK_SLOTS=16384 };
+typedef struct { unsigned generation,cutoff; Id x,arg,result; bool substitute; } WalkEntry;
+static WalkEntry walks[WALK_SLOTS];
+static unsigned walk_generation;
+static Id walk_term(Id x,unsigned c,bool sub,Id n,unsigned d);
+static Id walk_cached(Id x,unsigned c,bool sub,Id n,unsigned d) {
+    if(!x || (!sub && !n)) return x;
+    unsigned hash=x*2654435761u ^ c*2246822519u ^ n*3266489917u ^ (unsigned)sub;
+    WalkEntry *entry=&walks[hash % WALK_SLOTS];
+    if(entry->generation==walk_generation && entry->x==x && entry->cutoff==c &&
+       entry->substitute==sub && entry->arg==n) return entry->result;
+    Id result=walk_term(x,c,sub,n,d);
+    *entry=(WalkEntry){walk_generation,c,x,n,result,sub};
+    return result;
+}
+static Id walk(Id x,unsigned c,bool sub,Id n,unsigned d) {
+    if(++walk_generation==0) {
+        memset(walks,0,sizeof walks);
+        ++walk_generation;
+    }
+    return walk_cached(x,c,sub,n,d);
+}
+static Id walk_term(Id x, unsigned c, bool sub, Id n, unsigned d) {
     step(d);
     if(!x) return 0;
     Term e=t[x];
     if((e.k==ROW || e.k==REC) && !e.a) return x;
     if(e.k==CUBE || e.k==PLAM) {
-        Id body=walk(e.b,c+e.a+1,sub,n,d+1);
+        Id body=walk_cached(e.b,c+e.a+1,sub,n,d+1);
         return body==e.b ? x : copy_hint(node(e.k,e.a,body),x);
     }
     if(e.k==LAPPLY) {
-        Id a=walk(e.a,c,sub,n,d+1);
-        Id b=walk(e.b,c,sub,n,d+1);
+        Id a=walk_cached(e.a,c,sub,n,d+1);
+        Id b=walk_cached(e.b,c,sub,n,d+1);
         return a==e.a && b==e.b ? x : node(LAPPLY,a,b);
     }
     if(e.k==FIELD || e.k==PROJ) {
-        Id v=walk(e.a,c,sub,n,d+1);
+        Id v=walk_cached(e.a,c,sub,n,d+1);
         return v==e.a ? x : node(e.k,v,e.b);
     }
     if(e.k==COF_TOP || e.k==COF_BOT) return x;
     if(e.k==COF_EQ || e.k==COF_AND || e.k==COF_OR) {
-        Id a=walk(e.a,c,sub,n,d+1), b=walk(e.b,c,sub,n,d+1);
+        Id a=walk_cached(e.a,c,sub,n,d+1), b=walk_cached(e.b,c,sub,n,d+1);
         return a==e.a && b==e.b ? x : node(e.k,a,b);
     }
     if(e.k==COE || e.k==FCOE) {
         Term rs=t[e.a], ba=t[e.b];
-        Id r=walk(rs.a,c,sub,n,d+1), s=walk(rs.b,c,sub,n,d+1);
-        Id A=walk(ba.a,c+1,sub,n,d+1), arg=walk(ba.b,c,sub,n,d+1);
+        Id r=walk_cached(rs.a,c,sub,n,d+1), s=walk_cached(rs.b,c,sub,n,d+1);
+        Id A=walk_cached(ba.a,c+1,sub,n,d+1), arg=walk_cached(ba.b,c,sub,n,d+1);
         return (r==rs.a && s==rs.b && A==ba.a && arg==ba.b) ? x : copy_hint(node(e.k,node(ENDS,r,s),node(ENDS,A,arg)),x);
     }
     if(e.k==TCOE) {
         Term rs=t[e.a], sa=t[e.b], si=t[sa.a];
-        Id r=walk(rs.a,c,sub,n,d+1), s=walk(rs.b,c,sub,n,d+1);
-        Id sl=walk(si.a,c+1,sub,n,d+1), idx=walk(si.b,c,sub,n,d+1), arg=walk(sa.b,c,sub,n,d+1);
+        Id r=walk_cached(rs.a,c,sub,n,d+1), s=walk_cached(rs.b,c,sub,n,d+1);
+        Id sl=walk_cached(si.a,c+1,sub,n,d+1), idx=walk_cached(si.b,c,sub,n,d+1), arg=walk_cached(sa.b,c,sub,n,d+1);
         return (r==rs.a && s==rs.b && sl==si.a && idx==si.b && arg==sa.b) ? x : copy_hint(node(TCOE,node(ENDS,r,s),node(ENDS,node(ENDS,sl,idx),arg)),x);
     }
     if(e.k==HCOM || e.k==BOX || e.k==CAP) {
         Term rs=t[e.a], a_sc=t[e.b], sc=t[a_sc.b];
-        Id r=walk(rs.a,c,sub,n,d+1), s=walk(rs.b,c,sub,n,d+1);
-        Id ty=walk(a_sc.a,c,sub,n,d+1), sys=walk(sc.a,c,sub,n,d+1), cap=walk(sc.b,c,sub,n,d+1);
+        Id r=walk_cached(rs.a,c,sub,n,d+1), s=walk_cached(rs.b,c,sub,n,d+1);
+        Id ty=walk_cached(a_sc.a,c,sub,n,d+1), sys=walk_cached(sc.a,c,sub,n,d+1), cap=walk_cached(sc.b,c,sub,n,d+1);
         return (r==rs.a && s==rs.b && ty==a_sc.a && sys==sc.a && cap==sc.b) ? x : node(e.k,node(ENDS,r,s),node(ENDS,ty,node(ENDS,sys,cap)));
     }
     if(e.k==BOX_SYS) {
         Term pbu=t[e.a], bu=t[pbu.b];
-        Id phi=walk(pbu.a,c,sub,n,d+1), bl=walk(bu.a,c+1,sub,n,d+1), u=walk(bu.b,c,sub,n,d+1), rest=walk(e.b,c,sub,n,d+1);
+        Id phi=walk_cached(pbu.a,c,sub,n,d+1), bl=walk_cached(bu.a,c+1,sub,n,d+1), u=walk_cached(bu.b,c,sub,n,d+1), rest=walk_cached(e.b,c,sub,n,d+1);
         return (phi==pbu.a && bl==bu.a && u==bu.b && rest==e.b) ? x : copy_hint(node(BOX_SYS,node(ENDS,phi,node(ENDS,bl,u)),rest),x);
     }
     if(e.k==HCOM_SYS) {
         Term pb=t[e.a];
-        Id phi=walk(pb.a,c,sub,n,d+1), body=walk(pb.b,c+1,sub,n,d+1), rest=walk(e.b,c,sub,n,d+1);
+        Id phi=walk_cached(pb.a,c,sub,n,d+1), body=walk_cached(pb.b,c+1,sub,n,d+1), rest=walk_cached(e.b,c,sub,n,d+1);
         return (phi==pb.a && body==pb.b && rest==e.b) ? x : copy_hint(node(HCOM_SYS,node(ENDS,phi,body),rest),x);
     }
     if(e.k==U || e.k>=POINT) return x;
     if(e.k==VAR) {
         if(e.a<c) return x;
-        if(sub && e.a==c) return walk(n,0,false,c,d+1);
+        if(sub && e.a==c) return walk_cached(n,0,false,c,d+1);
         if(!sub && e.a>UINT32_MAX-n) fail("index overflow");
         return node(VAR,sub ? e.a-1 : e.a+n,0);
     }
     if(e.k==LAM && (e.a&3u)==DOM_PROOF) {
         Term pb=t[e.b];
-        Id p=walk(pb.a,c,sub,n,d+1), b=walk(pb.b,c+1,sub,n,d+1);
+        Id p=walk_cached(pb.a,c,sub,n,d+1), b=walk_cached(pb.b,c+1,sub,n,d+1);
         return (p==pb.a && b==pb.b) ? x : copy_hint(node(LAM,e.a,node(ENDS,p,b)),x);
     }
-    Id a=(e.k==LAM) ? e.a : walk(e.a,c+(e.k==PATH),sub,n,d+1);
-    Id b=walk(e.b,c+(e.k==PI || e.k==LAM || e.k==LET || e.k==ROW),sub,n,d+1);
+    Id a=(e.k==LAM) ? e.a : walk_cached(e.a,c+(e.k==PATH),sub,n,d+1);
+    Id b=walk_cached(e.b,c+(e.k==PI || e.k==LAM || e.k==LET || e.k==ROW),sub,n,d+1);
     return a==e.a && b==e.b ? x : copy_hint(node(e.k,a,b),x);
 }
 static Id instantiate(Id body,Id arg) {

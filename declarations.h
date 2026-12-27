@@ -1,6 +1,7 @@
 static void fresh_name(void) {
     if(count==DEFINITIONS) fail("definition limit");
     name(names[count]);
+    checking=names[count];
     if(!strcmp(names[count],"hcom:V")) fail("duplicate definition");
     for(unsigned i=0;i<count;i++)
         if(!strcmp(names[i],names[count])) fail("duplicate definition");
@@ -450,6 +451,7 @@ static bool datatype(void) {
         if(g->nctors>=CASES) fail("constructor limit");
         if(count==DEFINITIONS) fail("definition limit");
         name(names[count]);
+        checking=names[count];
         for(unsigned j=0;j<g->nctors;j++)
             if(!strcmp(names[g->ctors[j]],names[count])) fail("duplicate definition");
         need(":");
