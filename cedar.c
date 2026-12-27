@@ -15,12 +15,9 @@ static bool greek_at(const char *s) {
     for(unsigned i=0;greek[i];i++) if(!strncmp(s,greek[i],2)) return true;
     return false;
 }
-static bool greek_tok(void) {
-    for(unsigned i=0;greek[i];i++) if(!strcmp(tok,greek[i])) return true;
-    return false;
-}
 static bool identifier(void) {
-    return letter(tok[0]) || greek_tok() || !strcmp(tok,"ℓ") || !strcmp(tok,"ℕ") || !strcmp(tok,"ℤ") || !strcmp(tok,"𝔹");
+    if(!strcmp(tok,"Υ")) return false;
+    return letter(tok[0]) || greek_at(tok) || !strcmp(tok,"ℓ") || !strcmp(tok,"ℕ") || !strcmp(tok,"ℤ") || !strcmp(tok,"𝔹");
 }
 static Name lvlname[64];
 static unsigned lvlatom[64];
@@ -33,12 +30,20 @@ static void next(void) {
     else if(!strncmp(pos,"λ",2) || !strncmp(pos,"×",2)) pos+=2;
     else if(!strncmp(pos,"ℕ",3) || !strncmp(pos,"ℤ",3) || !strncmp(pos,"ℓ",3)) pos+=3;
     else if(!strncmp(pos,"𝔹",4) || !strncmp(pos,"𝕀",4) || !strncmp(pos,"𝔽",4)) pos+=4;
-    else if(greek_at(pos)) pos+=2;
-    else if(letter(*pos)) {
+    else if(!strncmp(pos,"Υ",2)) pos+=2;
+    else if(letter(*pos) || greek_at(pos)) {
         do {
-            if(greek_at(pos)) pos+=2;
+            if(greek_at(pos) && strncmp(pos,"Υ",2)) pos+=2;
             else ++pos;
-        } while(letter(*pos) || isdigit((unsigned char)*pos) || *pos=='\'' || (*pos=='-' && pos[1]!='-') || greek_at(pos));
+        } while(letter(*pos) || isdigit((unsigned char)*pos) || *pos=='\'' || (*pos=='-' && pos[1]!='-') || (greek_at(pos) && strncmp(pos,"Υ",2)));
+    } else if(*pos=='"') {
+        ++pos;
+        while(*pos && *pos!='"') {
+            if(*pos=='\\' && pos[1]) ++pos;
+            ++pos;
+        }
+        if(*pos!='"') fail("unterminated string");
+        ++pos;
     } else if(isdigit((unsigned char)*pos)) {
         do { ++pos; } while(isdigit((unsigned char)*pos) || letter(*pos));
     } else if(strchr("():=.{};@[]|+,*",*pos)) ++pos;
@@ -139,11 +144,18 @@ static Id row_expr(unsigned env,unsigned d,bool literal) {
 static Id atom(unsigned env,unsigned d);
 static Id cof_expr(unsigned env,unsigned d);
 static bool in_let_type;
+static void sym_name(Name out) {
+    if(tok[0]=='"') {
+        strcpy(out,tok);
+        next();
+        return;
+    }
+    name(out);
+}
 static Id lookup_sym(void) {
     Name sname;
-    name(sname);
+    sym_name(sname);
     for(unsigned i=0;i<sym_count;i++) if(!strcmp(sym_names[i],sname)) return node(SYM,0,i);
-    for(unsigned i=0;i<count;i++) if(!strcmp(names[i],sname)) fail("expected cofibration");
     fail("unknown name");
 }
 static void add_sym_bound(unsigned id,Id psi) {
@@ -577,7 +589,7 @@ int main(int argc,char **argv) {
         if(take("record")) { more=record_decl(); continue; }
         if(take("symbol")) {
             Name sname;
-            name(sname);
+            sym_name(sname);
             for(unsigned i=0;i<sym_count;i++) if(!strcmp(sym_names[i],sname)) fail("duplicate definition");
             for(unsigned i=0;i<count;i++) if(!strcmp(names[i],sname)) fail("duplicate definition");
             if(sym_count>=MAX_SYMS) fail("symbol limit");
