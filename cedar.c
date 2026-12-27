@@ -65,6 +65,7 @@ static void name(Name out) {
     next();
 }
 static Id expr(unsigned env,unsigned d);
+static Id v_arg(unsigned env,unsigned d);
 static unsigned number(void) {
         if(tok[0]=='0' && tok[1]) fail("leading zero");
         if(!tok[0] || strspn(tok,"0123456789")!=strlen(tok) || strlen(tok)>8)
@@ -337,26 +338,26 @@ static Id simple(unsigned env,unsigned d) {
     }
     if(take("V")) {
         Id r=atom(env,d+1);
-        Id A=atom(env,d+1);
-        Id B=atom(env,d+1);
-        Id ev=atom(env,d+1);
+        Id A=v_arg(env,d+1);
+        Id B=v_arg(env,d+1);
+        Id ev=v_arg(env,d+1);
         return make_vtype(r,A,B,ev);
     }
     if(take("vin")) {
         Id r=atom(env,d+1);
-        Id A=atom(env,d+1);
-        Id B=atom(env,d+1);
-        Id ev=atom(env,d+1);
-        Id u=atom(env,d+1);
-        Id v=atom(env,d+1);
+        Id A=v_arg(env,d+1);
+        Id B=v_arg(env,d+1);
+        Id ev=v_arg(env,d+1);
+        Id u=v_arg(env,d+1);
+        Id v=v_arg(env,d+1);
         return make_vin(r,A,B,ev,u,v);
     }
     if(take("vproj")) {
         Id r=atom(env,d+1);
-        Id A=atom(env,d+1);
-        Id B=atom(env,d+1);
-        Id ev=atom(env,d+1);
-        Id pr=atom(env,d+1);
+        Id A=v_arg(env,d+1);
+        Id B=v_arg(env,d+1);
+        Id ev=v_arg(env,d+1);
+        Id pr=v_arg(env,d+1);
         return make_vproj(r,A,B,ev,pr);
     }
     if(take("box")) {
@@ -485,6 +486,26 @@ static Id simple(unsigned env,unsigned d) {
     if(!strcmp(s,"IsContr")) return globals[PRIM_ISCONTR_IDX];
     if(!strcmp(s,"Equiv")) return globals[PRIM_EQUIV_IDX];
     fail("unknown name");
+}
+static Id v_arg(unsigned env,unsigned d) {
+    if(take("[")) {
+        if(take("]")) return node(SYS,0,0);
+        Id phi=cof_expr(env,d+1);
+        need("↦");
+        Id body=expr(env,d+1);
+        Id sys=node(SYS,node(ENDS,phi,body),0);
+        Id *tail=&t[sys].b;
+        while(take("|")) {
+            Id p2=cof_expr(env,d+1);
+            need("↦");
+            Id b2=expr(env,d+1);
+            *tail=node(SYS,node(ENDS,p2,b2),0);
+            tail=&t[*tail].b;
+        }
+        need("]");
+        return sys;
+    }
+    return atom(env,d+1);
 }
 static Id atom(unsigned env,unsigned d) {
     Id x=simple(env,d);

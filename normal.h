@@ -73,6 +73,12 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         if(precedence) putchar(')');
         return;
     }
+    case ELIM:
+        fputs("elim ",stdout);
+        for(unsigned i=0;i<env;i++)
+            if(!strcmp(names[e.b],scope[i])) fail("captured name while rendering");
+        fputs(names[e.b],stdout);
+        return;
     case CTOR: case SORT: case PARAM: case SEALED:
         for(unsigned i=0;i<env;i++)
             if(!strcmp(names[e.b],scope[i])) fail("captured name while rendering");
@@ -279,6 +285,17 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
     }
     case LAPPLY:
         render(e.a,env,precedence,d+1);
+        if(t[e.a].k==ELIM) {
+            fputs(" {",stdout);
+            unsigned lvls[FIELDS];
+            unsigned nl=collect_levels(e.b,lvls,FIELDS);
+            for(unsigned i=0;i<nl;i++) {
+                if(i) fputs(", ",stdout);
+                if(levels[lvls[i]].n) fail("unsupported normal form");
+                printf("%u",levels[lvls[i]].c);
+            }
+            putchar('}');
+        }
         return;
     case COF_TOP: fputs("⊤",stdout); return;
     case COF_BOT: fputs("⊥",stdout); return;

@@ -541,6 +541,7 @@ static bool equal(Id x,Id y,unsigned d) {
     if(!x || !y) return false;
     x=head(x,0);
     y=head(y,0);
+    if(x==y || cof_dims_equal(&cur_cof,x,y,cur_cof.env)) return true;
     Term a=t[x], b=t[y];
     if(((a.k>=COF_TOP && a.k<=COF_OR) || a.k==SYM) && ((b.k>=COF_TOP && b.k<=COF_OR) || b.k==SYM))
         return cof_equiv(&cur_cof,x,y,cur_cof.env,d+1);
