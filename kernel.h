@@ -77,23 +77,9 @@ static Id lift_telescope(Id x,unsigned *bound,unsigned *inc,unsigned nseg) {
     for(unsigned r=nseg;r;) { unsigned i=--r; if(inc[i]) x=walk(x,bound[i],false,inc[i],0); }
     return x;
 }
-/* Traversals mirroring walk's binder offsets. scan_vars reports a
-   variable referring to one of the first `limit` binders from the
-   inside, ignoring variables bound within the term itself. */
-static bool scan_vars(Id x,unsigned depth,unsigned limit,unsigned d) {
-    step(d);
-    if(!x) return false;
-    Term e=t[x];
-    if((e.k==ROW || e.k==REC) && !e.a) return false;
-    if(e.k==CUBE || e.k==PLAM) return scan_vars(e.b,depth+e.a+1,limit,d+1);
-    if(e.k==FIELD || e.k==PROJ) return scan_vars(e.a,depth,limit,d+1);
-    if(e.k==VAR) return e.a>=depth && e.a-depth<limit;
-    if(e.k==U || e.k>=POINT) return false;
-    unsigned ad=(e.k==PATH) ? depth+1 : depth;
-    unsigned bd=(e.k==PI || e.k==LAM || e.k==LET || e.k==ROW) ? depth+1 : depth;
-    if(e.k!=LAM && scan_vars(e.a,ad,limit,d+1)) return true;
-    return scan_vars(e.b,bd,limit,d+1);
-}
+/* Traversals mirroring walk's binder offsets. scan_vars_set reports
+   a variable referring to one of the given binder positions from
+   the inside, ignoring variables bound within the term itself. */
 static bool scan_vars_set(Id x,unsigned depth,Id *bad,unsigned nbad,unsigned d) {
     step(d);
     if(!x) return false;
