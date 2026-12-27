@@ -838,13 +838,13 @@ static Id endpoint_step(Id x,unsigned env,unsigned d) {
     if(t[x].k==COE || t[x].k==FCOE) {
         Term ba=t[t[x].b];
         Id r0=endpoint_step(head(ba.b,d+1),env,d+1);
-        if(r0!=ba.b) return node(t[x].k,t[x].a,node(ENDS,ba.a,r0));
+        if(r0!=ba.b) return copy_hint(node(t[x].k,t[x].a,node(ENDS,ba.a,r0)),x);
         return x;
     }
     if(t[x].k==TCOE) {
         Term sa=t[t[x].b];
         Id r0=endpoint_step(head(sa.b,d+1),env,d+1);
-        if(r0!=sa.b) return node(TCOE,t[x].a,node(ENDS,sa.a,r0));
+        if(r0!=sa.b) return copy_hint(node(TCOE,t[x].a,node(ENDS,sa.a,r0)),x);
         return x;
     }
     if(t[x].k==VPROJ) {
