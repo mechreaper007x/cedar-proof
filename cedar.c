@@ -91,8 +91,31 @@ static Id head(Id x,unsigned d) {
 static bool equal(Id x,Id y,unsigned d) {
     step(d);
     if(x==y) return true;
-    Term a=t[head(x,0)], b=t[head(y,0)];
-    if(a.k!=b.k) return false;
+    x=head(x,0);
+    y=head(y,0);
+    Term a=t[x], b=t[y];
+    if(a.k!=b.k) {
+        /* Both sides are already checked at the same type. Compare an
+           introduction with a neutral by its eliminations, under a fresh
+           binder for functions. A fresh variable cannot capture an outer one. */
+        if(b.k==LAM || b.k==PLAM || b.k==REC) {
+            if(a.k==LAM || a.k==PLAM || a.k==REC) return false;
+            return equal(y,x,d+1);
+        }
+        if(a.k==LAM || a.k==PLAM) {
+            Id raised=walk(y,0,false,1,0);
+            Id applied=node(a.k==LAM ? APP : AT,raised,var(0));
+            return equal(a.b,applied,d+1);
+        }
+        if(a.k==REC) {
+            for(Id r=x;t[r].a;r=t[r].b) {
+                Term field=t[t[r].a];
+                if(!equal(field.a,node(PROJ,y,field.b),d+1)) return false;
+            }
+            return true;
+        }
+        return false;
+    }
     if(a.k==FIELD || a.k==PROJ) return a.b==b.b && equal(a.a,b.a,d+1);
     if((a.k==ROW || a.k==REC) && (!a.a || !b.a)) return a.a==b.a;
     if(a.k==SORT || a.k==CTOR || a.k==PARAM) return a.b==b.b;

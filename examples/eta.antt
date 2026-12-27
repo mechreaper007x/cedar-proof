@@ -1,0 +1,9 @@
+data Bit : Type 0 where
+  low : Bit
+  high : Bit
+Pair : Type 0
+Pair = {fst : Bit; snd : Bit}
+eta : (f : Bit → Pair) → Path (Bit → Pair) (λ x. record {fst = (f x).fst; snd = (f x).snd}) f
+eta = λ f. ⟨_⟩ f
+nested : (f : Bit → Bit → Bit) → Path (Bit → Bit → Bit) (λ a b. f a b) f
+nested = λ f. ⟨_⟩ f

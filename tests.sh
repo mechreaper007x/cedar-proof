@@ -49,3 +49,8 @@ reject "$(head -n5 examples/path.antt)" 'bad : Bit → Bit
 bad = λ x. refl Bit low @ x'
 printf '%s\n' 'keep : (A : Type 0) (a b : A)' '  → A' 'keep =' '  λ A a b. b' | ./cedar
 reject 'bad : (A B : Type 0) (a b : A) → B' 'bad = λ A B a b. b'
+./cedar < examples/eta.antt
+reject "$(head -n5 examples/eta.antt)" 'swap : (x : Pair) → Path Pair x (record {fst = x.snd; snd = x.fst})
+swap = λ x. ⟨_⟩ x'
+reject "$(head -n3 examples/eta.antt)" 'swap : (f : Bit → Bit → Bit) → Path (Bit → Bit → Bit) (λ a b. f b a) f
+swap = λ f. ⟨_⟩ f'
