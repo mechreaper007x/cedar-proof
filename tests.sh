@@ -131,3 +131,7 @@ bad = λ A a b p. elim Id {1} A a (λ b _. A) a b p'
 reject 'data Bad {ℓ ℓ} : Type ℓ where' '  tt : Bad'
 reject 'bad : Type ℓ' 'bad = Type 0'
 reject 'record Bad {ℓ} : Type ℓ where' '  T : Type (ℓ + 1)'
+reject 'data Bad {} : Type 0 where' '  tt : Bad'
+reject 'record Bad {} : Type 0 where' '  x : Type 0'
+reject 'data Bad {ℓ,} : Type ℓ where' '  tt : Bad'
+printf '%s\n' 'data PList {ℓ} (A : Type ℓ) : Type ℓ where' '  pnil : PList {ℓ} A' '  pcons : A → PList {ℓ} A → PList {ℓ} A' 'one : PList {2} (Type 1)' 'one = pcons (Type 0) pnil' | ./cedar

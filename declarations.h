@@ -10,7 +10,8 @@ static void level_binders(Data *s,unsigned *saved) {
     *saved=lvlcount;
     s->nlevel=0;
     if(!take("{")) return;
-    while(!is("}")) {
+    if(is("}")) fail("empty level parameter list");
+    for(;;) {
         if(lvlcount>=64 || s->nlevel>=FIELDS) fail("level parameter limit");
         Name nm;
         name(nm);
@@ -21,9 +22,9 @@ static void level_binders(Data *s,unsigned *saved) {
         lvlatom[lvlcount]=s->levelatom[s->nlevel];
         ++lvlcount;
         ++s->nlevel;
-        take(",");
+        if(take("}")) break;
+        if(take(",") && is("}")) fail("trailing comma in level parameter list");
     }
-    need("}");
 }
 /* One sort with a telescope of uniform parameters and an index
    telescope at one declared level. External fields are ambient

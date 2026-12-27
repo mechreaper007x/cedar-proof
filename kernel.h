@@ -379,11 +379,13 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
        verify the constructor's result indices against it. Never
        synthesize them as free variables. */
     if(t[x].k==APP || t[x].k==CTOR || t[x].k==LAPPLY) {
-        Id args[FIELDS];
-        Id chead;
-        Id clvl=0;
-        unsigned n=appl_args(x,args,FIELDS,&chead,&clvl);
-        if(t[chead].k==CTOR) {
+        Id peek=x;
+        while(t[peek].k==APP || t[peek].k==LAPPLY) peek=t[peek].a;
+        if(t[peek].k==CTOR) {
+            Id args[FIELDS];
+            Id chead;
+            Id clvl=0;
+            unsigned n=appl_args(x,args,FIELDS,&chead,&clvl);
             Data *c=&data[t[chead].b];
             Id owner=c->owner;
             Data *o=&data[t[owner].b];

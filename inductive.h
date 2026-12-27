@@ -52,7 +52,7 @@ static unsigned appl_args(Id x,Id *args,unsigned max,Id *head,Id *lvlchain) {
 }
 static bool recursive_field(Data *c,Id sort,unsigned f) {
     Id dom=c->domain[f];
-    while(t[dom].k==APP) dom=t[dom].a;
+    while(t[dom].k==APP || t[dom].k==LAPPLY) dom=t[dom].a;
     return dom==sort;
 }
 static unsigned rec_before(Data *c,Id sort,unsigned f) {
