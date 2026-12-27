@@ -9,6 +9,7 @@ C17 implementation work toward an all-C counterpart to [Rattle](https://github.c
     ./cedar < examples/nat.antt
     ./cedar < examples/records.antt
     ./cedar < examples/path.antt
+    ./cedar < examples/declared.antt
     ./cedar < examples/list.antt
     ./cedar < examples/square.antt
     ./cedar --nf sixteen < upstream/antt/fixtures/accept/signatures/Nat.core.antt
@@ -20,6 +21,7 @@ Exit 0 means this implementation checked all input declarations. Exit 1 covers d
 - Dependent functions, numbered predicative universes, typed local bindings, ascriptions, transparent definitions and substitution with de Bruijn indices.
 - First-order data with closed sort fields, direct recursion and one optional uniform type parameter. Elimination builds a motive, constructor branches and induction hypotheses. The natural number example relies on computation under a type family.
 - Anonymous dependent records with ordered fields, flat dependent products, projections and eta conversion. The records example unpacks an existential package.
+- Declared nominal records over uniform parameters. Field types are checked over the parameters and earlier fields before the record name exists, and each field universe must be absorbed by the declared level (l_A ≤ l). A declared record converts neither to an anonymous row nor to another declared record with the same fields. Level parameters and anonymous parameters are refused.
 - Path and PathP with both endpoint checks. Dimension functions are distinct from ordinary types. Unary Ext supports explicit endpoint faces. Higher-dimensional Ext currently supports empty face systems. Conversion is incomplete, especially for neutral terms.
 - Fixed limits on nodes, definitions, names, input size, reduction fuel and recursion. The checker reclaims temporary terms after each declaration. Exceeding a limit is a failure.
 
@@ -33,7 +35,7 @@ The report compatibility.tsv lists every pinned kernel accept/reject input. Clos
 
 The full target includes general inductive families, higher inductives, cubical composition, cofibrations, universe polymorphism, elaboration, tactics, library replay, compiler frontend, ownership, intermediate forms, proof generation, code generation and runtime. The current tests give no memory estimate for the full system.
 
-CI checks each outcome in baseline.txt individually. The baseline includes 76 closed positive verdicts, 11 conditional positive verdicts and 112 matching diagnostics at the expected declaration. Any missing or changed entry fails the build even when total coverage improves.
+CI checks each outcome in baseline.txt individually. The baseline includes 92 closed positive verdicts, 11 conditional positive verdicts and 129 matching diagnostics at the expected declaration. Any missing or changed entry fails the build even when total coverage improves.
 
 ## Finite program compiler
 
