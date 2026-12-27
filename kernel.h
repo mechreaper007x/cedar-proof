@@ -1274,27 +1274,28 @@ static bool equal_type(Id a,Id b,unsigned env,unsigned d) {
 /* A point constructor omits uniform parameters in its application.
    Recover them from the common type, then compare each field at the
    domain instantiated by the already equal prefix of the two spines. */
-static bool equal_point_fields(Id x,Id y,Id ty,Id sort,unsigned env,unsigned d) {
+enum FieldComparison { NOT_APPLICABLE, FIELDS_DIFFER, FIELDS_EQUAL };
+static enum FieldComparison equal_point_fields(Id x,Id y,Id ty,Id sort,unsigned env,unsigned d) {
     Id a=head(x,d+1),b=head(y,d+1),ha=a,hb=b;
     while(t[ha].k==APP || t[ha].k==LAPPLY) ha=t[ha].a;
     while(t[hb].k==APP || t[hb].k==LAPPLY) hb=t[hb].a;
-    if(ha!=hb || t[ha].k!=CTOR) return false;
+    if(ha!=hb || t[ha].k!=CTOR) return NOT_APPLICABLE;
     Data *c=&data[t[ha].b],*sd=&data[t[sort].b];
-    if(c->owner!=sort || c->ndim) return false;
+    if(c->owner!=sort || c->ndim) return NOT_APPLICABLE;
     Id ps[2*FIELDS],xs[FIELDS],ys[FIELDS],h,levels;
     if(appl_args(ty,ps,2*FIELDS,&h,&levels)!=sd->nparam+sd->nindex ||
        appl_args(a,xs,FIELDS,&h,NULL)!=c->fields ||
-       appl_args(b,ys,FIELDS,&h,NULL)!=c->fields) return false;
+       appl_args(b,ys,FIELDS,&h,NULL)!=c->fields) return NOT_APPLICABLE;
     unsigned lvls[FIELDS];
     unsigned nl=levels ? collect_levels(levels,lvls,FIELDS) : 0;
-    if(nl!=sd->nlevel) return false;
+    if(nl!=sd->nlevel) return NOT_APPLICABLE;
     for(unsigned i=0;i<c->fields;i++) {
         Id domain=c->domain[i];
         if(nl) domain=subst_levels(domain,sd->levelatom,lvls,nl,d+1);
         domain=subst_params_fields(domain,i,ps,sd->nparam,xs);
-        if(!equal_at(xs[i],ys[i],domain,env,d+1)) return false;
+        if(!equal_at(xs[i],ys[i],domain,env,d+1)) return FIELDS_DIFFER;
     }
-    return true;
+    return FIELDS_EQUAL;
 }
 /* Type-directed definitional equality: both x and y must inhabit ty at
    (env, ctx). Checks unit/record/function eta BEFORE normalizing x or y,
@@ -1355,9 +1356,14 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
         if(t[base].k==LAPPLY) base=t[base].a;
         if(t[base].k==SORT) {
             Data *sd=&data[t[base].b];
-            if(nargs==sd->nparam+sd->nindex && equal_point_fields(x,y,r,base,env,d+1)) {
-                used=mark;
-                return true;
+            if(nargs==sd->nparam+sd->nindex) {
+                enum FieldComparison cmp=equal_point_fields(x,y,r,base,env,d+1);
+                /* A known constructor mismatch is final. Retrying via
+                   equal_spine duplicates the same recursive comparison. */
+                if(cmp!=NOT_APPLICABLE) {
+                    used=mark;
+                    return cmp==FIELDS_EQUAL;
+                }
             }
             if(sd->group_id && !sd->nindex && nargs==sd->nparam) {
                 MutualGroup *g=&groups[sd->group_id-1];
