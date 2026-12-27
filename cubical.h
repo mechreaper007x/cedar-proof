@@ -457,7 +457,7 @@ static Id reduce_coe(Id x,unsigned d) {
             /* Use level 0 placeholder? No: infer level from B_0? Fiber/Equiv uses level from e's type?
                Actually Fiber is transparent once unfolded: (a : A_0) x Path B_0 (e_0.0 a) N! */
             Id frow=node(ROW,node(FIELD,vA_0,prim_label_0),
-                node(ROW,node(FIELD,node(PATH,walk(vB_0,0,false,1,d+1),node(ENDS,app(walk(ef,0,false,1,d+1),var(0)),walk(N,0,false,1,d+1))),prim_label_1),
+                node(ROW,node(FIELD,node(PATH,walk(vB_0,0,false,2,d+1),node(ENDS,app(walk(ef,0,false,1,d+1),var(0)),walk(N,0,false,1,d+1))),prim_label_1),
                 node(ROW,0,0)));
             Id C=app(esnd,N);
             Id C0=node(PROJ,C,prim_label_0), C1=node(PROJ,C,prim_label_1);

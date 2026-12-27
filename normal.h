@@ -314,6 +314,54 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         fputs(" ∨ ",stdout);
         render(e.b,env,0,d+1);
         return;
+    case VTYPE: {
+        if(precedence>1) putchar('(');
+        Term ra=t[e.a], be=t[e.b];
+        fputs("V ",stdout);
+        render(ra.a,env,2,d+1);
+        putchar(' ');
+        render(ra.b,env,2,d+1);
+        putchar(' ');
+        render(be.a,env,2,d+1);
+        putchar(' ');
+        render(be.b,env,2,d+1);
+        if(precedence>1) putchar(')');
+        return;
+    }
+    case VIN: {
+        if(precedence>1) putchar('(');
+        Term ra=t[e.a], b_eu=t[e.b], e_uv=t[b_eu.b], uv=t[e_uv.b];
+        fputs("vin ",stdout);
+        render(ra.a,env,2,d+1);
+        putchar(' ');
+        render(ra.b,env,2,d+1);
+        putchar(' ');
+        render(b_eu.a,env,2,d+1);
+        putchar(' ');
+        render(e_uv.a,env,2,d+1);
+        putchar(' ');
+        render(uv.a,env,2,d+1);
+        putchar(' ');
+        render(uv.b,env,2,d+1);
+        if(precedence>1) putchar(')');
+        return;
+    }
+    case VPROJ: {
+        if(precedence>1) putchar('(');
+        Term ra=t[e.a], b_ep=t[e.b], ep=t[b_ep.b];
+        fputs("vproj ",stdout);
+        render(ra.a,env,2,d+1);
+        putchar(' ');
+        render(ra.b,env,2,d+1);
+        putchar(' ');
+        render(b_ep.a,env,2,d+1);
+        putchar(' ');
+        render(ep.a,env,2,d+1);
+        putchar(' ');
+        render(ep.b,env,2,d+1);
+        if(precedence>1) putchar(')');
+        return;
+    }
     case CAP: {
         if(precedence>1) putchar('(');
         fputs("cap ",stdout);

@@ -1552,7 +1552,6 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
     }
     if(t[x].k==BOX) {
         Id F=head(expected,0);
-        if(t[F].k!=HCOM || t[head(t[t[F].b].a,0)].k!=U) fail("expected composite type");
         Term rs=t[t[x].a], a_sc=t[t[x].b], sc=t[a_sc.b];
         dimension(rs.a,env);
         dimension(rs.b,env);

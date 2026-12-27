@@ -326,6 +326,15 @@ static Id simple(unsigned env,unsigned d) {
         if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) node_hint[res]=(uint16_t)lid; }
         return res;
     }
+    if(is("[")) {
+        char *sp=pos;
+        Name st;
+        strcpy(st,tok);
+        next();
+        if(take("]")) return node(SYS,0,0);
+        pos=sp;
+        strcpy(tok,st);
+    }
     if(take("V")) {
         Id r=atom(env,d+1);
         Id A=atom(env,d+1);
@@ -709,7 +718,7 @@ static void init_prim(void) {
     /* Fiber {a} : (A B : Type a) -> (A -> B) -> B -> Type a */
     Id f_ty=pi(Ua,pi(Ua,pi(pi(var(1),var(1)),pi(var(1),Ua))));
     Id f_row=node(ROW,node(FIELD,var(3),prim_label_0),
-        node(ROW,node(FIELD,node(PATH,var(3),node(ENDS,app(var(2),var(0)),var(1))),prim_label_1),
+        node(ROW,node(FIELD,node(PATH,var(4),node(ENDS,app(var(2),var(0)),var(1))),prim_label_1),
         node(ROW,0,0)));
     Id f_body=node(LAM,0,node(LAM,0,node(LAM,0,node(LAM,0,f_row))));
     data[PRIM_FIBER_IDX].nlevel=1;
@@ -719,7 +728,7 @@ static void init_prim(void) {
     /* IsContr {a} : (C : Type a) -> Type a */
     Id ic_ty=pi(Ua,Ua);
     Id ic_row=node(ROW,node(FIELD,var(0),prim_label_0),
-        node(ROW,node(FIELD,pi(var(1),node(PATH,var(2),node(ENDS,var(0),var(1)))),prim_label_1),
+        node(ROW,node(FIELD,pi(var(1),node(PATH,var(3),node(ENDS,var(0),var(1)))),prim_label_1),
         node(ROW,0,0)));
     Id ic_body=node(LAM,0,ic_row);
     data[PRIM_ISCONTR_IDX].nlevel=1;
