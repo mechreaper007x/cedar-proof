@@ -84,10 +84,13 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             if(!strcmp(names[e.b],scope[i])) fail("captured name while rendering");
         fputs(names[e.b],stdout);
         return;
-    case VAR:
+    case VAR: {
         if(e.a>=env) fail("unbound normal form");
-        fputs(scope[env-1-e.a],stdout);
+        Id rep=cof_dim_rep(id,env);
+        if(t[rep].k==POINT) { printf("%u",t[rep].a); return; }
+        fputs(scope[env-1-t[rep].a],stdout);
         return;
+    }
     case LAM:
         if(precedence) putchar('(');
         fputs("λ",stdout);
