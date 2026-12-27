@@ -1,4 +1,5 @@
 conditional-positive	upstream/antt/fixtures/accept/axioms/AnAxiomAndWhatUsesIt.core.antt
+conditional-positive	upstream/antt/fixtures/accept/axioms/AnAxiomIsComparedAsAVariableIs.core.antt
 conditional-positive	upstream/antt/fixtures/accept/axioms/AnAxiomWhoseTypeRestsOnAnother.core.antt
 conditional-positive	upstream/antt/fixtures/accept/axioms/AnAxiomWithLevelParameters.core.antt
 conditional-positive	upstream/antt/fixtures/accept/core/ALetIsInferredByItsBody.core.antt
@@ -269,12 +270,14 @@ positive-verdict-only	upstream/antt/fixtures/accept/evaluation/RememberedCallBar
 positive-verdict-only	upstream/antt/fixtures/accept/evaluation/RememberedCallBareLevelsTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/evaluation/RememberedCallLaterArgumentTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/evaluation/RememberedCallTwoLevelInstancesTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/evaluation/RememberedCallsAskedAgainThroughAnswers.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/evaluation/RememberedStepOfAnIndexedFamilyAtAnotherLastCaseTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/AFamilyOfThirtyTwoIndices.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/AnIndexIsComparedAtItsDependentType.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/AnIndexOverALargeParameterDoesNotFitASmallSortTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/IdToPath.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/IndexIsALineTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/IndexTypes.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/TwoIndicesThatEachNameAField.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/Vec.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/ConstructorsAtTwoIndentationsTwin.core.antt
@@ -285,6 +288,8 @@ positive-verdict-only	upstream/antt/fixtures/accept/signatures/DeclaredRecordAtA
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/DeclaredRecordAtTwoLevelsTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/DeclaredRecordAtTwoParametersTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/FieldIsALineTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/signatures/InfinitaryDomainIsALineTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/signatures/InfinitaryDomainLevelTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/IntervalInfinitaryDomainTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/List.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/Nat.core.antt
@@ -302,8 +307,11 @@ positive-verdict-only	upstream/antt/fixtures/accept/signatures/RecordLiteralBoth
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/RecordParameterTwiceTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/RecordWithAnUnrunComputation.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/SortAtTwoParametersTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/signatures/TwoInfinitaryDomainsTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/UniverseTooSmallTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/signatures/W.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/E1AtLevelParameters.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/E1TheHypothesisOfAnInfinitaryIndexedField.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/G1ItsPremiseByProjections.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/J9CongruenceAtAStuckEliminator.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/N1ABareFormerIsItsEtaExpansion.core.antt
