@@ -80,6 +80,10 @@ static bool mentions_group(Id x,MutualGroup *g,unsigned d) {
     if(e.k==COE || e.k==FCOE || e.k==TCOE || e.k==HCOM || e.k==HCOM_SYS) return mentions_group(e.a,g,d+1) || mentions_group(e.b,g,d+1);
     if(e.k==ELIM) return mentions_group(e.a,g,d+1);
     if(e.k==U || e.k>=POINT) return false;
+    if(e.k==LAM && (e.a&3u)==DOM_PROOF) {
+        Term pb=t[e.b];
+        return mentions_group(pb.a,g,d+1) || mentions_group(pb.b,g,d+1);
+    }
     if(e.k!=LAM && mentions_group(e.a,g,d+1)) return true;
     return mentions_group(e.b,g,d+1);
 }

@@ -432,10 +432,11 @@ static Id expr(unsigned env,unsigned d) {
     if(take("λ")) {
         unsigned n=env;
         unsigned tag[DEPTH];
+        Id pf_phi[DEPTH];
         do {
             if(take("[")) {
                 if(n>=DEPTH) fail("binder limit");
-                (void)cof_expr(n,d+1);
+                pf_phi[n]=cof_expr(n,d+1);
                 need("]");
                 tag[n]=DOM_PROOF;
                 local[n++][0]=0;
@@ -446,17 +447,18 @@ static Id expr(unsigned env,unsigned d) {
             do {
                 if(n>=DEPTH) fail("binder limit");
                 tag[n]=DOM_TERM;
+                pf_phi[n]=0;
                 if(take("_")) local[n++][0]=0;
                 else name(local[n++]);
             } while(group && !is(":"));
             if(group) {
                 need(":");
                 if(take("𝕀")) { for(unsigned j=start;j<n;j++) tag[j]=DOM_DIM; }
-                else if(take("𝔽")) { for(unsigned j=start;j<n;j++) tag[j]=DOM_TERM; }
+                else if(take("𝔽")) { for(unsigned j=start;j<n;j++) tag[j]=DOM_COF; }
                 else if(take("[")) {
-                    (void)cof_expr(start,d+1);
+                    Id p=cof_expr(start,d+1);
                     need("]");
-                    for(unsigned j=start;j<n;j++) tag[j]=DOM_PROOF;
+                    for(unsigned j=start;j<n;j++) { tag[j]=DOM_PROOF; pf_phi[j]=p; }
                 } else fail("unexpected token");
                 need(")");
             }
@@ -464,7 +466,12 @@ static Id expr(unsigned env,unsigned d) {
         if(*pos!=' ') fail("missing space after binder");
         next();
         Id body=expr(n,d+1);
-        while(n>env) { --n; Id hint=local[n][0] ? intern_label(local[n])+1 : 0; body=node(LAM,4*hint+tag[n],body); }
+        while(n>env) {
+            --n;
+            Id hint=local[n][0] ? intern_label(local[n])+1 : 0;
+            if(tag[n]==DOM_PROOF) body=node(LAM,4*hint+DOM_PROOF,node(ENDS,pf_phi[n],body));
+            else body=node(LAM,4*hint+tag[n],body);
+        }
         return body;
     }
     if(is("(") && !named_component(false)) {

@@ -273,6 +273,11 @@ static Id swap01(Id x,unsigned base,unsigned d) {
         Id phi=swap01(pb.a,base,d+1), body=swap01(pb.b,base+1,d+1), rest=swap01(e.b,base,d+1);
         return (phi==pb.a && body==pb.b && rest==e.b) ? x : node(HCOM_SYS,node(ENDS,phi,body),rest);
     }
+    if(e.k==LAM && (e.a&3u)==DOM_PROOF) {
+        Term pb=t[e.b];
+        Id p=swap01(pb.a,base,d+1), b=swap01(pb.b,base+1,d+1);
+        return (p==pb.a && b==pb.b) ? x : copy_hint(node(LAM,e.a,node(ENDS,p,b)),x);
+    }
     Id a=(e.k==LAM) ? e.a : swap01(e.a,base+(e.k==PATH),d+1);
     Id b=swap01(e.b,base+(e.k==PI || e.k==LAM || e.k==LET || e.k==ROW),d+1);
     return (a==e.a && b==e.b) ? x : node(e.k,a,b);
