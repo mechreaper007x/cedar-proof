@@ -4,6 +4,27 @@ static void fresh_name(void) {
     for(unsigned i=0;i<count;i++)
         if(!strcmp(names[i],names[count])) fail("duplicate definition");
 }
+/* Prenex level binders {l k}: fresh atoms, names in scope for the
+   whole declaration, no duplicates. The caller restores lvlcount. */
+static void level_binders(Data *s,unsigned *saved) {
+    *saved=lvlcount;
+    s->nlevel=0;
+    if(!take("{")) return;
+    while(!is("}")) {
+        if(lvlcount>=64 || s->nlevel>=FIELDS) fail("level parameter limit");
+        Name nm;
+        name(nm);
+        for(unsigned i=*saved;i<lvlcount;i++)
+            if(!strcmp(lvlname[i],nm)) fail("duplicate level parameter");
+        strcpy(lvlname[lvlcount],nm);
+        s->levelatom[s->nlevel]=fresh_level_atom();
+        lvlatom[lvlcount]=s->levelatom[s->nlevel];
+        ++lvlcount;
+        ++s->nlevel;
+        take(",");
+    }
+    need("}");
+}
 /* One sort with a telescope of uniform parameters and an index
    telescope at one declared level. External fields are ambient
    types over the parameters and earlier external fields (universes
@@ -20,7 +41,9 @@ static bool datatype(void) {
     Data *s=&data[count];
     unsigned sortIndex=count;
     s->first=0; s->cases=0; s->fields=0; s->owner=0; s->result=0;
-    s->nparam=0; s->nindex=0;
+    s->nparam=0; s->nindex=0; s->sortlevel=0;
+    unsigned savedLvl;
+    level_binders(s,&savedLvl);
     while(is("(")) {
         next();
         Name group[DEPTH];
@@ -99,13 +122,14 @@ static bool datatype(void) {
         if(!take("→") && !is("Type")) fail("unexpected index input");
     }
     need("Type");
-    unsigned level=number();
+    unsigned level=level_expr();
+    s->sortlevel=level;
     if(is("|")) fail("mutual declarations unsupported");
     need("where");
     if(tok[0]) fail("unexpected data header");
     for(unsigned k=0;k<s->nindex;k++) {
         unsigned lv=formation(s->indextype[k],s->nparam+k,0);
-        if(lv==LARGE || lv>level) fail("index universe too large");
+        if(lv==LARGE || !level_leq(lv,level)) fail("index universe too large");
     }
     Id kind=node(U,level,0);
     for(unsigned k=s->nindex;k;k--) kind=pi(s->indextype[k-1],kind);
@@ -115,7 +139,7 @@ static bool datatype(void) {
     s->first=count;
     size_t indent=0;
     while(read_line()) {
-        if(buf[0]!=' ') return true;
+        if(buf[0]!=' ') { lvlcount=savedLvl; return true; }
         size_t spaces=strspn(buf," ");
         if(indent && spaces!=indent) fail("inconsistent constructor indentation");
         indent=spaces;
@@ -140,9 +164,17 @@ static bool datatype(void) {
                 if(recursive_field(c,sort,e)) bad[nbad++]=f-1-e;
             Id fargs[2*FIELDS];
             Id fhead;
-            unsigned fn=appl_args(field,fargs,2*FIELDS,&fhead);
+            unsigned fn=appl_args(field,fargs,2*FIELDS,&fhead,NULL);
             if(fhead==sort) {
                 if(fn!=s->nparam+s->nindex) fail("wrong sort application");
+                unsigned lvx[FIELDS];
+                unsigned nlvx=0;
+                if(level_chain(field,lvx,&nlvx)) {
+                    if(nlvx!=s->nlevel) fail("level argument arity");
+                    for(unsigned i=0;i<nlvx;i++)
+                        if(lvx[i]!=level_var(s->levelatom[i]))
+                            fail("level argument is not the declared parameter");
+                }
                 for(unsigned j=0;j<s->nparam;j++)
                     if(t[fargs[j]].k!=VAR || t[fargs[j]].a!=f+s->nparam-1-j)
                         fail("non-uniform parameter argument");
@@ -158,7 +190,7 @@ static bool datatype(void) {
                 if(scan_vars_set(field,0,bad,nbad,0))
                     fail("external field mentions recursive field");
                 unsigned lv=formation(field,s->nparam+f,0);
-                if(lv==LARGE || lv>level) fail("field universe too large");
+                if(lv==LARGE || !level_leq(lv,level)) fail("field universe too large");
             }
             ctx[s->nparam+f]=field;
             c->domain[c->fields++]=field;
@@ -167,9 +199,19 @@ static bool datatype(void) {
         {
             Id rargs[2*FIELDS];
             Id rhead;
-            unsigned rn=appl_args(result,rargs,2*FIELDS,&rhead);
+            unsigned rn=appl_args(result,rargs,2*FIELDS,&rhead,NULL);
             unsigned f=c->fields;
             if(rhead!=sort || rn!=s->nparam+s->nindex) fail("wrong constructor result");
+            {
+                unsigned lvx[FIELDS];
+                unsigned nlvx=0;
+                if(level_chain(result,lvx,&nlvx)) {
+                    if(nlvx!=s->nlevel) fail("level argument arity");
+                    for(unsigned i=0;i<nlvx;i++)
+                        if(lvx[i]!=level_var(s->levelatom[i]))
+                            fail("level argument is not the declared parameter");
+                }
+            }
             for(unsigned j=0;j<s->nparam;j++)
                 if(t[rargs[j]].k!=VAR || t[rargs[j]].a!=f+s->nparam-1-j)
                     fail("non-uniform parameter argument");
@@ -190,6 +232,7 @@ static bool datatype(void) {
         ++count;
         ++s->cases;
     }
+    lvlcount=savedLvl;
     return false;
 }
 
@@ -197,13 +240,15 @@ static bool datatype(void) {
    earlier fields before the record name exists, so a record cannot
    mention itself. Each field universe must be absorbed by the
    declared one: l_A <= l. No parameter or field name repeats, and a
-   field may not reuse a parameter name. Level parameters and
-   anonymous parameters are refused rather than guessed at. */
+   field may not reuse a parameter name. Anonymous parameters are
+   refused rather than guessed at. */
 static bool record_decl(void) {
     fresh_name();
     Data *s=&data[count];
     s->first=0; s->cases=0; s->fields=0; s->owner=0; s->result=0;
-    s->nparam=0; s->nindex=0;
+    s->nparam=0; s->nindex=0; s->sortlevel=0;
+    unsigned savedLvl;
+    level_binders(s,&savedLvl);
     while(is("(")) {
         next();
         Name group[DEPTH];
@@ -236,7 +281,8 @@ static bool record_decl(void) {
     }
     need(":");
     need("Type");
-    unsigned level=number();
+    unsigned level=level_expr();
+    s->sortlevel=level;
     need("where");
     if(tok[0]) fail("unexpected record header");
     size_t indent=0;
@@ -256,7 +302,7 @@ static bool record_decl(void) {
         Id type=expr(env,0);
         if(tok[0]) fail("unexpected field input");
         unsigned field_level=formation(type,env,0);
-        if(field_level==LARGE || field_level>level) fail("field universe too large");
+        if(field_level==LARGE || !level_leq(field_level,level)) fail("field universe too large");
         strcpy(local[env],field);
         ctx[env]=type;
         s->reclabel[s->fields]=intern_label(field);
@@ -266,5 +312,6 @@ static bool record_decl(void) {
     for(unsigned k=s->nparam;k;k--) kind=pi(s->paramtype[k-1],kind);
     globals[count]=node(RSORT,kind,count);
     ++count;
+    lvlcount=savedLvl;
     return more;
 }

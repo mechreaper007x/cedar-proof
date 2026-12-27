@@ -123,3 +123,11 @@ printf '%s\n' 'data B : Type 0 where' '  t : B' '  f : B' 'data L : Type 0 where
 reject 'data Bad : Type 0 where' $'  mk : (xs : Bad) → (ys : xs) → Bad'
 reject 'data W : Type 0 where' '  sup : (W → W) → W'
 reject 'data Bad (A : Type 0) : Type 0 where' '  mk : A → Bad A A'
+./cedar < examples/levels.antt
+reject "$(head -n2 examples/levels.antt)" 'bad : PUnit {1, 2}
+bad = tt'
+reject "$(head -n8 examples/levels.antt)" 'bad : (A : Type 1) (a b : A) → Id {1} A a b → A
+bad = λ A a b p. elim Id {1} A a (λ b _. A) a b p'
+reject 'data Bad {ℓ ℓ} : Type ℓ where' '  tt : Bad'
+reject 'bad : Type ℓ' 'bad = Type 0'
+reject 'record Bad {ℓ} : Type ℓ where' '  T : Type (ℓ + 1)'

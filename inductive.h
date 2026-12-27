@@ -14,6 +14,9 @@ typedef struct {
     Id paramtype[FIELDS];
     unsigned nindex;
     Id indextype[FIELDS];
+    unsigned nlevel;
+    unsigned levelatom[FIELDS];
+    unsigned sortlevel;
     Id reclabel[FIELDS];
 } Data;
 static Data data[DEFINITIONS];
@@ -22,11 +25,19 @@ static Id var(unsigned index) { return node(VAR,index,0); }
 static Id app(Id fn, Id arg) { return node(APP,fn,arg); }
 static Id pi(Id dom, Id cod) { return node(PI,dom,cod); }
 
-/* Application spine arguments in application order, plus the head. */
-static unsigned appl_args(Id x,Id *args,unsigned max,Id *head) {
+/* Application spine arguments in application order, plus the head.
+   Level applications in the spine are peeled; the outermost level
+   argument chain, if any, is returned through lvlchain. */
+static unsigned appl_args(Id x,Id *args,unsigned max,Id *head,Id *lvlchain) {
     unsigned n=0;
     Id h=x;
-    while(t[h].k==APP) {
+    if(lvlchain) *lvlchain=0;
+    while(t[h].k==APP || t[h].k==LAPPLY) {
+        if(t[h].k==LAPPLY) {
+            if(lvlchain && !*lvlchain) *lvlchain=t[h].b;
+            h=t[h].a;
+            continue;
+        }
         if(n>=max) fail("application limit");
         args[n++]=t[h].b;
         h=t[h].a;
@@ -108,7 +119,7 @@ static Id branch(Id sort,Id ctor,unsigned previous) {
     Id result=var(previous+slots);
     Id rargs[2*FIELDS];
     Id rhead;
-    appl_args(c->result,rargs,2*FIELDS,&rhead);
+    appl_args(c->result,rargs,2*FIELDS,&rhead,NULL);
     for(unsigned k=0;k<nindex;k++)
         result=app(result,lift_ctor(rargs[nparam+k],c,sort,total,previous,2));
     Id value=ctor;
@@ -122,7 +133,7 @@ static Id branch(Id sort,Id ctor,unsigned previous) {
             Id ih=var(previous+before);
             Id dargs[2*FIELDS];
             Id dhead;
-            appl_args(c->domain[f],dargs,2*FIELDS,&dhead);
+            appl_args(c->domain[f],dargs,2*FIELDS,&dhead,NULL);
             for(unsigned k=0;k<nindex;k++)
                 ih=app(ih,lift_ctor(dargs[nparam+k],c,sort,f,previous,1));
             ih=app(ih,var(0));
@@ -176,20 +187,22 @@ static Id eliminator(Id sort,unsigned level) {
    would carry. Returns 0 when the head is not a declared record. */
 static Id instantiate_record(Id type) {
     Id args[DEPTH];
-    unsigned n=0;
-    Id head=type;
-    while(t[head].k==APP) {
-        if(n>=DEPTH) fail("record parameter limit");
-        args[n++]=t[head].b;
-        head=t[head].a;
-    }
+    Id lvlchain=0, head;
+    unsigned n=appl_args(type,args,DEPTH,&head,&lvlchain);
     if(t[head].k!=RSORT) return 0;
     Data *s=&data[t[head].b];
     if(n!=s->nparam) fail("record parameter arity");
+    unsigned lvls[FIELDS];
+    unsigned nl=0;
+    if(lvlchain) {
+        nl=collect_levels(lvlchain,lvls);
+        if(nl!=s->nlevel) fail("level argument arity");
+    }
     Id root=node(ROW,0,0), end=root;
     for(unsigned i=0;i<s->fields;i++) {
         Id field=s->domain[i];
         for(unsigned k=0;k<n;k++) field=walk(field,i,true,args[k],0);
+        if(nl) field=subst_levels(field,s->levelatom,lvls,nl,0);
         t[end].a=node(FIELD,field,s->reclabel[i]);
         t[end].b=node(ROW,0,0);
         end=t[end].b;
@@ -213,7 +226,7 @@ static Id reduce_case(Id x,unsigned d) {
     if(n!=total) return x;
     Id eargs[2*FIELDS+2];
     Id ehead;
-    appl_args(x,eargs,2*FIELDS+2,&ehead);
+    appl_args(x,eargs,2*FIELDS+2,&ehead,NULL);
     /* elim applied through the branches, before indices and scrutinee. */
     Id fn=x;
     for(unsigned i=0;i<s->nindex+1;i++) fn=t[fn].a;
@@ -241,7 +254,7 @@ static Id reduce_case(Id x,unsigned d) {
             Id ih=fn;
             Id dargs[2*FIELDS];
             Id dhead;
-            appl_args(c->domain[i],dargs,2*FIELDS,&dhead);
+            appl_args(c->domain[i],dargs,2*FIELDS,&dhead,NULL);
             for(unsigned k=0;k<s->nindex;k++) {
                 Id idx=subst_params_fields(dargs[s->nparam+k],i,eargs,s->nparam,fargs);
                 ih=app(ih,idx);

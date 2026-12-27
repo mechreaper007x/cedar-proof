@@ -9,7 +9,7 @@
 
 enum { NODES=1<<22, DEPTH=256, LINE=65536, DEFINITIONS=8192 };
 typedef uint32_t Id;
-enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, PATH, ENDS, PLAM, AT, CUBE, POINT, INTERVAL, PRETYPE, GLOBAL, SORT, CTOR, ELIM, PARAM, RSORT };
+enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, PATH, ENDS, PLAM, AT, CUBE, POINT, INTERVAL, PRETYPE, GLOBAL, SORT, CTOR, ELIM, PARAM, RSORT, LEVEL, LAPPLY };
 typedef struct { enum Kind k; Id a,b; } Term;
 static Term t[NODES];
 static Id used=1,ctx[DEPTH];
@@ -28,6 +28,99 @@ static Id node(enum Kind k, Id a, Id b) {
     t[used]=(Term){k,a,b};
     return used++;
 }
+/* Levels are saturated max-plus forms: a constant and per-variable
+   offsets, canonicalized (maximum offset per variable, a constant
+   dominated by a variable offset is dropped) and interned, so level
+   equality is id equality. formation() returns a level id, or
+   LARGE for a pretype. a <= b holds, for all valuations of the
+   variables, exactly when every term of a is matched in b: a
+   constant by b's constant or a variable offset reaching it, and a
+   variable only by the same variable at no smaller offset. */
+enum { LARGE=65536, LEVEL_VARS=8, LEVEL_LIMIT=8192 };
+typedef struct { unsigned c; unsigned n; unsigned var[LEVEL_VARS]; unsigned off[LEVEL_VARS]; } LevelForm;
+static LevelForm levels[LEVEL_LIMIT];
+static unsigned level_count, level_atoms_used;
+static unsigned fresh_level_atom(void) {
+    if(level_atoms_used>=64) fail("level parameter limit");
+    return level_atoms_used++;
+}
+static unsigned level_intern(unsigned c,unsigned *vars,unsigned *offs,unsigned n) {
+    unsigned mv[LEVEL_VARS], mo[LEVEL_VARS];
+    unsigned mn=0;
+    for(unsigned i=0;i<n;i++) {
+        unsigned j;
+        for(j=0;j<mn;j++) if(mv[j]==vars[i]) { if(offs[i]>mo[j]) mo[j]=offs[i]; break; }
+        if(j==mn) {
+            if(mn>=LEVEL_VARS) fail("level limit");
+            mv[mn]=vars[i]; mo[mn]=offs[i]; ++mn;
+        }
+    }
+    for(unsigned i=1;i<mn;i++) {
+        unsigned v=mv[i], o=mo[i], j=i;
+        while(j>0 && mv[j-1]>v) { mv[j]=mv[j-1]; mo[j]=mo[j-1]; --j; }
+        mv[j]=v; mo[j]=o;
+    }
+    if(c>65535) fail("level limit");
+    for(unsigned i=0;i<mn;i++) if(mo[i]>65535) fail("level limit");
+    if(c) for(unsigned i=0;i<mn;i++) if(mo[i]>=c) { c=0; break; }
+    for(unsigned i=0;i<level_count;i++) {
+        LevelForm *f=&levels[i];
+        if(f->c!=c || f->n!=mn) continue;
+        unsigned j;
+        for(j=0;j<mn;j++) if(f->var[j]!=mv[j] || f->off[j]!=mo[j]) break;
+        if(j==mn) return i;
+    }
+    if(level_count>=LEVEL_LIMIT) fail("level limit");
+    LevelForm *f=&levels[level_count];
+    f->c=c; f->n=mn;
+    for(unsigned i=0;i<mn;i++) { f->var[i]=mv[i]; f->off[i]=mo[i]; }
+    return level_count++;
+}
+static unsigned level_const(unsigned c) { return level_intern(c,NULL,NULL,0); }
+static unsigned level_var(unsigned atom) { unsigned o=0; return level_intern(0,&atom,&o,1); }
+static unsigned level_shift(unsigned id,unsigned k) {
+    if(!k) return id;
+    LevelForm *f=&levels[id];
+    unsigned vars[LEVEL_VARS], offs[LEVEL_VARS];
+    for(unsigned i=0;i<f->n;i++) { vars[i]=f->var[i]; offs[i]=f->off[i]+k; }
+    return level_intern(f->c+k,vars,offs,f->n);
+}
+static unsigned level_join(unsigned a,unsigned b) {
+    if(a==b) return a;
+    LevelForm *fa=&levels[a], *fb=&levels[b];
+    unsigned vars[2*LEVEL_VARS], offs[2*LEVEL_VARS];
+    unsigned n=0;
+    for(unsigned i=0;i<fa->n;i++) { vars[n]=fa->var[i]; offs[n]=fa->off[i]; ++n; }
+    for(unsigned i=0;i<fb->n;i++) { vars[n]=fb->var[i]; offs[n]=fb->off[i]; ++n; }
+    return level_intern(fa->c>fb->c?fa->c:fb->c,vars,offs,n);
+}
+static bool level_leq(unsigned a,unsigned b) {
+    if(a==LARGE) return false;
+    LevelForm *fa=&levels[a], *fb=&levels[b];
+    if(fa->c>fb->c) {
+        bool ok=false;
+        for(unsigned i=0;i<fb->n;i++) if(fa->c<=fb->off[i]) ok=true;
+        if(!ok) return false;
+    }
+    for(unsigned i=0;i<fa->n;i++) {
+        bool ok=false;
+        for(unsigned j=0;j<fb->n;j++)
+            if(fb->var[j]==fa->var[i] && fa->off[i]<=fb->off[j]) ok=true;
+        if(!ok) return false;
+    }
+    return true;
+}
+static unsigned level_subst(unsigned id,unsigned *atoms,unsigned *vals,unsigned n) {
+    LevelForm *f=&levels[id];
+    unsigned r=level_const(f->c);
+    for(unsigned i=0;i<f->n;i++) {
+        unsigned k;
+        for(k=0;k<n;k++) if(atoms[k]==f->var[i]) break;
+        unsigned t=k<n ? level_shift(vals[k],f->off[i]) : level_intern(0,&f->var[i],&f->off[i],1);
+        r=level_join(r,t);
+    }
+    return r;
+}
 /* Substitute the deleted binder at cutoff c, or weaken free variables
    by n when sub is false. Inserted terms must cross c local binders. */
 static Id walk(Id x, unsigned c, bool sub, Id n, unsigned d) {
@@ -38,6 +131,11 @@ static Id walk(Id x, unsigned c, bool sub, Id n, unsigned d) {
     if(e.k==CUBE || e.k==PLAM) {
         Id body=walk(e.b,c+e.a+1,sub,n,d+1);
         return body==e.b ? x : node(e.k,e.a,body);
+    }
+    if(e.k==LAPPLY) {
+        Id a=walk(e.a,c,sub,n,d+1);
+        Id b=walk(e.b,c,sub,n,d+1);
+        return a==e.a && b==e.b ? x : node(LAPPLY,a,b);
     }
     if(e.k==FIELD || e.k==PROJ) {
         Id v=walk(e.a,c,sub,n,d+1);
@@ -69,6 +167,54 @@ static Id cube_at(Id body,Id coords,unsigned arity) {
     if(coords) fail("too many coordinates");
     return body;
 }
+/* Substitute level variables throughout a term. Level arguments
+   are atoms; every universe and level node is rewritten through
+   level_subst, binders pass through unchanged. */
+static Id subst_levels(Id x,unsigned *atoms,unsigned *vals,unsigned n,unsigned d) {
+    step(d);
+    if(!x) return x;
+    Term e=t[x];
+    if(e.k==U || e.k==LEVEL) {
+        unsigned v=level_subst(e.a,atoms,vals,n);
+        return v==e.a ? x : node(e.k,v,0);
+    }
+    if((e.k==ROW || e.k==REC) && !e.a) return x;
+    if(e.k==CUBE || e.k==PLAM) {
+        Id body=subst_levels(e.b,atoms,vals,n,d+1);
+        return body==e.b ? x : node(e.k,e.a,body);
+    }
+    if(e.k==FIELD || e.k==PROJ) {
+        Id v=subst_levels(e.a,atoms,vals,n,d+1);
+        return v==e.a ? x : node(e.k,v,e.b);
+    }
+    if(e.k==VAR || e.k>=POINT) return x;
+    Id a=(e.k==LAM) ? e.a : subst_levels(e.a,atoms,vals,n,d+1);
+    Id b=subst_levels(e.b,atoms,vals,n,d+1);
+    return a==e.a && b==e.b ? x : node(e.k,a,b);
+}
+/* Level argument chain (ENDS of LEVEL nodes, last argument first)
+   collected in argument order. */
+static unsigned collect_levels(Id chain,unsigned *out) {
+    unsigned rev[FIELDS];
+    unsigned n=0;
+    for(Id c=chain;c;) {
+        if(t[c].k!=ENDS) fail("bad level arguments");
+        if(n>=FIELDS) fail("level argument limit");
+        if(t[t[c].a].k!=LEVEL) fail("bad level arguments");
+        rev[n++]=t[t[c].a].a;
+        c=t[c].b;
+    }
+    for(unsigned i=0;i<n;i++) out[i]=rev[n-1-i];
+    return n;
+}
+/* If the spine head of x carries level arguments, collect them. */
+static bool level_chain(Id x,unsigned *out,unsigned *n) {
+    Id h=x;
+    while(t[h].k==APP) h=t[h].a;
+    if(t[h].k!=LAPPLY) { *n=0; return false; }
+    *n=collect_levels(t[h].b,out);
+    return true;
+}
 /* Lift variables by segment. bound[r] is the first index of segment
    r+1 and inc[r] the extra shift that segment receives over the
    previous one; segments are applied from the outermost inward so
@@ -87,6 +233,7 @@ static bool scan_vars_set(Id x,unsigned depth,Id *bad,unsigned nbad,unsigned d) 
     if((e.k==ROW || e.k==REC) && !e.a) return false;
     if(e.k==CUBE || e.k==PLAM) return scan_vars_set(e.b,depth+e.a+1,bad,nbad,d+1);
     if(e.k==FIELD || e.k==PROJ) return scan_vars_set(e.a,depth,bad,nbad,d+1);
+    if(e.k==LAPPLY) return scan_vars_set(e.a,depth,bad,nbad,d+1) || scan_vars_set(e.b,depth,bad,nbad,d+1);
     if(e.k==VAR) {
         if(e.a<depth) return false;
         unsigned rel=e.a-depth;
@@ -107,6 +254,7 @@ static bool mentions_sort(Id x,unsigned decl,unsigned d) {
     if((e.k==ROW || e.k==REC) && !e.a) return false;
     if(e.k==CUBE || e.k==PLAM) return mentions_sort(e.b,decl,d+1);
     if(e.k==FIELD || e.k==PROJ) return mentions_sort(e.a,decl,d+1);
+    if(e.k==LAPPLY) return mentions_sort(e.a,decl,d+1) || mentions_sort(e.b,decl,d+1);
     if(e.k==U || e.k>=POINT) return false;
     if(e.k!=LAM && mentions_sort(e.a,decl,d+1)) return true;
     return mentions_sort(e.b,decl,d+1);
@@ -114,7 +262,15 @@ static bool mentions_sort(Id x,unsigned decl,unsigned d) {
 static Id globals[DEFINITIONS];
 #include "inductive.h"
 static Id head(Id x,unsigned d) {
-    while(t[x].k==APP || t[x].k==GLOBAL || t[x].k==ASC || t[x].k==LET || t[x].k==PROJ || t[x].k==AT) {
+    while(t[x].k==APP || t[x].k==GLOBAL || t[x].k==ASC || t[x].k==LET || t[x].k==PROJ || t[x].k==AT || t[x].k==LAPPLY) {
+        if(t[x].k==LAPPLY) {
+            step(d);
+            Id fn=head(t[x].a,d+1);
+            if(t[fn].k==GLOBAL) fail("unexpected level arguments");
+            if(fn==t[x].a) return x;
+            x=node(LAPPLY,fn,t[x].b);
+            continue;
+        }
         if(t[x].k==AT) {
             step(d);
             Id fn=head(t[x].a,d+1);
@@ -187,13 +343,13 @@ static bool equal(Id x,Id y,unsigned d) {
     if((a.k==ROW || a.k==REC) && (!a.a || !b.a)) return a.a==b.a;
     if(a.k==SORT || a.k==CTOR || a.k==PARAM || a.k==RSORT) return a.b==b.b;
     if(a.k==ELIM) return a.b==b.b && equal(a.a,b.a,d+1);
-    if(a.k==U || a.k==VAR || a.k==POINT) return a.a==b.a;
+    if(a.k==U || a.k==LEVEL) return a.a==b.a;
+    if(a.k==VAR || a.k==POINT) return a.a==b.a;
     return (a.k==LAM || a.k==PLAM || equal(a.a,b.a,d+1)) && equal(a.b,b.b,d+1);
 }
 static Id infer(Id x,unsigned env,unsigned d);
 /* A dimension function can appear in a signature but is never itself
    an element of a universe. This sentinel is above all input levels. */
-enum { LARGE=65536 };
 static unsigned formation(Id x,unsigned env,unsigned d) {
     Term ty=t[head(infer(x,env,d+1),0)];
     if(ty.k==PRETYPE) return LARGE;
@@ -217,35 +373,49 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
        indices. Recover both from the expected sort application and
        verify the constructor's result indices against it. Never
        synthesize them as free variables. */
-    if(t[x].k==APP || t[x].k==CTOR) {
-        Id ctor=x, args[FIELDS];
-        unsigned n=0;
-        while(t[ctor].k==APP && n<FIELDS) {
-            args[n++]=t[ctor].b;
-            ctor=t[ctor].a;
-        }
-        if(t[ctor].k==CTOR) {
-            Data *c=&data[t[ctor].b];
+    if(t[x].k==APP || t[x].k==CTOR || t[x].k==LAPPLY) {
+        Id args[FIELDS];
+        Id chead;
+        Id clvl=0;
+        unsigned n=appl_args(x,args,FIELDS,&chead,&clvl);
+        if(t[chead].k==CTOR) {
+            Data *c=&data[t[chead].b];
             Id owner=c->owner;
             Data *o=&data[t[owner].b];
-            if(o->nparam || o->nindex) {
+            if(o->nparam || o->nindex || o->nlevel) {
                 if(n!=c->fields) fail("type mismatch");
-                Id fargs[FIELDS];
-                for(unsigned k=0;k<n;k++) fargs[k]=args[n-1-k];
                 Id wargs[2*FIELDS];
                 Id whead;
-                unsigned wn=appl_args(head(expected,0),wargs,2*FIELDS,&whead);
+                Id wlvl=0;
+                unsigned wn=appl_args(head(expected,0),wargs,2*FIELDS,&whead,&wlvl);
                 if(whead!=owner || wn!=o->nparam+o->nindex) fail("type mismatch");
+                unsigned clvls[FIELDS], elvls[FIELDS];
+                unsigned nclv=0, nelv=0;
+                if(clvl) {
+                    nclv=collect_levels(clvl,clvls);
+                    if(nclv!=o->nlevel) fail("level argument arity");
+                }
+                if(wlvl) {
+                    nelv=collect_levels(wlvl,elvls);
+                    if(nelv!=o->nlevel) fail("level argument arity");
+                }
+                if(clvl && wlvl)
+                    for(unsigned i=0;i<nclv;i++)
+                        if(clvls[i]!=elvls[i]) fail("type mismatch");
+                unsigned *useLv=wlvl?elvls:clvl?clvls:NULL;
+                unsigned nUse=wlvl?nelv:nclv;
                 Id rargs[2*FIELDS];
                 Id rhead;
-                appl_args(c->result,rargs,2*FIELDS,&rhead);
+                appl_args(c->result,rargs,2*FIELDS,&rhead,NULL);
                 for(unsigned k=0;k<o->nindex;k++) {
-                    Id idx=subst_params_fields(rargs[o->nparam+k],c->fields,wargs,o->nparam,fargs);
+                    Id idx=subst_params_fields(rargs[o->nparam+k],c->fields,wargs,o->nparam,args);
+                    if(useLv) idx=subst_levels(idx,o->levelatom,useLv,nUse,0);
                     if(!equal(idx,wargs[o->nparam+k],0)) fail("type mismatch");
                 }
                 for(unsigned f=0;f<c->fields;f++) {
-                    Id ty=subst_params_fields(c->domain[f],f,wargs,o->nparam,fargs);
-                    check(fargs[f],ty,env,d+1);
+                    Id ty=subst_params_fields(c->domain[f],f,wargs,o->nparam,args);
+                    if(useLv) ty=subst_levels(ty,o->levelatom,useLv,nUse,0);
+                    check(args[f],ty,env,d+1);
                 }
                 return;
             }
@@ -273,7 +443,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
     }
     if(t[x].k==REC) {
         Id row=head(expected,0);
-        if(t[row].k==APP || t[row].k==RSORT) row=instantiate_record(row);
+        if(t[row].k==APP || t[row].k==RSORT || t[row].k==LAPPLY) row=instantiate_record(row);
         if(!row || t[row].k!=ROW) fail("expected record type");
         for(;t[x].a;x=t[x].b) {
             step(d);
@@ -305,9 +475,26 @@ static Id infer(Id x,unsigned env,unsigned d) {
     Term e=t[x];
     switch(e.k) {
     case CTOR:
-        if(data[t[data[e.b].owner].b].nparam || data[t[data[e.b].owner].b].nindex) fail("constructor needs expected type");
+        if(data[t[data[e.b].owner].b].nparam || data[t[data[e.b].owner].b].nindex || data[t[data[e.b].owner].b].nlevel) fail("constructor needs expected type");
         return e.a;
     case PARAM: case SORT: case ELIM: case GLOBAL: case RSORT: return e.a;
+    case LAPPLY: {
+        Id fn=head(e.a,0);
+        Term h=t[fn];
+        unsigned lvls[FIELDS];
+        unsigned nl=collect_levels(e.b,lvls);
+        if(h.k==SORT || h.k==RSORT || h.k==ELIM) {
+            Data *s=&data[h.b];
+            if(nl!=s->nlevel) fail("level argument arity");
+            return subst_levels(h.a,s->levelatom,lvls,nl,0);
+        }
+        if(h.k==CTOR) {
+            Data *o=&data[t[data[h.b].owner].b];
+            if(nl!=o->nlevel) fail("level argument arity");
+            return subst_levels(h.a,o->levelatom,lvls,nl,0);
+        }
+        fail("unexpected level arguments");
+    }
     case INTERVAL: case PRETYPE: fail("pretype used as a term");
     case ENDS: case POINT: case PLAM: fail("invalid interval term");
     case CUBE: {
@@ -344,19 +531,19 @@ static Id infer(Id x,unsigned env,unsigned d) {
     }
     case FIELD: case REC: fail("record needs expected type");
     case ROW: {
-        unsigned level=0;
+        unsigned level=level_const(0);
         for(Id r=x;t[r].a;r=t[r].b) {
             if(env>=DEPTH) fail("record depth");
             Id field=t[t[r].a].a;
             unsigned k=universe(field,env,d+1);
-            if(level<k) level=k;
+            level=level_join(level,k);
             ctx[env++]=field;
         }
         return node(U,level,0);
     }
     case PROJ: {
         Id row=head(infer(e.a,env,d+1),0);
-        if(t[row].k==APP || t[row].k==RSORT) {
+        if(t[row].k==APP || t[row].k==RSORT || t[row].k==LAPPLY) {
             Id named=instantiate_record(row);
             if(named) row=named;
         }
@@ -376,8 +563,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
         (void)infer(e.a,env,d+1);
         return infer(instantiate(e.b,e.a),env,d+1);
     case U:
-        if(e.a>=65535) fail("universe limit");
-        return node(U,e.a+1,0);
+        return node(U,level_shift(e.a,1),0);
     case VAR:
         if(e.a>=env || !ctx[env-1-e.a]) fail("expected term variable");
         return walk(ctx[env-1-e.a],0,false,e.a+1,0);
@@ -387,7 +573,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
         ctx[env]=dim ? 0 : e.a;
         unsigned b=formation(e.b,env+1,d);
         if(a==LARGE || b==LARGE) return node(PRETYPE,0,0);
-        return node(U,a>b?a:b,0);
+        return node(U,level_join(a,b),0);
     }
     case APP: {
         Term p=t[head(infer(e.a,env,d+1),0)];

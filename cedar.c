@@ -6,20 +6,37 @@ static unsigned count;
 static char buf[LINE], *pos;
 static bool is(const char *s) { return !strcmp(tok,s); }
 static bool letter(unsigned char c) { return isalpha(c) || c=='_'; }
-static bool identifier(void) {
-    return letter(tok[0]) || !strcmp(tok,"ℕ") || !strcmp(tok,"ℤ") || !strcmp(tok,"𝔹");
+static const char *greek[] = {
+    "α","β","γ","δ","ε","ζ","η","θ","ι","κ","μ","ν","ξ","π","ρ","σ","τ","υ","φ","χ","ψ","ω",
+    "Α","Β","Γ","Δ","Ε","Ζ","Η","Θ","Ι","Κ","Μ","Ν","Ξ","Ο","Π","Ρ","Σ","Τ","Υ","Φ","Χ","Ψ","Ω",
+    NULL
+};
+static bool greek_at(const char *s) {
+    for(unsigned i=0;greek[i];i++) if(!strncmp(s,greek[i],2)) return true;
+    return false;
 }
+static bool greek_tok(void) {
+    for(unsigned i=0;greek[i];i++) if(!strcmp(tok,greek[i])) return true;
+    return false;
+}
+static bool identifier(void) {
+    return letter(tok[0]) || greek_tok() || !strcmp(tok,"ℓ") || !strcmp(tok,"ℕ") || !strcmp(tok,"ℤ") || !strcmp(tok,"𝔹");
+}
+static Name lvlname[64];
+static unsigned lvlatom[64];
+static unsigned lvlcount;
 static void next(void) {
     while(*pos==' ') ++pos;
     char *start=pos;
     if(!*pos || !strncmp(pos,"--",2)) { tok[0]=0; return; }
-    if(!strncmp(pos,"→",3) || !strncmp(pos,"↦",3) || !strncmp(pos,"⟨",3) || !strncmp(pos,"⟩",3)) pos+=3;
+    if(!strncmp(pos,"→",3) || !strncmp(pos,"↦",3) || !strncmp(pos,"⟨",3) || !strncmp(pos,"⟩",3) || !strncmp(pos,"⊔",3)) pos+=3;
     else if(!strncmp(pos,"λ",2) || !strncmp(pos,"×",2)) pos+=2;
-    else if(!strncmp(pos,"ℕ",3) || !strncmp(pos,"ℤ",3)) pos+=3;
+    else if(!strncmp(pos,"ℕ",3) || !strncmp(pos,"ℤ",3) || !strncmp(pos,"ℓ",3)) pos+=3;
     else if(!strncmp(pos,"𝔹",4) || !strncmp(pos,"𝕀",4)) pos+=4;
+    else if(greek_at(pos)) pos+=2;
     else if(letter(*pos) || isdigit((unsigned char)*pos)) {
         do { ++pos; } while(letter(*pos) || isdigit((unsigned char)*pos));
-    } else if(strchr("():=.{};@[]|",*pos)) ++pos;
+    } else if(strchr("():=.{};@[]|+",*pos)) ++pos;
     else fail("unsupported token");
     size_t n=(size_t)(pos-start);
     if(n>=sizeof tok) fail("token too long");
@@ -46,6 +63,33 @@ static unsigned number(void) {
         if(level>=65535) fail("universe limit");
         next();
         return level;
+}
+/* Level expressions: numerals, level variables in scope, successors
+   with +, and joins with ⊔, parenthesized as needed. */
+static unsigned level_expr(void) {
+    unsigned r=0;
+    bool first=true;
+    for(;;) {
+        unsigned id;
+        if(take("(")) {
+            id=level_expr();
+            need(")");
+        } else if(tok[0] && isdigit((unsigned char)tok[0])) {
+            id=level_const(number());
+        } else {
+            unsigned i;
+            for(i=lvlcount;i--;) if(!strcmp(lvlname[i],tok)) break;
+            if(i>=lvlcount) fail("unknown level");
+            unsigned atom=lvlatom[i];
+            next();
+            id=level_var(atom);
+        }
+        while(take("+")) id=level_shift(id,number());
+        r=first?id:level_join(r,id);
+        first=false;
+        if(!take("⊔")) break;
+    }
+    return r;
 }
 static Name labels[DEFINITIONS];
 static unsigned label_count;
@@ -100,7 +144,7 @@ static Id simple(unsigned env,unsigned d) {
     if(take("𝕀")) return node(INTERVAL,0,0);
     if(is("0") || is("1")) return node(POINT,number(),0);
     if(take("Type")) {
-        unsigned level=number();
+        unsigned level=level_expr();
         return node(U,level,0);
     }
     if(take("Ext")) {
@@ -165,9 +209,19 @@ static Id simple(unsigned env,unsigned d) {
         Id sort=atom(env,d+1);
         if(t[sort].k!=SORT) fail("expected sort");
         need("{");
-        unsigned level=number();
-        need("}");
-        return eliminator(sort,level);
+        Data *sd=&data[t[sort].b];
+        unsigned lvls[FIELDS];
+        unsigned nl=0;
+        for(;;) {
+            if(nl>=FIELDS) fail("level argument limit");
+            lvls[nl++]=level_expr();
+            if(take("}")) break;
+            need(",");
+        }
+        if(nl!=sd->nlevel+1) fail("eliminator level arity");
+        Id type=eliminator(sort,lvls[nl-1]);
+        if(sd->nlevel) type=subst_levels(type,sd->levelatom,lvls,sd->nlevel,0);
+        return node(ELIM,type,t[sort].b);
     }
     Name s;
     name(s);
@@ -184,10 +238,21 @@ static Id atom(unsigned env,unsigned d) {
     }
     return x;
 }
+static Id level_args(Id head) {
+    need("{");
+    Id chain=0;
+    for(;;) {
+        chain=node(ENDS,node(LEVEL,level_expr(),0),chain);
+        if(take("}")) break;
+        need(",");
+    }
+    return node(LAPPLY,head,chain);
+}
 static Id spine(unsigned env,unsigned d) {
     Id x=atom(env,d+1);
     unsigned args=0;
     Id root=x;
+    if(is("{")) x=level_args(x);
     while(is("(") || is("{") || is("0") || is("1") || (identifier() && !is("in"))) {
         Id arg=atom(env,d+1);
         if(t[arg].k==CTOR && data[t[arg].b].fields) fail("constructor arity");

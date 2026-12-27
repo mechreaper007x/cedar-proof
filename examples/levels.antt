@@ -1,0 +1,19 @@
+data PUnit {ℓ} : Type ℓ where
+  tt : PUnit
+
+record UnitR {ℓ} : Type ℓ where
+
+data Id {ℓ} (A : Type ℓ) (a : A) : A → Type ℓ where
+  refl : Id {ℓ} A a a
+
+u1 : PUnit {1}
+u1 = tt
+
+cast1 : (A : Type 1) (a b : A) → Id {1} A a b → A
+cast1 = λ A a b p. elim Id {1, 1} A a (λ b _. A) a b p
+
+unit1 : UnitR {2}
+unit1 = record {}
+
+useUnit : PUnit {0} → Type 0
+useUnit = λ u. PUnit {0}
