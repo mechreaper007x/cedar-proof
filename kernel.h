@@ -9,7 +9,7 @@
 
 enum { NODES=1<<22, DEPTH=256, LINE=65536, DEFINITIONS=8192 };
 typedef uint32_t Id;
-enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, PATH, ENDS, PLAM, AT, CUBE, SUB, IN_S, OUT_S, PROOF_SORT, SYS, POINT, INTERVAL, PRETYPE, GLOBAL, SORT, CTOR, ELIM, PARAM, RSORT, LEVEL, LAPPLY, COF_TOP, COF_BOT, COF_EQ, COF_AND, COF_OR, COE, HCOM, HCOM_SYS, FCOE, TCOE, COF_TYPE, STAR };
+enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, PATH, ENDS, PLAM, AT, CUBE, SUB, IN_S, OUT_S, PROOF_SORT, SYS, POINT, INTERVAL, PRETYPE, GLOBAL, SORT, CTOR, ELIM, PARAM, RSORT, LEVEL, LAPPLY, COF_TOP, COF_BOT, COF_EQ, COF_AND, COF_OR, COE, HCOM, HCOM_SYS, FCOE, TCOE, COF_TYPE, STAR, SYM, SEALED };
 enum DomSort { DOM_TERM=0, DOM_DIM=1, DOM_COF=2, DOM_PROOF=3 };
 static bool is_ext_sort(enum Kind k) {
     return k==INTERVAL || k==COF_TYPE || k==PROOF_SORT;
@@ -343,10 +343,31 @@ static bool scan_vars_set(Id x,unsigned depth,Id *bad,unsigned nbad,unsigned d) 
 }
 static Id globals[DEFINITIONS];
 static Id global_body[DEFINITIONS];
+static Id sealed_phi[DEFINITIONS];
 #include "inductive.h"
 #include "cubical.h"
 static Id head(Id x,unsigned d) {
-    while(t[x].k==APP || t[x].k==GLOBAL || t[x].k==ASC || t[x].k==LET || t[x].k==PROJ || t[x].k==AT || t[x].k==LAPPLY || t[x].k==COE || t[x].k==FCOE || t[x].k==TCOE || t[x].k==HCOM || t[x].k==OUT_S || t[x].k==SYS) {
+    while(t[x].k==APP || t[x].k==GLOBAL || t[x].k==SEALED || t[x].k==ASC || t[x].k==LET || t[x].k==PROJ || t[x].k==AT || t[x].k==LAPPLY || t[x].k==COE || t[x].k==FCOE || t[x].k==TCOE || t[x].k==HCOM || t[x].k==OUT_S || t[x].k==SYS) {
+        if(t[x].k==SEALED) {
+            if(cof_entails(&cur_cof,sealed_phi[t[x].b],cur_cof.env)) {
+                x=global_body[t[x].b];
+                continue;
+            }
+            return x;
+        }
+        if(t[x].k==LAPPLY && t[t[x].a].k==SEALED) {
+            unsigned idx=t[t[x].a].b;
+            if(cof_entails(&cur_cof,sealed_phi[idx],cur_cof.env)) {
+                Data *s=&data[idx];
+                unsigned lvls[FIELDS];
+                unsigned nl=collect_levels(t[x].b,lvls,FIELDS);
+                if(nl==s->nlevel) {
+                    x=subst_levels(global_body[idx],s->levelatom,lvls,nl,d+1);
+                    continue;
+                }
+            }
+            return x;
+        }
         if(t[x].k==OUT_S) {
             Id inner=head(t[x].a,d+1);
             if(t[inner].k==IN_S) { x=t[inner].a; continue; }
@@ -451,7 +472,7 @@ static bool equal(Id x,Id y,unsigned d) {
     x=head(x,0);
     y=head(y,0);
     Term a=t[x], b=t[y];
-    if(a.k>=COF_TOP && a.k<=COF_OR && b.k>=COF_TOP && b.k<=COF_OR)
+    if(((a.k>=COF_TOP && a.k<=COF_OR) || a.k==SYM) && ((b.k>=COF_TOP && b.k<=COF_OR) || b.k==SYM))
         return cof_equiv(&cur_cof,x,y,cur_cof.env,d+1);
     if(a.k!=b.k) {
         /* Both sides are already checked at the same type. Compare an
@@ -584,7 +605,7 @@ static bool equal(Id x,Id y,unsigned d) {
     }
     if(a.k==FIELD || a.k==PROJ) return a.b==b.b && equal(a.a,b.a,d+1);
     if(a.k==REC && (!a.a || !b.a)) return a.a==b.a;
-    if(a.k==SORT || a.k==CTOR || a.k==PARAM || a.k==RSORT) return a.b==b.b;
+    if(a.k==SORT || a.k==CTOR || a.k==PARAM || a.k==RSORT || a.k==SEALED || a.k==SYM) return a.b==b.b;
     if(a.k==ELIM) return a.b==b.b && equal(a.a,b.a,d+1);
     if(a.k==U || a.k==LEVEL) return a.a==b.a;
     if(a.k==VAR || a.k==POINT) return a.a==b.a;
@@ -603,7 +624,7 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
     case VAR:
         if(e.a>=env || !ctx[env-1-e.a]) return 0;
         return walk(ctx[env-1-e.a],0,false,e.a+1,d+1);
-    case GLOBAL: case PARAM:
+    case GLOBAL: case PARAM: case SEALED:
         if(data[e.b].nlevel) return 0;
         return e.a;
     case SORT: case RSORT: case ELIM:
@@ -614,7 +635,7 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
     case LAPPLY: {
         unsigned lvls[FIELDS];
         unsigned nl=collect_levels(e.b,lvls,FIELDS);
-        if(t[e.a].k==GLOBAL || t[e.a].k==PARAM) {
+        if(t[e.a].k==GLOBAL || t[e.a].k==PARAM || t[e.a].k==SEALED) {
             Data *s=&data[t[e.a].b];
             if(nl!=s->nlevel) return 0;
             return subst_levels(t[e.a].a,s->levelatom,lvls,nl,d+1);
@@ -957,10 +978,16 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
 /* A dimension function can appear in a signature but is never itself
    an element of a universe. This sentinel is above all input levels. */
 static void dimension(Id r,unsigned env);
+static bool is_seal_cof(Id x) {
+    Term e=t[x];
+    if(e.k==SYM || e.k==COF_TOP) return true;
+    if(e.k==COF_AND) return is_seal_cof(e.a) && is_seal_cof(e.b);
+    return false;
+}
 static void check_cof(Id x,unsigned env,unsigned d) {
     step(d);
     Term e=t[x];
-    if(e.k==COF_TOP || e.k==COF_BOT) return;
+    if(e.k==COF_TOP || e.k==COF_BOT || e.k==SYM) return;
     if(e.k==COF_EQ) {
         dimension(e.a,env);
         dimension(e.b,env);
@@ -980,7 +1007,7 @@ static void walk_raw(Id x,unsigned env,bool is_type,unsigned d) {
     if(!x || env>=DEPTH) return;
     Term e=t[x];
     if(is_ext_sort(e.k) || e.k==PRETYPE || e.k==STAR) fail("pretype used as a term");
-    if(e.k==POINT || (e.k>=COF_TOP && e.k<=COF_OR)) fail("invalid term");
+    if(e.k==POINT || e.k==SYM || (e.k>=COF_TOP && e.k<=COF_OR)) fail("invalid term");
     if(e.k==VAR) {
         if(e.a>=env || !ctx[env-1-e.a]) fail("expected term variable");
         enum Kind ck=t[ctx[env-1-e.a]].k;
@@ -1376,12 +1403,12 @@ static Id infer(Id x,unsigned env,unsigned d) {
     case CTOR:
         if(data[t[data[e.b].owner].b].nparam || data[t[data[e.b].owner].b].nindex || data[t[data[e.b].owner].b].nlevel) fail("constructor needs expected type");
         return e.a;
-    case GLOBAL: case PARAM:
+    case GLOBAL: case PARAM: case SEALED:
         if(data[e.b].nlevel) fail("level argument arity");
         return e.a;
     case SORT: case ELIM: case RSORT: return e.a;
     case LAPPLY: {
-        if(t[e.a].k==GLOBAL || t[e.a].k==PARAM) {
+        if(t[e.a].k==GLOBAL || t[e.a].k==PARAM || t[e.a].k==SEALED) {
             Data *s=&data[t[e.a].b];
             unsigned lvls[FIELDS];
             unsigned nl=collect_levels(e.b,lvls,FIELDS);
@@ -1407,7 +1434,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
     case INTERVAL: case PRETYPE: case COF_TYPE: case PROOF_SORT: case STAR: fail("pretype used as a term");
     case FCOE: case TCOE: fail("invalid internal coercion");
     case ENDS: case POINT: case PLAM: case LEVEL: case HCOM_SYS: fail("invalid interval term");
-    case COF_TOP: case COF_BOT: case COF_EQ: case COF_AND: case COF_OR:
+    case COF_TOP: case COF_BOT: case COF_EQ: case COF_AND: case COF_OR: case SYM:
         check_cof(x,env,d+1);
         return node(COF_TYPE,0,0);
     case SUB: {

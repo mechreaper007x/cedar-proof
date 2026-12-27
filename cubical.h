@@ -2,16 +2,19 @@
    de Bruijn levels, DNF splitting, coe, and hcom with per-former
    computation rules (Type, Pi, Path/Ext, Cube, Record/RSort, closed
    Data). Uses fixed bounded storage; exceeding a limit fails closed. */
-enum { MAX_DNF=64, COF_NODES=DEPTH+2, COF_POOL=4096 };
+enum { MAX_DNF=64, COF_NODES=DEPTH+2, COF_POOL=4096, MAX_SYMS=256 };
 typedef struct {
     bool active;
     unsigned env;                 /* de Bruijn context length equations refer to */
     uint16_t parent[COF_NODES];   /* 0=POINT(0), 1=POINT(1), 2+lvl=dim var at level lvl */
     uint64_t assumed[DEPTH/64];   /* assumed cofibration variables by de Bruijn level */
+    uint64_t sym_assumed[MAX_SYMS/64]; /* assumed proposition symbols (closed under <=) */
 } CofCtx;
 
 static Id head(Id x,unsigned d);
 static CofCtx cur_cof;
+static uint64_t sym_closure[MAX_SYMS][MAX_SYMS/64];
+static unsigned sym_count;
 static CofCtx cof_pool[COF_POOL];
 static unsigned cof_used;
 static Id nondim_id;
@@ -27,6 +30,15 @@ static void cof_init(CofCtx *c,unsigned env) {
     c->env=env;
     for(unsigned i=0;i<COF_NODES;i++) c->parent[i]=(uint16_t)i;
     for(unsigned i=0;i<DEPTH/64;i++) c->assumed[i]=0;
+    for(unsigned i=0;i<MAX_SYMS/64;i++) c->sym_assumed[i]=0;
+}
+static void cof_assume_sym(CofCtx *c,unsigned id) {
+    if(id>=MAX_SYMS) fail("symbol limit");
+    for(unsigned i=0;i<MAX_SYMS/64;i++) c->sym_assumed[i] |= sym_closure[id][i];
+    c->active=true;
+}
+static bool cof_is_sym_assumed(const CofCtx *c,unsigned id) {
+    return id<MAX_SYMS && ((c->sym_assumed[id>>6]>>(id&63))&1ULL)!=0;
 }
 static void cof_assume_var(CofCtx *c,unsigned lvl) {
     if(lvl>=DEPTH) fail("cofibration limit");
@@ -85,6 +97,7 @@ static bool cof_entails(CofCtx *c,Id phi,unsigned env) {
     case COF_EQ: return cof_dims_equal(c,e.a,e.b,env);
     case COF_AND: return cof_entails(c,e.a,env) && cof_entails(c,e.b,env);
     case COF_OR: return cof_entails(c,e.a,env) || cof_entails(c,e.b,env);
+    case SYM: return c && c->active && cof_is_sym_assumed(c,e.b);
     case VAR: {
         if(!c || !c->active || c->env!=env || e.a>=env) return false;
         return cof_is_assumed(c,env-1-e.a);
@@ -111,6 +124,14 @@ static unsigned cof_dnf(CofCtx *base,Id phi,unsigned env,CofCtx *out,unsigned ca
         tmp.env=env;
         if(!cof_add_eq(&tmp,na,nb)) return 0;
         if(!cap) fail("cofibration limit");
+        out[0]=tmp;
+        return 1;
+    }
+    if(e.k==SYM) {
+        if(!cap) fail("cofibration limit");
+        CofCtx tmp=*base;
+        tmp.env=env;
+        cof_assume_sym(&tmp,e.b);
         out[0]=tmp;
         return 1;
     }
@@ -231,12 +252,20 @@ static Id swap01(Id x,unsigned base,unsigned d) {
     step(d);
     if(!x) return 0;
     Term e=t[x];
+    if(e.k==SYM) {
+        if(!cap) fail("cofibration limit");
+        CofCtx tmp=*base;
+        tmp.env=env;
+        cof_assume_sym(&tmp,e.b);
+        out[0]=tmp;
+        return 1;
+    }
     if(e.k==VAR) {
         if(e.a==base) return node(VAR,base+1,0);
         if(e.a==base+1) return node(VAR,base,0);
         return x;
     }
-    if(e.k==COF_TOP || e.k==COF_BOT || e.k==U || e.k==POINT || e.k==INTERVAL || e.k==COF_TYPE || e.k==STAR || e.k==PRETYPE || e.k==SORT || e.k==RSORT || e.k==CTOR || e.k==PARAM || e.k==GLOBAL || e.k==ELIM || e.k==LEVEL) return x;
+    if(e.k==COF_TOP || e.k==COF_BOT || e.k==SYM || e.k==U || e.k==POINT || e.k==INTERVAL || e.k==COF_TYPE || e.k==STAR || e.k==PRETYPE || e.k==SORT || e.k==RSORT || e.k==CTOR || e.k==PARAM || e.k==GLOBAL || e.k==SEALED || e.k==ELIM || e.k==LEVEL) return x;
     if((e.k==ROW || e.k==REC) && !e.a) return x;
     if(e.k==CUBE || e.k==PLAM) {
         Id b=swap01(e.b,base+e.a+1,d+1);

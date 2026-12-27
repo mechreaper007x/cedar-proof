@@ -1,6 +1,6 @@
 #include "kernel.h"
 typedef char Name[64];
-static Name local[DEPTH],names[DEFINITIONS],tok;
+static Name local[DEPTH],names[DEFINITIONS],sym_names[MAX_SYMS],tok;
 
 static unsigned count;
 static char buf[LINE], *pos;
@@ -29,7 +29,7 @@ static void next(void) {
     while(*pos==' ') ++pos;
     char *start=pos;
     if(!*pos || !strncmp(pos,"--",2)) { tok[0]=0; return; }
-    if(!strncmp(pos,"→",3) || !strncmp(pos,"↦",3) || !strncmp(pos,"⟨",3) || !strncmp(pos,"⟩",3) || !strncmp(pos,"⊔",3) || !strncmp(pos,"∧",3) || !strncmp(pos,"∨",3) || !strncmp(pos,"⊤",3) || !strncmp(pos,"⊥",3)) pos+=3;
+    if(!strncmp(pos,"→",3) || !strncmp(pos,"↦",3) || !strncmp(pos,"⟨",3) || !strncmp(pos,"⟩",3) || !strncmp(pos,"⊔",3) || !strncmp(pos,"∧",3) || !strncmp(pos,"∨",3) || !strncmp(pos,"⊤",3) || !strncmp(pos,"⊥",3) || !strncmp(pos,"≤",3)) pos+=3;
     else if(!strncmp(pos,"λ",2) || !strncmp(pos,"×",2)) pos+=2;
     else if(!strncmp(pos,"ℕ",3) || !strncmp(pos,"ℤ",3) || !strncmp(pos,"ℓ",3)) pos+=3;
     else if(!strncmp(pos,"𝔹",4) || !strncmp(pos,"𝕀",4) || !strncmp(pos,"𝔽",4)) pos+=4;
@@ -139,11 +139,29 @@ static Id row_expr(unsigned env,unsigned d,bool literal) {
 static Id atom(unsigned env,unsigned d);
 static Id cof_expr(unsigned env,unsigned d);
 static bool in_let_type;
+static Id lookup_sym(void) {
+    Name sname;
+    name(sname);
+    for(unsigned i=0;i<sym_count;i++) if(!strcmp(sym_names[i],sname)) return node(SYM,0,i);
+    for(unsigned i=0;i<count;i++) if(!strcmp(names[i],sname)) fail("expected cofibration");
+    fail("unknown name");
+}
+static void add_sym_bound(unsigned id,Id psi) {
+    Term e=t[psi];
+    if(e.k==COF_TOP) return;
+    if(e.k==SYM) {
+        for(unsigned i=0;i<MAX_SYMS/64;i++) sym_closure[id][i] |= sym_closure[e.b][i];
+        return;
+    }
+    if(e.k==COF_AND) { add_sym_bound(id,e.a); add_sym_bound(id,e.b); return; }
+    fail("invalid seal");
+}
 static Id cof_atom(unsigned env,unsigned d) {
     step(d);
     if(take("(")) { Id p=cof_expr(env,d+1); need(")"); return p; }
     if(take("⊤")) return node(COF_TOP,0,0);
     if(take("⊥")) return node(COF_BOT,0,0);
+    if(take("Υ")) return lookup_sym();
     Id r=atom(env,d+1);
     if(take("=")) {
         Id s=atom(env,d+1);
@@ -174,6 +192,7 @@ static Id simple(unsigned env,unsigned d) {
     if(take("𝔽")) return node(COF_TYPE,0,0);
     if(take("⊤")) return node(COF_TOP,0,0);
     if(take("⊥")) return node(COF_BOT,0,0);
+    if(take("Υ")) return lookup_sym();
     if(take("*")) return node(STAR,0,0);
     if(take("Sub")) {
         Id base=atom(env,d+1);
@@ -556,9 +575,31 @@ int main(int argc,char **argv) {
         checking="";
         if(take("data")) { more=datatype(); continue; }
         if(take("record")) { more=record_decl(); continue; }
-        bool axiom=take("axiom");
+        if(take("symbol")) {
+            Name sname;
+            name(sname);
+            for(unsigned i=0;i<sym_count;i++) if(!strcmp(sym_names[i],sname)) fail("duplicate definition");
+            for(unsigned i=0;i<count;i++) if(!strcmp(names[i],sname)) fail("duplicate definition");
+            if(sym_count>=MAX_SYMS) fail("symbol limit");
+            unsigned id=sym_count;
+            Id bound=node(COF_TOP,0,0);
+            if(take("≤")) {
+                bound=cof_expr(0,0);
+                if(!is_seal_cof(bound)) fail("invalid seal");
+            }
+            if(tok[0]) fail("extra signature input");
+            strcpy(sym_names[id],sname);
+            sym_closure[id][id>>6] |= (1ULL<<(id&63));
+            add_sym_bound(id,bound);
+            ++sym_count;
+            more=read_line();
+            continue;
+        }
+        bool is_sealed=take("sealed");
+        bool axiom=!is_sealed && take("axiom");
         if(axiom && !open) fail("assumptions disabled");
         fresh_name();
+        for(unsigned i=0;i<sym_count;i++) if(!strcmp(sym_names[i],names[count])) fail("duplicate definition");
         checking=names[count];
         unsigned savedLvl=0;
         level_binders(&data[count],&savedLvl);
@@ -566,6 +607,18 @@ int main(int argc,char **argv) {
         Id type=expr(0,0);
         if(tok[0]) fail("extra signature input");
         Id mark=used;
+        if(is_sealed) {
+            if(t[type].k!=SUB || !is_seal_cof(t[t[type].b].a)) fail("invalid seal");
+            formation(type,0,0);
+            used=mark;
+            sealed_phi[count]=t[t[type].b].a;
+            global_body[count]=t[t[type].b].b;
+            globals[count]=node(SEALED,t[type].a,count);
+            ++count;
+            lvlcount=savedLvl;
+            more=read_line();
+            continue;
+        }
         formation(type,0,0);
         used=mark;
         if(axiom) {
