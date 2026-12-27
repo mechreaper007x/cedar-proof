@@ -29,6 +29,7 @@ static bool greek_at(const char *s) {
     return false;
 }
 static bool identifier(void) {
+    if(tok[0]=='"') return true;
     if(!strcmp(tok,"Υ")) return false;
     return letter(tok[0]) || greek_at(tok) || extra_letter_len(tok) || !strcmp(tok,"ℓ") || !strcmp(tok,"ℕ") || !strcmp(tok,"ℤ") || !strcmp(tok,"𝔹");
 }
@@ -74,8 +75,82 @@ static bool take(const char *s) {
     return true;
 }
 static void need(const char *s) { if(!take(s)) fail("unexpected token"); }
+static void decode_name(const char *raw,Name out) {
+    if(raw[0]!='"') {
+        if(strlen(raw)>=sizeof(Name)) fail("token too long");
+        strcpy(out,raw);
+        return;
+    }
+    size_t len=strlen(raw);
+    if(len<2 || raw[len-1]!='"') fail("unterminated string");
+    if(len==2) { strcpy(out,"\x01" "E"); return; }
+    size_t o=0;
+    for(size_t i=1;i<len-1;) {
+        unsigned cp=0;
+        if(raw[i]=='\\' && i+1<len-1) {
+            if(raw[i+1]=='u' && i+2<len-1 && raw[i+2]=='{') {
+                size_t j=i+3;
+                if(j>=len-1 || raw[j]=='}') fail("invalid escape");
+                while(j<len-1 && raw[j]!='}') {
+                    char ch=raw[j++];
+                    unsigned d;
+                    if(ch>='0' && ch<='9') d=(unsigned)(ch-'0');
+                    else if(ch>='a' && ch<='f') d=(unsigned)(ch-'a'+10);
+                    else if(ch>='A' && ch<='F') d=(unsigned)(ch-'A'+10);
+                    else fail("invalid escape");
+                    if(cp>0x10FFFFu/16u) fail("invalid escape");
+                    cp=cp*16u+d;
+                }
+                if(j>=len-1 || raw[j]!='}' || cp>0x10FFFFu) fail("invalid escape");
+                i=j+1;
+            } else {
+                cp=(unsigned char)raw[i+1];
+                i+=2;
+            }
+            if(cp==0 || cp==1) {
+                if(o+2>=sizeof(Name)) fail("token too long");
+                out[o++]='\x01';
+                out[o++]=cp==0 ? '0' : '1';
+            } else if(cp<0x80u) {
+                if(o+1>=sizeof(Name)) fail("token too long");
+                out[o++]=(char)cp;
+            } else if(cp<0x800u) {
+                if(o+2>=sizeof(Name)) fail("token too long");
+                out[o++]=(char)(0xC0u|(cp>>6));
+                out[o++]=(char)(0x80u|(cp&0x3Fu));
+            } else if(cp<0x10000u) {
+                if(o+3>=sizeof(Name)) fail("token too long");
+                out[o++]=(char)(0xE0u|(cp>>12));
+                out[o++]=(char)(0x80u|((cp>>6)&0x3Fu));
+                out[o++]=(char)(0x80u|(cp&0x3Fu));
+            } else {
+                if(o+4>=sizeof(Name)) fail("token too long");
+                out[o++]=(char)(0xF0u|(cp>>18));
+                out[o++]=(char)(0x80u|((cp>>12)&0x3Fu));
+                out[o++]=(char)(0x80u|((cp>>6)&0x3Fu));
+                out[o++]=(char)(0x80u|(cp&0x3Fu));
+            }
+        } else {
+            unsigned char ch=(unsigned char)raw[i++];
+            if(ch==1) {
+                if(o+2>=sizeof(Name)) fail("token too long");
+                out[o++]='\x01';
+                out[o++]='1';
+            } else {
+                if(o+1>=sizeof(Name)) fail("token too long");
+                out[o++]=(char)ch;
+            }
+        }
+    }
+    out[o]=0;
+}
 static void name(Name out) {
-    if(!identifier() || is("in") || is("let") || is("the") || is("elim") || is("Type") || is("_")) fail("expected identifier");
+    if(tok[0]=='"') {
+        decode_name(tok,out);
+        next();
+        return;
+    }
+    if(!identifier() || is("in") || is("let") || is("the") || is("elim") || is("Type")) fail("expected identifier");
     strcpy(out,tok);
     next();
 }
@@ -103,8 +178,10 @@ static unsigned level_expr(void) {
         } else if(tok[0] && isdigit((unsigned char)tok[0])) {
             id=level_const(number());
         } else {
+            Name lname;
+            decode_name(tok,lname);
             unsigned i;
-            for(i=lvlcount;i--;) if(!strcmp(lvlname[i],tok)) break;
+            for(i=lvlcount;i--;) if(!strcmp(lvlname[i],lname)) break;
             if(i>=lvlcount) fail("unknown level");
             unsigned atom=lvlatom[i];
             next();
@@ -125,14 +202,23 @@ static Id intern_label(const char *key) {
     strcpy(labels[label_count],key);
     return label_count++;
 }
+static void field_name(Name out) {
+    if(tok[0]=='"') { decode_name(tok,out); next(); return; }
+    if(isdigit((unsigned char)*tok)) {
+        if(strspn(tok,"0123456789")!=strlen(tok) || (tok[0]=='0' && tok[1]) || strlen(tok)>10)
+            fail("invalid label");
+        if(strlen(tok)==10 && strcmp(tok,"4294967295")>0)
+            fail("invalid label");
+        strcpy(out,tok);
+        next();
+        return;
+    }
+    if(identifier()) { strcpy(out,tok); next(); return; }
+    fail("expected identifier");
+}
 static Id label(void) {
     Name key;
-    if(isdigit((unsigned char)*tok)) {
-        if(strspn(tok,"0123456789")!=strlen(tok) || (tok[0]=='0' && tok[1]) || strlen(tok)>9)
-            fail("invalid label");
-        strcpy(key,tok);
-        next();
-    } else name(key);
+    field_name(key);
     return intern_label(key);
 }
 static Id row_expr(unsigned env,unsigned d,bool literal) {
@@ -512,23 +598,83 @@ static Id simple(unsigned env,unsigned d) {
         }
         return elim;
     }
-    if(tok[0]=='"') fail("unknown name");
+    bool was_quoted=(tok[0]=='"');
+    char *after_name=pos;
     Name s;
     name(s);
-    for(unsigned i=env;i;i--) if(!strcmp(local[i-1],s)) return node(VAR,env-i,0);
-    for(unsigned i=count;i;i--) if(!strcmp(names[i-1],s)) return globals[i-1];
-    if(!strcmp(s,"Prim") && take(".")) {
+    unsigned skip=0;
+    if(is("@") && pos-buf>=2 && pos[-2]!=' ' && isdigit((unsigned char)*pos)) {
+        next();
+        if(tok[0]=='0' && tok[1]) fail("leading zero");
+        if(!tok[0] || strspn(tok,"0123456789")!=strlen(tok) || strlen(tok)>8) fail("invalid mark");
+        skip=(unsigned)strtoul(tok,NULL,10);
+        next();
+    }
+    (void)after_name;
+    if(!was_quoted && skip==0 && !strcmp(s,"Prim") && is(".") && pos-buf>=2 && pos[-2]!=' ' && *pos!=' ') {
+        next();
         Name q;
-        name(q);
+        field_name(q);
         if(!strcmp(q,"Fiber")) return globals[PRIM_FIBER_IDX];
         if(!strcmp(q,"IsContr")) return globals[PRIM_ISCONTR_IDX];
         if(!strcmp(q,"Equiv")) return globals[PRIM_EQUIV_IDX];
         fail("unknown name");
     }
-    if(!strcmp(s,"Fiber")) return globals[PRIM_FIBER_IDX];
-    if(!strcmp(s,"IsContr")) return globals[PRIM_ISCONTR_IDX];
-    if(!strcmp(s,"Equiv")) return globals[PRIM_EQUIV_IDX];
+    Id found=0;
+    for(unsigned i=env;i;i--) {
+        if(!strcmp(local[i-1],s)) {
+            if(!skip) { found=node(VAR,env-i,0); goto resolved_name; }
+            --skip;
+        }
+    }
+    {
+        bool seen_ctor=false;
+        for(unsigned i=count;i;i--) {
+            if(strcmp(names[i-1],s)) continue;
+            if(t[globals[i-1]].k==CTOR) {
+                if(!seen_ctor) {
+                    seen_ctor=true;
+                    if(!skip) {
+                        for(unsigned j=i-1;j;j--) {
+                            if(!strcmp(names[j-1],s) && t[globals[j-1]].k==CTOR)
+                                fail("ambiguous name");
+                        }
+                        found=globals[i-1];
+                        goto resolved_name;
+                    }
+                    --skip;
+                }
+            } else {
+                if(!skip) { found=globals[i-1]; goto resolved_name; }
+                --skip;
+            }
+        }
+    }
+    if(!skip && (!strcmp(s,"Fiber") || !strcmp(s,"IsContr") || !strcmp(s,"Equiv"))) {
+        if(!strcmp(s,"Fiber")) found=globals[PRIM_FIBER_IDX];
+        else if(!strcmp(s,"IsContr")) found=globals[PRIM_ISCONTR_IDX];
+        else found=globals[PRIM_EQUIV_IDX];
+        goto resolved_name;
+    }
     fail("unknown name");
+resolved_name:
+    if(t[found].k==SORT && is(".") && pos-buf>=2 && pos[-2]!=' ' && *pos!=' ') {
+        char *dot_pos=pos;
+        Name dot_tok;
+        strcpy(dot_tok,tok);
+        next();
+        if(identifier() || isdigit((unsigned char)*tok)) {
+            Name cname;
+            field_name(cname);
+            for(unsigned i=count;i;i--) {
+                if(t[globals[i-1]].k==CTOR && data[i-1].owner==found && !strcmp(names[i-1],cname))
+                    return globals[i-1];
+            }
+        }
+        pos=dot_pos;
+        strcpy(tok,dot_tok);
+    }
+    return found;
 }
 static Id v_arg(unsigned env,unsigned d) {
     if(take("[")) {
@@ -570,7 +716,8 @@ static Id level_args(Id head) {
     return node(LAPPLY,head,chain);
 }
 static Id spine(unsigned env,unsigned d) {
-    bool allow_levels=!is("(");
+    bool paren=is("(");
+    bool allow_levels=!paren;
     Id x=atom(env,d+1);
     unsigned args=0;
     Id root=x;
@@ -581,7 +728,7 @@ static Id spine(unsigned env,unsigned d) {
         x=app(x,arg);
         args++;
     }
-    if(t[root].k==CTOR && !data[t[root].b].ndim) {
+    if(!paren && t[root].k==CTOR && !data[t[root].b].ndim) {
         Data *rc=&data[t[root].b];
         if(args!=rc->fields) fail("constructor arity");
     }
@@ -676,7 +823,7 @@ static Id expr(unsigned env,unsigned d) {
                 pf_phi[n]=cof_expr(n,d+1);
                 need("]");
                 tag[n]=DOM_PROOF;
-                local[n++][0]=0;
+                strcpy(local[n++],"*");
                 continue;
             }
             bool group=take("(");
@@ -886,7 +1033,9 @@ int main(int argc,char **argv) {
             continue;
         }
         if(!read_line() || buf[0]==' ') fail("missing definition");
-        need(names[count]);
+        Name defn;
+        name(defn);
+        if(strcmp(defn,names[count])) fail("unexpected token");
         unsigned n=0;
         while(!is("=")) {
             if(n>=DEPTH) fail("parameter limit");

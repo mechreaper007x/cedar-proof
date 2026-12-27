@@ -433,7 +433,10 @@ static bool datatype(void) {
         if(indent && spaces!=indent) fail("inconsistent constructor indentation");
         indent=spaces;
         if(g->nctors>=CASES) fail("constructor limit");
-        fresh_name();
+        if(count==DEFINITIONS) fail("definition limit");
+        name(names[count]);
+        for(unsigned j=0;j<g->nctors;j++)
+            if(!strcmp(names[g->ctors[j]],names[count])) fail("duplicate definition");
         need(":");
         Data *c=&data[count];
         c->first=0; c->owner=0; c->fields=0; c->cases=0;
