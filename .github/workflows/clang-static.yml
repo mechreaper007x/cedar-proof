@@ -1,0 +1,51 @@
+name: clang-static-analysis
+on:
+  push:
+    branches: [main]
+    paths: ['**.c', '**.h', '.github/workflows/clang-static.yml']
+  pull_request:
+    branches: [main]
+    paths: ['**.c', '**.h', '.github/workflows/clang-static.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: clang-static-analysis-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  clang:
+    name: Clang Static Analyzer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Analyze C17 translation units
+        shell: bash
+        run: |
+          set -euo pipefail
+          clang --version
+          mkdir -p analysis
+          for unit in cedar.c finite.c; do
+            timeout 5m clang --analyze -std=c17 --analyzer-output plist-multi-file "$unit" -o "analysis/${unit%.c}.plist"
+          done
+          python3 - <<'PY'
+          import pathlib, plistlib, sys
+          files = [pathlib.Path("analysis/cedar.plist"), pathlib.Path("analysis/finite.plist")]
+          findings = 0
+          for path in files:
+              with path.open("rb") as stream:
+                  report = plistlib.load(stream)
+              for diagnostic in report.get("diagnostics", []):
+                  findings += 1
+                  print(f"{path.name}: {diagnostic.get('description', 'Analyzer finding')}")
+          print(f"Clang analyzer findings: {findings}")
+          sys.exit(bool(findings))
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: clang-static-analysis
+          path: analysis/*.plist
+          if-no-files-found: warn
