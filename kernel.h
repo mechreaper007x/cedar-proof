@@ -376,38 +376,258 @@ static bool equal(Id x,Id y,unsigned d) {
     return (a.k==LAM || a.k==PLAM || equal(a.a,b.a,d+1)) && equal(a.b,b.b,d+1);
 }
 static Id infer(Id x,unsigned env,unsigned d);
-/* Type-directed definitional equality: falls back to unit/record/function
-   eta only when the expected type determines it. Data types, universes
-   and neutral types keep structural equality. */
-static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
+/* Non-rechecking type synthesis for neutral terms. Never calls check()
+   on arguments and returns 0 when the head type cannot be determined
+   without an expected type (e.g. parameterized constructors or bare
+   level-polymorphic definitions). */
+static Id synth_neutral(Id x,unsigned env,unsigned d) {
     step(d);
-    if(equal(x,y,d+1)) return true;
-    if(!ty || env>=DEPTH) return false;
-    Id r=head(ty,0);
-    Term e=t[r];
-    if(e.k==APP || e.k==RSORT || e.k==LAPPLY) {
-        Id named=instantiate_record(r);
-        if(named) { r=named; e=t[r]; }
-    }
-    if(e.k==ROW) {
-        while(t[r].a) {
-            Term field=t[t[r].a];
-            Id px=node(PROJ,x,field.b), py=node(PROJ,y,field.b);
-            if(!equal_at(px,py,field.a,env,d+1)) return false;
-            r=t[r].b;
-            if(!t[r].a) break;
-            r=instantiate(r,px);
+    if(!x || env>=DEPTH) return 0;
+    Term e=t[x];
+    switch(e.k) {
+    case VAR:
+        if(e.a>=env || !ctx[env-1-e.a]) return 0;
+        return walk(ctx[env-1-e.a],0,false,e.a+1,d+1);
+    case GLOBAL: case PARAM:
+        if(data[e.b].nlevel) return 0;
+        return e.a;
+    case SORT: case RSORT: case ELIM:
+        return e.a;
+    case CTOR:
+        if(data[t[data[e.b].owner].b].nparam || data[t[data[e.b].owner].b].nindex || data[t[data[e.b].owner].b].nlevel) return 0;
+        return e.a;
+    case LAPPLY: {
+        unsigned lvls[FIELDS];
+        unsigned nl=collect_levels(e.b,lvls);
+        if(t[e.a].k==GLOBAL || t[e.a].k==PARAM) {
+            Data *s=&data[t[e.a].b];
+            if(nl!=s->nlevel) return 0;
+            return subst_levels(t[e.a].a,s->levelatom,lvls,nl,d+1);
         }
-        return true;
+        Id fn=head(e.a,d+1);
+        Term h=t[fn];
+        if(h.k==SORT || h.k==RSORT || h.k==ELIM) {
+            Data *s=&data[h.b];
+            if(nl!=s->nlevel) return 0;
+            return subst_levels(h.a,s->levelatom,lvls,nl,d+1);
+        }
+        if(h.k==CTOR) {
+            Data *o=&data[t[data[h.b].owner].b];
+            if(nl!=o->nlevel) return 0;
+            return subst_levels(h.a,o->levelatom,lvls,nl,d+1);
+        }
+        return 0;
     }
-    if(e.k==PI) {
-        if(t[e.a].k==INTERVAL) return false;
-        ctx[env]=e.a;
-        Id lx=app(walk(x,0,false,1,0),var(0));
-        Id ly=app(walk(y,0,false,1,0),var(0));
-        return equal_at(lx,ly,e.b,env+1,d+1);
+    case APP: {
+        Id fty=synth_neutral(e.a,env,d+1);
+        if(!fty) return 0;
+        Term p=t[head(fty,d+1)];
+        if(p.k!=PI) return 0;
+        return instantiate(p.b,e.b);
     }
-    return false;
+    case PROJ: {
+        Id rty=synth_neutral(e.a,env,d+1);
+        if(!rty) return 0;
+        Id row=head(rty,d+1);
+        if(t[row].k==APP || t[row].k==RSORT || t[row].k==LAPPLY) {
+            Id named=instantiate_record(row);
+            if(named) row=named;
+        }
+        if(t[row].k!=ROW) return 0;
+        while(t[row].a) {
+            Term f=t[t[row].a];
+            if(f.b==e.b) return f.a;
+            row=instantiate(t[row].b,node(PROJ,e.a,f.b));
+        }
+        return 0;
+    }
+    case AT: {
+        Id pty=synth_neutral(e.a,env,d+1);
+        if(!pty) return 0;
+        Term path=t[head(pty,d+1)];
+        if(path.k==PATH && t[e.b].k!=ENDS) return instantiate(path.a,e.b);
+        if(path.k==CUBE) return cube_at(path.b,e.b,path.a+1);
+        return 0;
+    }
+    default: return 0;
+    }
+}
+static Id endpoint_step(Id x,unsigned env,unsigned d) {
+    if(t[x].k!=AT || t[t[x].b].k!=POINT) return x;
+    Id pty=synth_neutral(t[x].a,env,d+1);
+    if(!pty) return x;
+    Term path=t[head(pty,d+1)];
+    if(path.k!=PATH) return x;
+    Term ends=t[path.b];
+    Id side=t[t[x].b].a ? ends.b : ends.a;
+    return side ? side : x;
+}
+static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d);
+/* Type-directed equality of two well-formed types at (env, ctx).
+   Decomposes matching neutral spines before falling back to untyped
+   equality so unit/record eta short-circuits before evaluating unused
+   arguments. */
+static bool equal_type(Id a,Id b,unsigned env,unsigned d) {
+    if(a==b) return true;
+    step(d);
+    if(!a || !b) return false;
+    Id mark=used;
+    bool ok=false;
+    a=head(a,d+1);
+    b=head(b,d+1);
+    Id ea=endpoint_step(a,env,d+1);
+    if(ea!=a) { ok=equal_type(ea,b,env,d+1); used=mark; return ok; }
+    Id eb=endpoint_step(b,env,d+1);
+    if(eb!=b) { ok=equal_type(a,eb,env,d+1); used=mark; return ok; }
+    if(t[a].k==APP && t[b].k==APP) {
+        Id ha=a, hb=b, xargs[DEPTH], yargs[DEPTH];
+        unsigned nx=0, ny=0;
+        while(t[ha].k==APP && nx<DEPTH) { xargs[nx++]=t[ha].b; ha=t[ha].a; }
+        while(t[hb].k==APP && ny<DEPTH) { yargs[ny++]=t[hb].b; hb=t[hb].a; }
+        if(nx==ny && t[ha].k!=APP && t[hb].k!=APP && equal(ha,hb,d+1)) {
+            Id hty=synth_neutral(ha,env,d+1);
+            if(hty) {
+                ok=true;
+                for(unsigned i=nx;i--;) {
+                    Term p=t[head(hty,d+1)];
+                    if(p.k!=PI) { ok=false; break; }
+                    if(t[p.a].k==INTERVAL) {
+                        if(!equal(xargs[i],yargs[i],d+1)) { ok=false; break; }
+                    } else if(!equal_at(xargs[i],yargs[i],p.a,env,d+1)) { ok=false; break; }
+                    hty=instantiate(p.b,xargs[i]);
+                }
+                used=mark;
+                return ok;
+            }
+        }
+    }
+    if(t[a].k==PI && t[b].k==PI) {
+        bool da=t[t[a].a].k==INTERVAL, db=t[t[b].a].k==INTERVAL;
+        if(da!=db || (!da && !equal_type(t[a].a,t[b].a,env,d+1)) || env>=DEPTH) { used=mark; return false; }
+        Id saved=ctx[env];
+        ctx[env]=da ? 0 : t[a].a;
+        ok=equal_type(t[a].b,t[b].b,env+1,d+1);
+        ctx[env]=saved;
+        used=mark;
+        return ok;
+    }
+    if(t[a].k==ROW && t[b].k==ROW) {
+        Id ra=a, rb=b;
+        unsigned e=env;
+        Id saved[DEPTH];
+        ok=true;
+        while(t[ra].a && t[rb].a) {
+            Term fa=t[t[ra].a], fb=t[t[rb].a];
+            if(fa.b!=fb.b || e>=DEPTH || !equal_type(fa.a,fb.a,e,d+1)) { ok=false; break; }
+            saved[e-env]=ctx[e];
+            ctx[e++]=fa.a;
+            ra=t[ra].b; rb=t[rb].b;
+        }
+        if(t[ra].a || t[rb].a) ok=false;
+        while(e>env) { --e; ctx[e]=saved[e-env]; }
+        used=mark;
+        return ok;
+    }
+    if(t[a].k==PATH && t[b].k==PATH && env<DEPTH) {
+        Id saved=ctx[env];
+        ctx[env]=0;
+        ok=equal_type(t[a].a,t[b].a,env+1,d+1);
+        ctx[env]=saved;
+        if(ok) {
+            Term ea0=t[t[a].b], eb0=t[t[b].b];
+            for(unsigned side=0;side<2 && ok;side++) {
+                Id va=side?ea0.b:ea0.a, vb=side?eb0.b:eb0.a;
+                if(!va || !vb) ok=(va==vb);
+                else ok=equal_at(va,vb,instantiate(t[a].a,node(POINT,side,0)),env,d+1);
+            }
+        }
+        used=mark;
+        return ok;
+    }
+    ok=equal(a,b,d+1);
+    used=mark;
+    return ok;
+}
+/* Type-directed definitional equality: both x and y must inhabit ty at
+   (env, ctx). Checks unit/record/function eta BEFORE normalizing x or y,
+   then decomposes matching neutral spines before untyped fallback. */
+static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
+    if(x==y) return true;
+    step(d);
+    if(!x || !y) return false;
+    Id mark=used;
+    bool ok=false;
+    if(ty && env<DEPTH) {
+        Id r=head(ty,d+1);
+        Term e=t[r];
+        if(e.k==APP || e.k==RSORT || e.k==LAPPLY) {
+            Id named=instantiate_record(r);
+            if(named) { r=named; e=t[r]; }
+        }
+        if(e.k==ROW) {
+            ok=true;
+            while(t[r].a) {
+                Term field=t[t[r].a];
+                Id px=node(PROJ,x,field.b), py=node(PROJ,y,field.b);
+                if(!equal_at(px,py,field.a,env,d+1)) { ok=false; break; }
+                r=t[r].b;
+                if(!t[r].a) break;
+                r=instantiate(r,px);
+            }
+            used=mark;
+            return ok;
+        }
+        if(e.k==PI && t[e.a].k!=INTERVAL) {
+            Id saved=ctx[env];
+            ctx[env]=e.a;
+            Id lx=app(walk(x,0,false,1,d+1),var(0));
+            Id ly=app(walk(y,0,false,1,d+1),var(0));
+            ok=equal_at(lx,ly,e.b,env+1,d+1);
+            ctx[env]=saved;
+            used=mark;
+            return ok;
+        }
+    }
+    x=head(x,d+1);
+    y=head(y,d+1);
+    Id ex=endpoint_step(x,env,d+1);
+    if(ex!=x) { ok=equal_at(ex,y,ty,env,d+1); used=mark; return ok; }
+    Id ey=endpoint_step(y,env,d+1);
+    if(ey!=y) { ok=equal_at(x,ey,ty,env,d+1); used=mark; return ok; }
+    if(t[x].k==APP && t[y].k==APP) {
+        Id hx=x, hy=y, xargs[DEPTH], yargs[DEPTH];
+        unsigned nx=0, ny=0;
+        while(t[hx].k==APP && nx<DEPTH) { xargs[nx++]=t[hx].b; hx=t[hx].a; }
+        while(t[hy].k==APP && ny<DEPTH) { yargs[ny++]=t[hy].b; hy=t[hy].a; }
+        if(nx==ny && t[hx].k!=APP && t[hy].k!=APP && equal(hx,hy,d+1)) {
+            Id hty=synth_neutral(hx,env,d+1);
+            if(hty) {
+                ok=true;
+                for(unsigned i=nx;i--;) {
+                    Term p=t[head(hty,d+1)];
+                    if(p.k!=PI) { ok=false; break; }
+                    if(t[p.a].k==INTERVAL) {
+                        if(!equal(xargs[i],yargs[i],d+1)) { ok=false; break; }
+                    } else if(!equal_at(xargs[i],yargs[i],p.a,env,d+1)) { ok=false; break; }
+                    hty=instantiate(p.b,xargs[i]);
+                }
+                used=mark;
+                return ok;
+            }
+        }
+    }
+    if(t[x].k==PROJ && t[y].k==PROJ && t[x].b==t[y].b) {
+        Id tx=synth_neutral(t[x].a,env,d+1);
+        Id ty2=synth_neutral(t[y].a,env,d+1);
+        if(tx && ty2 && equal_type(tx,ty2,env,d+1)) {
+            ok=equal_at(t[x].a,t[y].a,tx,env,d+1);
+            used=mark;
+            return ok;
+        }
+    }
+    ok=equal(x,y,d+1);
+    used=mark;
+    return ok;
 }
 /* A dimension function can appear in a signature but is never itself
    an element of a universe. This sentinel is above all input levels. */
@@ -475,7 +695,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                     if(useLv) idx=subst_levels(idx,o->levelatom,useLv,nUse,0);
                     Id idxTy=subst_params_fields(o->indextype[k],k,wargs,o->nparam,wargs+o->nparam);
                     if(useLv) idxTy=subst_levels(idxTy,o->levelatom,useLv,nUse,0);
-                    if(!equal_at(idx,wargs[o->nparam+k],idxTy,env,0)) fail("type mismatch");
+                    if(!equal_at(idx,wargs[o->nparam+k],idxTy,env,d+1)) fail("type mismatch");
                 }
                 for(unsigned f=0;f<c->fields;f++) {
                     Id ty=subst_params_fields(c->domain[f],f,wargs,o->nparam,args);
@@ -503,7 +723,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
             if(!(side ? ends.b : ends.a)) continue;
             Id face=instantiate(body,node(POINT,side,0));
             Id endTy=instantiate(path.a,node(POINT,side,0));
-            if(!equal_at(face,side ? ends.b : ends.a,endTy,env,0)) fail("path boundary mismatch");
+            if(!equal_at(face,side ? ends.b : ends.a,endTy,env,d+1)) fail("path boundary mismatch");
         }
         return;
     }
@@ -533,7 +753,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         if(dim!=((t[x].a&1u)!=0)) fail("wrong binder sort");
         ctx[env]=dim ? 0 : p.a;
         check(t[x].b,p.b,env+1,d+1);
-    } else if(!equal(infer(x,env,d+1),expected,0)) fail("type mismatch");
+    } else if(!equal_type(infer(x,env,d+1),expected,env,d+1)) fail("type mismatch");
 }
 static Id infer(Id x,unsigned env,unsigned d) {
     step(d);

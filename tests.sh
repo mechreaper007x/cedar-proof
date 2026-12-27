@@ -152,3 +152,6 @@ printf '%s\n' 'up {α} : Type (α + 1)' 'up = Type α' 'atMax : Type 16777216' '
 reject 'over : Type 16777217 → Type 0' 'over = λ A. (B : Type 0) → B'
 reject 'bad : Type 0' 'bad = 0-1'
 printf '%s\n' 'record DepPair (A : Type 0) (B : A → Type 0) : Type 0 where' '  fst : A' '  snd : B fst' 'getSnd : (A : Type 0) (B : A → Type 0) (p : DepPair A B) → B p.fst' 'getSnd = λ A B p. p.snd' | ./cedar
+printf '%s\n' 'record One : Type 0 where' 'record Wrap : Type 0 where' '  one : One' 'data N : Type 0 where' '  z : N' '  s : N → N' 'dbl : N → N' 'dbl = λ n. elim N {0} (λ _. N) z (λ _ ih. s (s ih)) n' 'p2 : N → N' 'p2 = λ n. elim N {0} (λ _. N) (s z) (λ _ ih. dbl ih) n' 'eight : N' 'eight = s (s (s (s (s (s (s (s z)))))))' 'tf : N' 'tf = dbl (s (s (s (s eight))))' 'unread : (F : Wrap → Type 0) (h : N → Wrap) → F (h (p2 tf)) → F (h (s (p2 tf)))' 'unread = λ F h u. u' | ./cedar
+printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' 'claim : (g : N → N) (Q : N → Type 0) → let R : Type 0 = {a : N; b : N; p : Path N (g a) (g a)} in (r : R) → Q (r.p @ 0) → Q (g r.a)' 'claim = λ g Q r h. h' | ./cedar
+reject 'record One : Type 0 where' $'data B : Type 0 where\n  t : B\n  f : B\nR : Type 0\nR = {u : One; b : B}\nbad : (P : R → Type 0) (x y : R) → P x → P y\nbad = λ P x y p. p'
