@@ -1,0 +1,21 @@
+#[total]
+pub fn accept(assigned: &mut bool, load: &mut u8, capacity: u8) -> bool
+    requires { load.old ≤ capacity }
+    ensures {
+        ((result ≡ true) → ((assigned.old ≡ false) × (load.old < capacity) × (assigned.new ≡ true) × (load.new ≡ load.old + 1) × (load.new ≤ capacity)))
+        ×
+        ((result ≡ false) → ((assigned.new ≡ assigned.old) × (load.new ≡ load.old)))
+        ×
+        (((assigned.old ≡ false) × (load.old < capacity)) → (result ≡ true))
+    }
+{
+    if *assigned {
+        false
+    } else if *load >= capacity {
+        false
+    } else {
+        *load += 1;
+        *assigned = true;
+        true
+    }
+}
