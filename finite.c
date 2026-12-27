@@ -188,12 +188,20 @@ static int clause(enum Mode m) {
     need("}");
     return x;
 }
+static bool safety_only;
 static unsigned parse(void) {
     size_t n=fread(input,1,sizeof input,stdin);
     if(ferror(stdin)||n==sizeof input||memchr(input,0,n)) die("invalid input length");
     p=input;
     next();
-    if(take("#")) { need("["); need("total"); need("]"); }
+    bool explicit_safety=false;
+    while(take("#")) {
+        bool module=take("!");
+        need("[");
+        if(take("total") || take("never_panics")) explicit_safety=true;
+        else if(module || !take("inline")) die("unsupported attribute");
+        need("]");
+    }
     take("pub");
     need("fn");
     ident();
@@ -218,8 +226,12 @@ static unsigned parse(void) {
     need("->");
     result=scalar();
     if(take("requires")) pre=clause(PRE);
-    need("ensures");
-    post=clause(POST);
+    if(take("ensures")) post=clause(POST);
+    else {
+        if(!explicit_safety) die("no supported specification");
+        safety_only=true;
+        post=make(NUM,PROP,1,0,0);
+    }
     body=block();
     expect(body,result);
     if(tok[0]) die("trailing input");
@@ -280,6 +292,7 @@ int main(int argc,char **argv) {
     if(argc>2 || (argc==2 && strcmp(argv[1],"--emit-c"))) die("usage: finite [--emit-c]");
     unsigned states=parse();
     verify(states);
+    if(safety_only) fprintf(stderr,"safety only: no functional postcondition\n");
     if(argc==2) emit();
     return 0;
 }

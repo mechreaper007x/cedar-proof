@@ -15,6 +15,7 @@ set +x
 ./cedar < upstream/antt/fixtures/accept/core/RussellTwin.core.antt
 bash finite.sh
 clang -std=c17 -O2 finite.c -o finite
+bash upstream.sh
 bash programs.sh
 bash corpus.sh
 awk -F '\t' '
