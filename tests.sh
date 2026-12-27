@@ -271,3 +271,16 @@ dom = λ A (i : 𝕀) x. x
 EOF
 reject 'bad : (A : Type 0) (a : A) (p : Path A a a) (i : 𝕀) → A' 'bad = λ A a p (i : 𝕀). p @ i@1'
 reject 'bad : (A B : Type 0) (i : 𝕀) → [i = 0 ↦ A | ⊤ ↦ B] → B' 'bad = λ A B (i : 𝕀) x. x'
+
+# The principal may depend on a unit argument. Changing its type to
+# an arbitrary type removes the justification for identifying arguments.
+path_arg() {
+    cat <<EOF
+at : (A : Type 0) (a : A) (f : $1 → Path A a a) (x y : $1) (i : 𝕀) → Path A (f x @ i) (f y @ i)
+at = λ A a f x y (i : 𝕀). ⟨_⟩ f x @ i
+EOF
+}
+path_arg '{}' | ./cedar
+rc=0
+path_arg A | ./cedar || rc=$?
+test "$rc" = 1

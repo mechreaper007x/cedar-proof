@@ -1035,6 +1035,10 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d);
    with same label over matching neutral spines). Never re-expands
    ROW/PI eta on the base itself, preventing projection ping-pong. */
 static bool equal_spine(Id a,Id b,unsigned env,unsigned d) {
+    /* Compare the principals of two neutral cube applications using
+       their typed spines, without recursively expanding the cube. */
+    if(t[a].k==AT && t[b].k==AT && equal(t[a].b,t[b].b,d+1))
+        return equal_spine(t[a].a,t[b].a,env,d+1);
     if(t[a].k==APP && t[b].k==APP) {
         Id ha=a, hb=b, xargs[DEPTH], yargs[DEPTH];
         unsigned nx=0, ny=0;
@@ -1083,7 +1087,7 @@ static bool equal_type(Id a,Id b,unsigned env,unsigned d) {
     if(ea!=a) { ok=equal_type(ea,b,env,d+1); used=mark; return ok; }
     Id eb=endpoint_step(b,env,d+1);
     if(eb!=b) { ok=equal_type(a,eb,env,d+1); used=mark; return ok; }
-    if((t[a].k==APP && t[b].k==APP) || (t[a].k==PROJ && t[b].k==PROJ && t[a].b==t[b].b) || (t[a].k==OUT_S && t[b].k==OUT_S)) {
+    if((t[a].k==AT && t[b].k==AT) || (t[a].k==APP && t[b].k==APP) || (t[a].k==PROJ && t[b].k==PROJ && t[a].b==t[b].b) || (t[a].k==OUT_S && t[b].k==OUT_S)) {
         if(equal_spine(a,b,env,d+1)) { used=mark; return true; }
     }
     if(t[a].k==COF_TYPE && t[b].k==COF_TYPE) { used=mark; return true; }
@@ -1275,6 +1279,28 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
             used=mark;
             return ok;
         }
+        /* Eta at extension types. Use the body's expected type under
+           fresh coordinates so path endpoints and record eta still fire. */
+        if(e.k==PATH || e.k==CUBE) {
+            unsigned n=e.k==PATH ? 1 : e.a+1;
+            if(n>=DEPTH-env) fail("context limit");
+            Id coords=n==1 ? var(0) : 0;
+            if(n>1) for(unsigned i=n;i;i--) coords=node(ENDS,var(i-1),coords);
+            Id a=node(AT,walk(x,0,false,n,d+1),coords);
+            Id b=node(AT,walk(y,0,false,n,d+1),coords);
+            Id saved[DEPTH];
+            CofCtx original=cur_cof;
+            for(unsigned i=0;i<n;i++) {
+                saved[i]=ctx[env+i];
+                ctx[env+i]=0;
+                (void)cof_push_env(env+i);
+            }
+            ok=equal_at(a,b,e.k==PATH ? e.a : t[e.b].a,env+n,d+1);
+            for(unsigned i=0;i<n;i++) ctx[env+i]=saved[i];
+            cur_cof=original;
+            used=mark;
+            return ok;
+        }
         /* E5 compares two already typed elements only at a fully
            applied, unindexed declaration with no constructors. */
         Id base=r;
@@ -1399,7 +1425,7 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
     if(ex!=x) { ok=equal_at(ex,y,ty,env,d+1); used=mark; return ok; }
     Id ey=endpoint_step(y,env,d+1);
     if(ey!=y) { ok=equal_at(x,ey,ty,env,d+1); used=mark; return ok; }
-    if((t[x].k==APP && t[y].k==APP) || (t[x].k==PROJ && t[y].k==PROJ && t[x].b==t[y].b) || (t[x].k==OUT_S && t[y].k==OUT_S)) {
+    if((t[x].k==AT && t[y].k==AT) || (t[x].k==APP && t[y].k==APP) || (t[x].k==PROJ && t[y].k==PROJ && t[x].b==t[y].b) || (t[x].k==OUT_S && t[y].k==OUT_S)) {
         if(equal_spine(x,y,env,d+1)) { used=mark; return true; }
     }
     ok=equal(x,y,d+1);
