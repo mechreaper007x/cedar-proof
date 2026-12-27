@@ -276,8 +276,8 @@ static void parse_data_params(Id *paramtype,unsigned *nparam) {
         if(formation(type,before,0)==LARGE) fail("dimension parameter type");
         for(unsigned j=0;j<m;j++) {
             strcpy(local[*nparam],group[j]);
-            paramtype[*nparam]=type;
-            ctx[*nparam]=type;
+            paramtype[*nparam]=walk(type,0,false,j,0);
+            ctx[*nparam]=paramtype[*nparam];
             cof_push_env(*nparam);
             ++(*nparam);
         }
@@ -380,14 +380,15 @@ static bool datatype(void) {
                 else { pos=probe; strcpy(tok,probeTok); }
             }
             if(named) {
+                if(m>FIELDS-ni || m>DEPTH-env) fail("index limit");
                 need(":");
                 Id type=expr(env,0);
                 need(")");
                 if(formation(type,env,0)==LARGE) fail("dimension index type");
                 for(unsigned j=0;j<m;j++) {
                     strcpy(local[env+j],group[j]);
-                    sindextype[g->nsorts][ni]=type;
-                    ctx[env+j]=type;
+                    sindextype[g->nsorts][ni]=walk(type,0,false,j,0);
+                    ctx[env+j]=sindextype[g->nsorts][ni];
                     ++ni;
                 }
             } else {
@@ -712,8 +713,8 @@ static bool record_decl(void) {
         if(formation(type,before,0)==LARGE) fail("dimension parameter type");
         for(unsigned j=0;j<m;j++) {
             strcpy(local[s->nparam],group[j]);
-            s->paramtype[s->nparam]=type;
-            ctx[s->nparam]=type;
+            s->paramtype[s->nparam]=walk(type,0,false,j,0);
+            ctx[s->nparam]=s->paramtype[s->nparam];
             cof_push_env(s->nparam);
             ++s->nparam;
         }

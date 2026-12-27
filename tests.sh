@@ -239,3 +239,17 @@ reject 'data Bool : Type 0 where
   yes : Bool
   no : Bool' 'wrong : Path Bool yes no
 wrong = ⟨_⟩ yes'
+
+# Grouped domains are weakened past each earlier name.
+./cedar <<'EOF'
+data Indexed (A : Type 0) :
+    (x y : A) → Type 0 where
+  intro : (a b : A) → Indexed A a b
+EOF
+rc=0
+{
+    printf 'data Wide (A : Type 0) : ('
+    for ((i=0;i<129;i++)); do printf 'x%d ' "$i"; done
+    printf ': A) → Type 0 where\n'
+} | ./cedar || rc=$?
+test "$rc" = 1

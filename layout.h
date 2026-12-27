@@ -60,14 +60,21 @@ static bool read_source(void) {
         if(pending[strspn(pending," ")]) return true;
     }
 }
+/* A header can span several physical lines. Stop before the first
+   constructor or record field once the final keyword has been read. */
+static bool ends_where(size_t n) {
+    while(n && buf[n-1]==' ') --n;
+    return n>5 && buf[n-6]==' ' && !memcmp(buf+n-5,"where",5);
+}
 static bool read_line(void) {
     if(!pending[0] && !read_source()) return false;
     start=physical;
     strcpy(buf,pending);
     size_t lead=strspn(buf," ");
+    bool header=!strncmp(buf,"data ",5) || !strncmp(buf,"record ",7);
     bool join=buf[0]!=' ' && strncmp(buf,"data ",5) && strncmp(buf,"record ",7) && buf[0]!='|';
     size_t n=strlen(buf);
-    while(read_source() && ((join && pending[0]==' ') || (lead>0 && strspn(pending," ")>lead))) {
+    while(read_source() && (((join || (header && !ends_where(n))) && pending[0]==' ') || (lead>0 && strspn(pending," ")>lead))) {
         size_t len=strlen(pending);
         if(n+len>=LINE) fail("declaration limit");
         memcpy(buf+n,pending,len+1);
