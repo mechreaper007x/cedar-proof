@@ -223,7 +223,7 @@ static Id simple(unsigned env,unsigned d) {
     if(take("Υ")) return lookup_sym();
     if(take("*")) return node(STAR,0,0);
     if(take("Sub")) {
-        Id base=atom(env,d+1);
+        Id base=v_arg(env,d+1);
         need("[");
         Id phi=cof_expr(env,d+1);
         need("↦");
@@ -334,7 +334,7 @@ static Id simple(unsigned env,unsigned d) {
         next();
         Id line=expr(env+1,d+1);
         need(")");
-        Id arg=atom(env,d+1);
+        Id arg=v_arg(env,d+1);
         Id res=is_fcoe ? make_fcoe(r,s,line,arg) : make_coe(r,s,line,arg);
         if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) node_hint[res]=(uint16_t)lid; }
         return res;
@@ -364,7 +364,7 @@ static Id simple(unsigned env,unsigned d) {
         }
         Id idx_chain=0;
         for(unsigned m=ne;m;m--) idx_chain=node(ENDS,e_arr[m-1],idx_chain);
-        Id arg=atom(env,d+1);
+        Id arg=v_arg(env,d+1);
         Id res=make_tcoe(r,s,sort_line,idx_chain,arg);
         if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) node_hint[res]=(uint16_t)lid; }
         return res;
@@ -405,7 +405,7 @@ static Id simple(unsigned env,unsigned d) {
     if(take("box")) {
         Id r=atom(env,d+1);
         Id s=atom(env,d+1);
-        Id A=atom(env,d+1);
+        Id A=v_arg(env,d+1);
         if(env>=DEPTH) fail("box depth");
         need("[");
         Id bsys=0, *tail=&bsys;
@@ -430,13 +430,13 @@ static Id simple(unsigned env,unsigned d) {
             } while(take("|"));
             need("]");
         }
-        Id cap=atom(env,d+1);
+        Id cap=v_arg(env,d+1);
         return make_box(r,s,A,bsys,cap);
     }
     if(take("cap")) {
         Id r=atom(env,d+1);
         Id s=atom(env,d+1);
-        Id A=atom(env,d+1);
+        Id A=v_arg(env,d+1);
         if(env>=DEPTH) fail("cap depth");
         need("[");
         Id sys=0, *tail=&sys;
@@ -458,13 +458,13 @@ static Id simple(unsigned env,unsigned d) {
             } while(take("|"));
             need("]");
         }
-        Id principal=atom(env,d+1);
+        Id principal=v_arg(env,d+1);
         return make_cap(r,s,A,sys,principal);
     }
     if(take("hcom")) {
         Id r=atom(env,d+1);
         Id s=atom(env,d+1);
-        Id ty=atom(env,d+1);
+        Id ty=v_arg(env,d+1);
         if(env>=DEPTH) fail("hcom depth");
         need("[");
         Id sys=0, *tail=&sys;
@@ -484,7 +484,7 @@ static Id simple(unsigned env,unsigned d) {
             } while(take("|"));
             need("]");
         }
-        Id cap=atom(env,d+1);
+        Id cap=v_arg(env,d+1);
         return make_hcom(r,s,ty,sys,cap);
     }
     if(take("the")) {

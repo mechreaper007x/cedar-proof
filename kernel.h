@@ -1222,10 +1222,10 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
                 used=mark;
                 return ok;
             }
-            if(ds!=DOM_DIM) {
+            {
                 Id saved_ctx=ctx[env];
                 CofCtx saved_cof=cof_push_env(env);
-                ctx[env]=e.a;
+                ctx[env]=(ds==DOM_DIM) ? 0 : e.a;
                 Id lx=app(walk(x,0,false,1,d+1),var(0));
                 Id ly=app(walk(y,0,false,1,d+1),var(0));
                 ok=equal_at(lx,ly,e.b,env+1,d+1);
@@ -1299,10 +1299,10 @@ static void walk_raw(Id x,unsigned env,bool is_type,unsigned d) {
         enum DomSort ds=dom_sort(e.a);
         if(!is_type && ds!=DOM_TERM) fail("pretype used as a term");
         if(ds==DOM_PROOF) check_cof(t[e.a].a,env,d+1);
-        else if(ds==DOM_TERM) walk_raw(e.a,env,true,d+1);
+        else if(ds==DOM_TERM) walk_raw(e.a,env,is_type,d+1);
         Id sc=ctx[env];
         ctx[env]=(ds==DOM_DIM) ? 0 : (ds==DOM_TERM ? nondim_id : e.a);
-        walk_raw(e.b,env+1,true,d+1);
+        walk_raw(e.b,env+1,is_type,d+1);
         ctx[env]=sc;
         return;
     }
@@ -1452,7 +1452,7 @@ static void walk_raw(Id x,unsigned env,bool is_type,unsigned d) {
     if(e.k==AT) { walk_raw(e.a,env,false,d+1); return; }
     if(e.k==PATH) {
         Id sc=ctx[env]; ctx[env]=0;
-        walk_raw(e.a,env+1,true,d+1);
+        walk_raw(e.a,env+1,false,d+1);
         ctx[env]=sc;
         Term ends=t[e.b];
         if(ends.a) walk_raw(ends.a,env,false,d+1);
@@ -1490,11 +1490,23 @@ static bool sys_covered(Id sys,unsigned env,unsigned d) {
     }
     return cof_entails(&cur_cof,disj,env);
 }
-static unsigned formation(Id x,unsigned env,unsigned d) {
+static unsigned formation_mode(Id x,unsigned env,unsigned d,bool allow_pretype) {
     step(d);
     if(t[x].k==LET) {
         (void)infer(t[x].a,env,d+1);
-        return formation(instantiate(t[x].b,t[x].a),env,d+1);
+        return formation_mode(instantiate(t[x].b,t[x].a),env,d+1,allow_pretype);
+    }
+    if(!allow_pretype && t[x].k==PI) {
+        enum DomSort ds=dom_sort(t[x].a);
+        if(ds!=DOM_TERM) fail("expected a type");
+        unsigned a=formation_mode(t[x].a,env,d+1,false);
+        Id saved_ctx=ctx[env];
+        CofCtx saved_cof=cof_push_env(env);
+        ctx[env]=t[x].a;
+        unsigned b=formation_mode(t[x].b,env+1,d+1,false);
+        cur_cof=saved_cof;
+        ctx[env]=saved_ctx;
+        return level_join(a,b);
     }
     Id hx=t[x].k==SYS ? x : head(x,d+1);
     if(t[hx].k==SYS) {
@@ -1509,10 +1521,11 @@ static unsigned formation(Id x,unsigned env,unsigned d) {
             unsigned cmark=cof_used;
             CofCtx *clauses=cof_alloc(MAX_DNF);
             unsigned nc=cof_dnf(&saved_cof,pb.a,env,clauses,MAX_DNF,d+1);
-            if(!nc) walk_raw(pb.b,env,true,d+1);
+            if(!nc) walk_raw(pb.b,env,allow_pretype,d+1);
             for(unsigned ci=0;ci<nc;ci++) {
                 cur_cof=clauses[ci];
-                unsigned s=formation(pb.b,env,d+1);
+                unsigned s=formation_mode(pb.b,env,d+1,allow_pretype);
+                if(!allow_pretype && s==LARGE) fail("expected a type");
                 if(!has_sort) { sort=s; has_sort=true; }
                 else if(sort!=s) fail("system sort mismatch");
                 for(unsigned pj=0;pj<nprev;pj++) {
@@ -1537,9 +1550,15 @@ static unsigned formation(Id x,unsigned env,unsigned d) {
         return has_sort ? sort : LARGE;
     }
     Term ty=t[head(infer(x,env,d+1),0)];
-    if(ty.k==PRETYPE) return LARGE;
+    if(ty.k==PRETYPE) {
+        if(!allow_pretype) fail("expected a type");
+        return LARGE;
+    }
     if(ty.k!=U) fail("expected a type or pretype");
     return ty.a;
+}
+static unsigned formation(Id x,unsigned env,unsigned d) {
+    return formation_mode(x,env,d,true);
 }
 static void dimension(Id r,unsigned env) {
     Term e=t[r];
@@ -1547,7 +1566,7 @@ static void dimension(Id r,unsigned env) {
         fail("expected dimension");
 }
 static unsigned universe(Id x,unsigned env,unsigned d) {
-    unsigned lv=formation(x,env,d+1);
+    unsigned lv=formation_mode(x,env,d+1,false);
     if(lv==LARGE) fail("expected a type");
     return lv;
 }
