@@ -153,9 +153,16 @@ static Id eliminator(Id sort,unsigned level) {
     Id result=var(cases+nindex+1);
     for(unsigned k=0;k<nindex;k++) result=app(result,var(nindex-k));
     result=app(result,var(0));
+    Id scrutBase=sort;
+    if(s->nlevel) {
+        Id chain=0;
+        for(unsigned i=s->nlevel;i--;)
+            chain=node(ENDS,node(LEVEL,level_var(s->levelatom[i]),0),chain);
+        scrutBase=node(LAPPLY,sort,chain);
+    }
     {
         unsigned above=nparam+1+cases+nindex;
-        Id scrutDom=sort;
+        Id scrutDom=scrutBase;
         for(unsigned j=0;j<nparam;j++) scrutDom=app(scrutDom,var(above-1-j));
         for(unsigned k=0;k<nindex;k++) scrutDom=app(scrutDom,var(nindex-1-k));
         result=pi(scrutDom,result);
@@ -169,7 +176,7 @@ static Id eliminator(Id sort,unsigned level) {
     {
         Id mt=node(U,level,0);
         unsigned above=nparam+nindex;
-        Id scrutDom=sort;
+        Id scrutDom=scrutBase;
         for(unsigned j=0;j<nparam;j++) scrutDom=app(scrutDom,var(above-1-j));
         for(unsigned k=0;k<nindex;k++) scrutDom=app(scrutDom,var(nindex-1-k));
         mt=pi(scrutDom,mt);
