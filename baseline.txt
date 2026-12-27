@@ -1,3 +1,4 @@
+conditional-positive	upstream/antt/fixtures/accept/axioms/ADataDeclarationOverAnAxiom.core.antt
 conditional-positive	upstream/antt/fixtures/accept/axioms/AnAxiomAndWhatUsesIt.core.antt
 conditional-positive	upstream/antt/fixtures/accept/axioms/AnAxiomIsComparedAsAVariableIs.core.antt
 conditional-positive	upstream/antt/fixtures/accept/axioms/AnAxiomWhoseTypeRestsOnAnother.core.antt
@@ -65,7 +66,9 @@ matched-type-error	upstream/antt/fixtures/reject/core/ADifferenceBesideATakenBac
 matched-type-error	upstream/antt/fixtures/reject/core/AKeptHeadFormIsAnotherVariable.core.antt
 matched-type-error	upstream/antt/fixtures/reject/core/AKeptPairSaysNothingOfAnEarlierArgument.core.antt
 matched-type-error	upstream/antt/fixtures/reject/core/AKeptPairSaysNothingOfAnotherCall.core.antt
+matched-type-error	upstream/antt/fixtures/reject/core/AKeptPairSaysNothingOfAnotherEliminator.core.antt
 matched-type-error	upstream/antt/fixtures/reject/core/AKeptPairSaysNothingOfAnotherLeftSide.core.antt
+matched-type-error	upstream/antt/fixtures/reject/core/AKeptPairSaysNothingOfAnotherPoint.core.antt
 matched-type-error	upstream/antt/fixtures/reject/core/AKeptPairSaysNothingOfAnotherRightSide.core.antt
 matched-type-error	upstream/antt/fixtures/reject/core/AKeptPairSaysNothingOfTwoDepths.core.antt
 matched-type-error	upstream/antt/fixtures/reject/core/AKeptPairSaysNothingOfTwoFields.core.antt
@@ -83,6 +86,7 @@ matched-type-error	upstream/antt/fixtures/reject/core/AVariableAgainstARecordWit
 matched-type-error	upstream/antt/fixtures/reject/core/ApplicationsIntoUnitSayNothingOfTheArguments.core.antt
 matched-type-error	upstream/antt/fixtures/reject/core/AscriptionAtAnIllTypedType.core.antt
 matched-type-error	upstream/antt/fixtures/reject/core/AscriptionOfATermOfAnotherType.core.antt
+matched-type-error	upstream/antt/fixtures/reject/core/EtaInsideOptimisticAttempt.core.antt
 matched-type-error	upstream/antt/fixtures/reject/core/FunctionsEqualIntoUnitDifferElsewhereLeftUnderALet.core.antt
 matched-type-error	upstream/antt/fixtures/reject/core/FunctionsEqualIntoUnitDifferElsewhereRightUnderALet.core.antt
 matched-type-error	upstream/antt/fixtures/reject/core/IllTypedLet.core.antt
@@ -178,9 +182,12 @@ positive-verdict-only	upstream/antt/fixtures/accept/core/AVariableAgainstARecord
 positive-verdict-only	upstream/antt/fixtures/accept/core/AscriptionAtAnIllTypedTypeTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/AscriptionOfATermOfAnotherTypeTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/DistinctConstructorsInARecursiveFieldTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/core/EtaInsideOptimisticAttempt.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/EtaRecordUnderBinder.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/GluedFallbackLaterFrame.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/GluedFallbackLaterFrameType.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/core/GluedFallbackNested.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/core/HiddenCharacterInNameTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/IllTypedLetTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/InPlaceDependentArgumentAfterGlued.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/InPlaceLineTypesWithLongCodomainsAtTheBoundDimension.core.antt
@@ -192,6 +199,7 @@ positive-verdict-only	upstream/antt/fixtures/accept/core/LaterNameTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/LetAtAnIllTypedTypeTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/LevelArgumentsThatAgreeToTheLast.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/LevelPolymorphism.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/core/LevelTooLargeTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/LiftWithEtaFromStructuralFormers.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/OneDefinitionAppliedToTwoNumbersOfArgumentsTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/OneDefinitionAtTwoLevelsIsNotOneTypeTwin.core.antt
@@ -250,6 +258,7 @@ positive-verdict-only	upstream/antt/fixtures/accept/eliminators/EliminatorEtaAnd
 positive-verdict-only	upstream/antt/fixtures/accept/eliminators/MotiveLevelParam.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/eliminators/MotivesValueIsALineTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/eliminators/NatBelow.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/eliminators/NatNoConfusion.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/eliminators/StuckEliminatorsWithDifferentCasesTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/evaluation/ACallThatEndsInAnotherCallTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/evaluation/ACaseKeepsTheArgumentOfItsFunctionArgument.core.antt
@@ -273,16 +282,26 @@ positive-verdict-only	upstream/antt/fixtures/accept/evaluation/RememberedCallTwo
 positive-verdict-only	upstream/antt/fixtures/accept/evaluation/RememberedCallsAskedAgainThroughAnswers.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/evaluation/RememberedStepOfAnIndexedFamilyAtAnotherLastCaseTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/AFamilyOfThirtyTwoIndices.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/Acc.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/AnIndexIsComparedAtItsDependentType.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/AnIndexOverALargeParameterDoesNotFitASmallSortTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/FiberFamily.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/Id.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/IdToPath.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/IndexIsALineTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/IndexScoping.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/IndexTermShadowing.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/IndexTypes.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/InfinitaryInstanceIndex.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/JLargeMotive.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/Le.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/TwoIndicesThatEachNameAField.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/Vec.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/VecHeadTail.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/ConstructorsAtTwoIndentationsTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/DataParamLevelTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/DataPhantomLevelTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/signatures/DataTypeInAUniverseTooLargeToWriteTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/DataTypeTakenForOneInALowerUniverseTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/DeclaredRecordAtALevelInstanceTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/DeclaredRecordAtTwoLevelsTwin.core.antt
@@ -305,6 +324,7 @@ positive-verdict-only	upstream/antt/fixtures/accept/signatures/RecordLevelParams
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/RecordLiftsAcrossLevels.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/RecordLiteralBoth.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/RecordParameterTwiceTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/signatures/RecordSigma.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/RecordWithAnUnrunComputation.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/SortAtTwoParametersTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/signatures/TwoInfinitaryDomainsTwin.core.antt

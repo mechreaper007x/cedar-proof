@@ -36,7 +36,7 @@ The report compatibility.tsv lists every pinned kernel accept/reject input. Clos
 
 The full target includes general inductive families, higher inductives, cubical composition, cofibrations, universe polymorphism, elaboration, tactics, library replay, compiler frontend, ownership, intermediate forms, proof generation, code generation and runtime. The current tests give no memory estimate for the full system.
 
-CI checks each outcome in baseline.txt individually. The baseline includes 159 closed positive verdicts, 13 conditional positive verdicts and 154 matching diagnostics at the expected declaration. Any missing or changed entry fails the build even when total coverage improves.
+CI checks each outcome in baseline.txt individually. The baseline includes 175 closed positive verdicts, 14 conditional positive verdicts and 157 matching diagnostics at the expected declaration. Any missing or changed entry fails the build even when total coverage improves.
 
 ## Finite program compiler
 
