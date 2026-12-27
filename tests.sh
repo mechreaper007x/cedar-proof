@@ -284,3 +284,18 @@ path_arg '{}' | ./cedar
 rc=0
 path_arg A | ./cedar || rc=$?
 test "$rc" = 1
+
+# Regroup abstractions at the expected type. Distinct coordinates
+# make reversing or capturing an index observable.
+./cedar <<'EOF'
+square : (A : Type 0) (f : 𝕀 → 𝕀 → A) → Ext (i j. A) []
+square = λ A f. ⟨i⟩ ⟨j⟩ f i j
+corner : (A : Type 0) (f : 𝕀 → 𝕀 → A) → Path A (square A f @ 0 1) (f 0 1)
+corner = λ A f. ⟨_⟩ f 0 1
+nested : (A : Type 0) (f : 𝕀 → 𝕀 → A) → Ext (i. Ext (j. A) []) []
+nested = λ A f. ⟨i j⟩ f i j
+corner2 : (A : Type 0) (f : 𝕀 → 𝕀 → A) → Path A ((nested A f @ 1) @ 0) (f 1 0)
+corner2 = λ A f. ⟨_⟩ f 1 0
+EOF
+reject 'short : (A : Type 0) (a : A) → Ext (i j. A) []' 'short = λ A a. ⟨i⟩ a'
+reject 'long : (A : Type 0) (a : A) → Ext (i. A) []' 'long = λ A a. ⟨i j⟩ a'

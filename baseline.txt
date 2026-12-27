@@ -1761,3 +1761,10 @@ matched-sort-error	upstream/antt/fixtures/reject/cubical/SystemOfTypesAtAnAscrib
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/AMarkedDimensionOrCofibration.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/SystemOfPretypesWithTwoLiveComponents.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/SystemOfTypesDisagreeOnTheirOverlapAndNothingElseTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/core/AFirstFieldThatIsReadByNoOneDecidesNothingTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtFormation.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtPrincipalsEqualByUnitEtaTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtPrincipalTypedThroughAFoldedDefinitionTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/LongSpineWithAFaceOnADefinition.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/LongSpineWithAFaceOnAVariable.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/Cube.core.antt

@@ -237,6 +237,20 @@ static Id walk_term(Id x, unsigned c, bool sub, Id n, unsigned d) {
 static Id instantiate(Id body,Id arg) {
     return walk(body,0,true,arg,0);
 }
+/* Read exactly n adjacent dimension binders, independent of grouping.
+   Regrouping preserves binder order and hence all de Bruijn indices.
+   Leave surplus binders for checking at the resulting family. */
+static Id dimension_body(Id x,unsigned n,unsigned d) {
+    while(n) {
+        step(d);
+        if(!x || t[x].k!=PLAM) fail("wrong dimension count");
+        unsigned width=t[x].a+1;
+        if(width>n) return node(PLAM,width-n-1,t[x].b);
+        n-=width;
+        x=t[x].b;
+    }
+    return x;
+}
 /* Multiple coordinates are stored in reverse order. Insert an outer
    variable under all remaining binders before eliminating the next one. */
 static Id cube_at(Id body,Id coords,unsigned arity) {
@@ -525,7 +539,14 @@ static Id head(Id x,unsigned d) {
             step(d);
             Id fn=head(t[x].a,d+1);
             if(t[fn].k!=PLAM) return fn==t[x].a ? x : node(AT,fn,t[x].b);
-            x=cube_at(t[fn].b,t[x].b,t[fn].a+1);
+            unsigned n=1;
+            if(t[t[x].b].k==ENDS) {
+                n=0;
+                for(Id q=t[x].b;q;q=t[q].b) {
+                    if(t[q].k!=ENDS || ++n>=DEPTH) fail("coordinate limit");
+                }
+            }
+            x=cube_at(dimension_body(fn,n,d+1),t[x].b,n);
             continue;
         }
         if(t[x].k==PROJ) {
@@ -1869,6 +1890,11 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
             return;
         }
         Term path=t[h_exp];
+        if(path.k==CUBE || path.k==PATH) {
+            unsigned width=path.k==PATH ? 1 : path.a+1;
+            if(t[x].a+1!=width)
+                x=node(PLAM,width-1,dimension_body(x,width,d+1));
+        }
         if(path.k==CUBE) {
             if(path.a!=t[x].a || path.a+1>=DEPTH-env) fail("wrong dimension count");
             Id cbody=t[path.b].a, csys=t[path.b].b;
