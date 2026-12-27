@@ -98,6 +98,7 @@ static bool datatype(void) {
     MutualGroup *g=&groups[group_count];
     g->nsorts=0; g->nctors=0; g->nlevel=0;
     unsigned savedLvl=lvlcount;
+    CofCtx saved_decl_cof=cur_cof;
     Name snames[MAX_GROUP_SORTS];
     unsigned snindex[MAX_GROUP_SORTS];
     Id sindextype[MAX_GROUP_SORTS][FIELDS];
@@ -225,6 +226,7 @@ static bool datatype(void) {
         strcpy(names[count],snames[si]);
         Data *s=&data[count];
         s->first=0; s->cases=0; s->fields=0; s->owner=0; s->result=0;
+        s->ndim=0; s->boundary=0;
         s->nparam=nparam;
         for(unsigned j=0;j<nparam;j++) s->paramtype[j]=paramtype[j];
         s->nindex=snindex[si];
@@ -242,14 +244,16 @@ static bool datatype(void) {
         ++count;
     }
     /* Restore uniform parameter names/types for constructor checking. */
+    cur_cof=saved_decl_cof;
     for(unsigned j=0;j<nparam;j++) {
         strcpy(local[j],param_local[j]);
         ctx[j]=paramtype[j];
+        (void)cof_push_env(j);
     }
     unsigned level=shared_level;
     size_t indent=0;
     while(read_line()) {
-        if(buf[0]!=' ') { lvlcount=savedLvl; return true; }
+        if(buf[0]!=' ') { lvlcount=savedLvl; cur_cof=saved_decl_cof; return true; }
         size_t spaces=strspn(buf," ");
         if(indent && spaces!=indent) fail("inconsistent constructor indentation");
         indent=spaces;
@@ -260,13 +264,26 @@ static bool datatype(void) {
         c->first=0; c->owner=0; c->fields=0; c->cases=0;
         c->nparam=0; c->nindex=0; c->result=0;
         c->nlevel=0; c->sortlevel=0; c->group_id=gid; c->sort_pos=0;
+        c->ndim=0; c->boundary=0;
+        CofCtx ctor_saved_cof=cur_cof;
         Id type=expr(nparam,0);
-        if(tok[0]) fail("unexpected constructor input");
+        Id boundary=0;
         Id result=type;
+        bool seen_dim=false;
         while(t[result].k==PI) {
             Id field=t[result].a;
             unsigned f=c->fields;
             if(f==FIELDS) fail("field limit");
+            if(t[head(field,0)].k==INTERVAL) {
+                seen_dim=true;
+                ++c->ndim;
+                ctx[nparam+f]=0;
+                (void)cof_push_env(nparam+f);
+                c->domain[c->fields++]=field;
+                result=t[result].b;
+                continue;
+            }
+            if(seen_dim) fail("dimension parameter must be last");
             Id bad[FIELDS];
             unsigned nbad=0;
             for(unsigned e=0;e<f;e++)
@@ -324,9 +341,54 @@ static bool datatype(void) {
                 if(lv==LARGE || !level_leq(lv,level)) fail("field universe too large");
             }
             ctx[nparam+f]=field;
+            (void)cof_push_env(nparam+f);
             c->domain[c->fields++]=field;
             result=t[result].b;
         }
+        if(take("[")) {
+            if(!c->ndim) fail("boundary on point constructor");
+            unsigned env=nparam+c->fields;
+            Id *btail=&boundary;
+            Id prev_phi[MAX_DNF], prev_m[MAX_DNF];
+            unsigned nprev=0;
+            if(!take("]")) {
+                do {
+                    Id phi=cof_expr(env,0);
+                    need("↦");
+                    Id mk=expr(env,0);
+                    check_cof(phi,env,0);
+                    if(mentions_ctor_from(mk,g,g->nctors,0)) fail("boundary mentions later constructor");
+                    unsigned cmark=cof_used;
+                    CofCtx bsaved=cur_cof;
+                    CofCtx *clauses=cof_alloc(MAX_DNF);
+                    unsigned nc=cof_dnf(&bsaved,phi,env,clauses,MAX_DNF,0);
+                    if(!nc) walk_raw(mk,env,false,0);
+                    for(unsigned ci=0;ci<nc;ci++) {
+                        cur_cof=clauses[ci];
+                        check(mk,result,env,0);
+                        for(unsigned pj=0;pj<nprev;pj++) {
+                            unsigned omark=cof_used;
+                            CofCtx *ov=cof_alloc(MAX_DNF);
+                            unsigned no=cof_dnf(&clauses[ci],prev_phi[pj],env,ov,MAX_DNF,0);
+                            for(unsigned oi=0;oi<no;oi++) {
+                                cur_cof=ov[oi];
+                                if(!equal_at(prev_m[pj],mk,result,env,0)) fail("path boundary mismatch");
+                            }
+                            cof_used=omark;
+                        }
+                    }
+                    cur_cof=bsaved;
+                    cof_used=cmark;
+                    if(nprev<MAX_DNF) { prev_phi[nprev]=phi; prev_m[nprev]=mk; ++nprev; }
+                    *btail=node(SYS,node(ENDS,phi,mk),0);
+                    btail=&t[*btail].b;
+                } while(take("|"));
+                need("]");
+            }
+        }
+        if(tok[0]) fail("unexpected constructor input");
+        c->boundary=boundary;
+        cur_cof=ctor_saved_cof;
         {
             Id rargs[2*FIELDS];
             Id rhead;
@@ -358,6 +420,12 @@ static bool datatype(void) {
             for(unsigned m=0;m<os->nindex;m++) {
                 if(scan_vars_set(rargs[nparam+m],0,bad,nbad,0))
                     fail("result index mentions recursive field");
+                if(c->ndim) {
+                    Id dbad[FIELDS];
+                    for(unsigned k=0;k<c->ndim;k++) dbad[k]=k;
+                    if(scan_vars_set(rargs[nparam+m],0,dbad,c->ndim,0))
+                        fail("result index mentions dimension");
+                }
                 if(mentions_group(rargs[nparam+m],g,0))
                     fail("result index mentions its own sort");
             }
@@ -374,6 +442,7 @@ static bool datatype(void) {
         ++count;
     }
     lvlcount=savedLvl;
+    cur_cof=saved_decl_cof;
     return false;
 }
 
@@ -388,6 +457,8 @@ static bool record_decl(void) {
     Data *s=&data[count];
     s->first=0; s->cases=0; s->fields=0; s->owner=0; s->result=0;
     s->nparam=0; s->nindex=0; s->sortlevel=0;
+    s->ndim=0; s->boundary=0;
+    CofCtx saved_rec_cof=cur_cof;
     unsigned savedLvl;
     level_binders(s,&savedLvl);
     while(is("(")) {
@@ -455,5 +526,6 @@ static bool record_decl(void) {
     globals[count]=node(RSORT,kind,count);
     ++count;
     lvlcount=savedLvl;
+    cur_cof=saved_rec_cof;
     return more;
 }

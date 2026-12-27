@@ -520,11 +520,34 @@ static Id head(Id x,unsigned d) {
         Id fn=head(t[x].a,d+1);
         if(t[fn].k!=LAM) {
             Id stuck=fn==t[x].a ? x : app(fn,t[x].b);
+            /* Path constructor boundary reduction (CH Fig. 5): c ps x̄ r̄ ≡ ⟦mₖ⟧ under φₖ[r̄]. */
+            Id sp=stuck, sargs_rev[2*FIELDS];
+            unsigned sn=0;
+            while(t[sp].k==APP && sn<2*FIELDS) { sargs_rev[sn++]=t[sp].b; sp=t[sp].a; }
+            if(t[sp].k==CTOR && data[t[sp].b].boundary) {
+                Data *bc=&data[t[sp].b];
+                Data *bo=&data[t[bc->owner].b];
+                if(sn==bo->nparam+bc->fields) {
+                    Id bparams[FIELDS], bfargs[FIELDS];
+                    for(unsigned j=0;j<bo->nparam;j++) bparams[j]=sargs_rev[sn-1-j];
+                    for(unsigned j=0;j<bc->fields;j++) bfargs[j]=sargs_rev[sn-1-bo->nparam-j];
+                    for(Id cur=bc->boundary;cur;cur=t[cur].b) {
+                        Term pb=t[t[cur].a];
+                        Id phi_sub=subst_params_fields(pb.a,bc->fields,bparams,bo->nparam,bfargs);
+                        if(cof_entails(&cur_cof,phi_sub,cur_cof.env)) {
+                            step(d);
+                            x=subst_params_fields(pb.b,bc->fields,bparams,bo->nparam,bfargs);
+                            goto head_next;
+                        }
+                    }
+                }
+            }
             x=reduce_case(stuck,d);
             if(x==stuck) return x;
             continue;
         }
         x=instantiate((t[fn].a&3u)==DOM_PROOF ? t[t[fn].b].b : t[fn].b,t[x].b);
+        head_next: ;
     }
     return x;
 }
@@ -1444,6 +1467,31 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
             Data *c=&data[t[chead].b];
             Id owner=c->owner;
             Data *o=&data[t[owner].b];
+            if(c->ndim) {
+                /* Path constructors spell their uniform parameters ps in the spine. */
+                if(n!=o->nparam+c->fields) fail("type mismatch");
+                Id pvals[FIELDS], fvals[FIELDS];
+                for(unsigned j=0;j<o->nparam;j++) {
+                    Id pty=o->paramtype[j];
+                    for(unsigned k=0;k<j;k++) pty=walk(pty,j-1-k,true,pvals[k],0);
+                    check(args[j],pty,env,d+1);
+                    pvals[j]=args[j];
+                }
+                unsigned nterm=c->fields-c->ndim;
+                for(unsigned f=0;f<nterm;f++) {
+                    Id fty=c->domain[f];
+                    fty=subst_params_fields(fty,f,pvals,o->nparam,fvals);
+                    check(args[o->nparam+f],fty,env,d+1);
+                    fvals[f]=args[o->nparam+f];
+                }
+                for(unsigned f=nterm;f<c->fields;f++) {
+                    dimension(args[o->nparam+f],env);
+                    fvals[f]=args[o->nparam+f];
+                }
+                Id actual=subst_params_fields(c->result,c->fields,pvals,o->nparam,fvals);
+                if(!equal_type(actual,expected,env,d+1)) fail("type mismatch");
+                return;
+            }
             if(o->nparam || o->nindex || o->nlevel) {
                 if(n!=c->fields) fail("type mismatch");
                 Id wargs[2*FIELDS];

@@ -205,8 +205,7 @@ static void mcoe_indices(Id r,Id s,Data *sd,Id *ps,Id *e_in,Id *e_out,unsigned d
     Id fillers[FIELDS];
     for(unsigned m=0;m<sd->nindex;m++) {
         Id ty=sd->indextype[m];
-        Id ty_z=walk(ty,0,false,0,d+1);
-        Id lifted=walk(ty_z,sd->nparam+m,false,1,d+1);
+        Id lifted=walk(ty,sd->nparam+m,false,1,d+1);
         Id fline=subst_params_fields_under(lifted,m,ps,sd->nparam,fillers,0);
         e_out[m]=make_coe(r,s,fline,e_in[m]);
         node_hint[e_out[m]]=hint;
@@ -215,14 +214,16 @@ static void mcoe_indices(Id r,Id s,Data *sd,Id *ps,Id *e_in,Id *e_out,unsigned d
         node_hint[fillers[m]]=hint;
     }
 }
-/* Coerce a constructor c's fields from r to s along sort_line (z. X {lvls} ps(z)). */
+/* Coerce a constructor c's fields from r to s along sort_line (z. X {lvls} ps(z)).
+   Trailing ndim interval arguments are copied unchanged (non-fibrant). */
 static Id coerce_ctor_fields(Id r,Id s,Id sort,Data *sd,Id lvlchain,Id *ps_z,Id ctor,Id *fargs,unsigned d,Id *fillers_out,uint16_t hint) {
     Data *c=&data[t[ctor].b];
     unsigned nf=c->fields;
+    unsigned nterm=nf-c->ndim;
     unsigned lvls[FIELDS];
     unsigned nl=lvlchain ? collect_levels(lvlchain,lvls,FIELDS) : 0;
     Id cvals[FIELDS];
-    for(unsigned f=0;f<nf;f++) {
+    for(unsigned f=0;f<nterm;f++) {
         Id fline=walk(c->domain[f],sd->nparam+f,false,1,d+1);
         if(nl) fline=subst_levels(fline,sd->levelatom,lvls,nl,d+1);
         fline=subst_params_fields_under(fline,f,ps_z,sd->nparam,fillers_out,0);
@@ -232,7 +233,14 @@ static Id coerce_ctor_fields(Id r,Id s,Id sort,Data *sd,Id lvlchain,Id *ps_z,Id 
         fillers_out[f]=make_coe(r1,var(0),walk(fline,1,false,1,d+1),walk(fargs[f],0,false,1,d+1));
         node_hint[fillers_out[f]]=hint;
     }
+    for(unsigned f=nterm;f<nf;f++) {
+        cvals[f]=fargs[f];
+        fillers_out[f]=walk(fargs[f],0,false,1,d+1);
+    }
     Id res=ctor;
+    if(c->ndim) {
+        for(unsigned j=0;j<sd->nparam;j++) res=app(res,instantiate(ps_z[j],s));
+    }
     for(unsigned f=0;f<nf;f++) res=app(res,cvals[f]);
     (void)sort;
     return res;
@@ -320,9 +328,13 @@ static Id reduce_coe(Id x,unsigned d) {
     Term rs=t[t[x].a], ba=t[t[x].b];
     Id r=rs.a, s=rs.b, line=ba.a, arg=ba.b;
     if(cof_dims_equal(&cur_cof,r,s,cur_cof.env)) return arg;
-    CofCtx saved=cof_push_env(cur_cof.env);
+    Id saved_ctx_z=cur_cof.env<DEPTH ? ctx[cur_cof.env] : 0;
+    unsigned zenv=cur_cof.env;
+    if(zenv<DEPTH) ctx[zenv]=0;
+    CofCtx saved=cof_push_env(zenv);
     Id A=head(line,d+1);
     cur_cof=saved;
+    if(zenv<DEPTH) ctx[zenv]=saved_ctx_z;
     Term e=t[A];
     if(e.k==U) return arg;
     if(e.k==SORT || (e.k==APP || e.k==LAPPLY)) {
@@ -343,8 +355,26 @@ static Id reduce_coe(Id x,unsigned d) {
             Id sort_line=apply_sort_levels(lhead,sd,lvlchain);
             for(unsigned j=0;j<sd->nparam;j++) sort_line=app(sort_line,largs[j]);
             if(!sd->nindex) {
-                /* Empty index telescope: tcoe is coe. Reduce on constructor. */
+                /* Empty index telescope: tcoe is coe. Reduce on fhcom or constructor. */
                 Id v=head(arg,d+1), cargs_rev[FIELDS];
+                if(t[v].k==HCOM) {
+                    /* CH Fig. 8 / Lemma 6.7: coe pushes through fhcom componentwise. */
+                    Term hrs=t[t[v].a], ha_sc=t[t[v].b], hsc=t[ha_sc.b];
+                    Id ps_s[FIELDS];
+                    for(unsigned j=0;j<sd->nparam;j++) ps_s[j]=instantiate(largs[j],s);
+                    Id out_ty=build_sort_app(lhead,sd,lvlchain,ps_s,NULL);
+                    Id line_1=walk(line,1,false,1,d+1);
+                    Id r1=walk(r,0,false,1,d+1), s1=walk(s,0,false,1,d+1);
+                    Id ncap=make_coe(r,s,line,hsc.b);
+                    Id nsys=0, *ntail=&nsys;
+                    for(Id cur=hsc.a;cur;cur=t[cur].b) {
+                        Term pb=t[t[cur].a];
+                        Id tb=make_coe(r1,s1,line_1,pb.b);
+                        *ntail=copy_hint(node(HCOM_SYS,node(ENDS,pb.a,tb),0),cur);
+                        ntail=&t[*ntail].b;
+                    }
+                    return make_hcom(hrs.a,hrs.b,out_ty,nsys,ncap);
+                }
                 unsigned arity=0;
                 while(t[v].k==APP) {
                     if(arity>=FIELDS) return x;
@@ -356,10 +386,29 @@ static Id reduce_coe(Id x,unsigned d) {
                 bool ours=false;
                 for(unsigned j=0;j<g->nctors;j++)
                     if(g->ctors[j]==t[v].b && g->ctor_owner[j]==sd->sort_pos) { ours=true; break; }
-                if(!ours || data[t[v].b].fields!=arity) return x;
+                Data *c=&data[t[v].b];
+                unsigned off=c->ndim ? sd->nparam : 0;
+                if(!ours || off+c->fields!=arity) return x;
                 Id fargs[FIELDS], fillers[FIELDS];
-                for(unsigned i=0;i<arity;i++) fargs[i]=cargs_rev[arity-1-i];
-                return coerce_ctor_fields(r,s,lhead,sd,lvlchain,largs,v,fargs,d,fillers,node_hint[x]);
+                for(unsigned i=0;i<c->fields;i++) fargs[i]=cargs_rev[arity-1-off-i];
+                Id rebuilt=coerce_ctor_fields(r,s,lhead,sd,lvlchain,largs,v,fargs,d,fillers,node_hint[x]);
+                if(!c->boundary) return rebuilt;
+                /* CH Lemma 6.17: backward fhcom s r correction along original faces. */
+                Id ps_s[FIELDS];
+                for(unsigned j=0;j<sd->nparam;j++) ps_s[j]=instantiate(largs[j],s);
+                Id out_ty=build_sort_app(lhead,sd,lvlchain,ps_s,NULL);
+                Id line_1=walk(line,1,false,1,d+1);
+                Id s1=walk(s,0,false,1,d+1);
+                Id csys=0, *ctail=&csys;
+                for(Id cur=c->boundary;cur;cur=t[cur].b) {
+                    Term pb=t[t[cur].a];
+                    Id phi_sub=subst_params_fields(pb.a,c->fields,largs,sd->nparam,fargs);
+                    Id m_z=subst_params_fields(pb.b,c->fields,largs,sd->nparam,fillers);
+                    Id tb=make_coe(var(0),s1,line_1,m_z);
+                    *ctail=copy_hint(node(HCOM_SYS,node(ENDS,phi_sub,tb),0),cur);
+                    ctail=&t[*ctail].b;
+                }
+                return make_hcom(s,r,out_ty,csys,rebuilt);
             }
             /* Indexed family (CH Fig. 8):
                coe r s (z. X ps(z) e(z)) v ->

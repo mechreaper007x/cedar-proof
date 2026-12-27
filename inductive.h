@@ -20,6 +20,8 @@ typedef struct {
     Id reclabel[FIELDS];
     unsigned group_id;
     unsigned sort_pos;
+    unsigned ndim;
+    Id boundary;
 } Data;
 static Data data[DEFINITIONS];
 typedef struct {
@@ -87,6 +89,31 @@ static bool mentions_group(Id x,MutualGroup *g,unsigned d) {
     if(e.k!=LAM && mentions_group(e.a,g,d+1)) return true;
     return mentions_group(e.b,g,d+1);
 }
+static bool mentions_ctor_from(Id x,MutualGroup *g,unsigned min_ci,unsigned d) {
+    step(d);
+    if(!x) return false;
+    Term e=t[x];
+    if(e.k==CTOR) {
+        for(unsigned ci=min_ci;ci<g->nctors;ci++) if(g->ctors[ci]==e.b) return true;
+        return false;
+    }
+    if((e.k==ROW || e.k==REC) && !e.a) return false;
+    if(e.k==CUBE || e.k==PLAM) return mentions_ctor_from(e.b,g,min_ci,d+1);
+    if(e.k==FIELD || e.k==PROJ) return mentions_ctor_from(e.a,g,min_ci,d+1);
+    if(e.k==LAPPLY) return mentions_ctor_from(e.a,g,min_ci,d+1) || mentions_ctor_from(e.b,g,min_ci,d+1);
+    if(e.k==COF_TOP || e.k==COF_BOT) return false;
+    if(e.k==COF_EQ || e.k==COF_AND || e.k==COF_OR) return mentions_ctor_from(e.a,g,min_ci,d+1) || mentions_ctor_from(e.b,g,min_ci,d+1);
+    if(e.k==COE || e.k==FCOE || e.k==TCOE || e.k==HCOM || e.k==HCOM_SYS || e.k==BOX || e.k==BOX_SYS || e.k==CAP || e.k==VTYPE || e.k==VIN || e.k==VPROJ)
+        return mentions_ctor_from(e.a,g,min_ci,d+1) || mentions_ctor_from(e.b,g,min_ci,d+1);
+    if(e.k==ELIM) return mentions_ctor_from(e.a,g,min_ci,d+1);
+    if(e.k==U || e.k>=POINT) return false;
+    if(e.k==LAM && (e.a&3u)==DOM_PROOF) {
+        Term pb=t[e.b];
+        return mentions_ctor_from(pb.a,g,min_ci,d+1) || mentions_ctor_from(pb.b,g,min_ci,d+1);
+    }
+    if(e.k!=LAM && mentions_ctor_from(e.a,g,min_ci,d+1)) return true;
+    return mentions_ctor_from(e.b,g,min_ci,d+1);
+}
 static unsigned rec_field_group(Id dom,MutualGroup *g,Id *target,unsigned *target_pos) {
     unsigned k=0;
     while(t[dom].k==PI) { dom=t[dom].b; ++k; }
@@ -122,7 +149,7 @@ static Id lift_ctor_under(Id x,Data *c,MutualGroup *g,unsigned envFields,unsigne
         unsigned shift;
         if(mode==0) shift=recBenv-rec_before_group(c,g,e);
         else if(mode==1) shift=1+recBenv-rec_before_group(c,g,e);
-        else shift=recTotal-rec_before_group(c,g,e)-(recursive_field_group(c,g,e)?1u:0u);
+        else shift=recTotal-rec_before_group(c,g,e);
         if(i==0) {
             if(shift) { bound[nseg]=under; inc[nseg]=shift; ++nseg; }
         } else if(shift>prevShift) {
@@ -159,6 +186,61 @@ static Id subst_params_fields(Id x,unsigned envFields,Id *params,unsigned nparam
    each recursive field (possibly targeting another sort in the group)
    followed by its induction hypothesis at the target sort's motive and
    indices. */
+/* Dependent boundary interpretation (CH Def. 6.24) for branch_group:
+   plain terms lift via lift_ctor_under(..., mode=2), recursive field
+   variables map to their induction hypotheses, and earlier constructors
+   map to their method variables applied to term args + dependent args. */
+static Id bdry_dep(Id m,Data *c,MutualGroup *g,unsigned nparam,unsigned nterm,unsigned previous,unsigned env_under,unsigned d) {
+    step(d);
+    if(!m) return 0;
+    unsigned slots=nterm+rec_before_group(c,g,nterm);
+    unsigned M=g->nsorts;
+    Term e=t[m];
+    if(e.k==VAR) {
+        if(e.a<env_under) return m;
+        unsigned rel=e.a-env_under;
+        if(rel<nterm) {
+            unsigned f=nterm-1-rel;
+            unsigned pos=f+rec_before_group(c,g,f);
+            if(recursive_field_group(c,g,f)) return var(env_under+slots-1-(pos+1));
+            return var(env_under+slots-1-pos);
+        }
+        return var(env_under+slots+previous+M+(rel-nterm));
+    }
+    if(e.k==APP || e.k==CTOR || e.k==LAPPLY) {
+        Id args[2*FIELDS], hd=0;
+        unsigned n=appl_args(m,args,2*FIELDS,&hd,NULL);
+        if(t[hd].k==CTOR) {
+            unsigned cj=previous;
+            for(unsigned j=0;j<previous;j++) if(g->ctors[j]==t[hd].b) { cj=j; break; }
+            if(cj<previous) {
+                Data *c2=&data[g->ctors[cj]];
+                unsigned c2term=c2->fields-c2->ndim;
+                unsigned off=c2->ndim ? nparam : 0;
+                if(n==off+c2->fields) {
+                    Id res=var(env_under+slots+(previous-1-cj));
+                    for(unsigned f2=0;f2<c2term;f2++) {
+                        res=app(res,lift_ctor_under(args[off+f2],c,g,nterm,previous,2,env_under));
+                        if(recursive_field_group(c2,g,f2))
+                            res=app(res,bdry_dep(args[off+f2],c,g,nparam,nterm,previous,env_under,d+1));
+                    }
+                    if(c2->ndim==1) {
+                        res=node(AT,res,lift_ctor_under(args[off+c2term],c,g,nterm,previous,2,env_under));
+                    } else if(c2->ndim>1) {
+                        Id coords=0;
+                        for(unsigned k=c2->ndim;k;k--)
+                            coords=node(ENDS,lift_ctor_under(args[off+c2term+k-1],c,g,nterm,previous,2,env_under),coords);
+                        res=node(AT,res,coords);
+                    }
+                    return res;
+                }
+            }
+        }
+        if(e.k==APP) return app(bdry_dep(e.a,c,g,nparam,nterm,previous,env_under,d+1),lift_ctor_under(e.b,c,g,nterm,previous,2,env_under));
+    }
+    if(e.k==LAM) return node(LAM,e.a,bdry_dep(e.b,c,g,nparam,nterm,previous,env_under+1,d+1));
+    return lift_ctor_under(m,c,g,nterm,previous,2,env_under);
+}
 static Id branch_group(MutualGroup *g,unsigned ci) {
     Id ctor=globals[g->ctors[ci]];
     Data *c=&data[g->ctors[ci]];
@@ -166,19 +248,48 @@ static Id branch_group(MutualGroup *g,unsigned ci) {
     Data *owner_s=&data[g->sorts[owner_pos]];
     unsigned M=g->nsorts;
     unsigned nparam=owner_s->nparam, nindex=owner_s->nindex;
-    unsigned total=c->fields;
+    unsigned ndim=c->ndim;
+    unsigned total=c->fields-ndim;
     unsigned slots=total+rec_before_group(c,g,total);
     unsigned previous=ci;
-    Id result=var((M-1-owner_pos)+previous+slots);
+    Id result;
     Id rargs[2*FIELDS];
     Id rhead;
     appl_args(c->result,rargs,2*FIELDS,&rhead,NULL);
-    for(unsigned m=0;m<nindex;m++)
-        result=app(result,lift_ctor_under(rargs[nparam+m],c,g,total,previous,2,0));
-    Id value=ctor;
-    for(unsigned f=0;f<total;f++)
-        value=app(value,var(slots-1-(f+rec_before_group(c,g,f))));
-    result=app(result,value);
+    if(ndim==1) {
+        /* 1D path constructor: PathP (i. P ē (c ps x̄ i)) m0ᴰ m1ᴰ. */
+        Id mot_line=var((M-1-owner_pos)+previous+slots+1);
+        for(unsigned m=0;m<nindex;m++)
+            mot_line=app(mot_line,lift_ctor_under(rargs[nparam+m],c,g,total,previous,2,1));
+        Id cval=ctor;
+        for(unsigned p=0;p<nparam;p++) cval=app(cval,var(slots+previous+M+nparam-1-p+1));
+        for(unsigned f=0;f<total;f++)
+            cval=app(cval,var(1+slots-1-(f+rec_before_group(c,g,f))));
+        cval=app(cval,var(0));
+        mot_line=app(mot_line,cval);
+        Id m0=0, m1=0;
+        for(Id cur=c->boundary;cur;cur=t[cur].b) {
+            Term pb=t[t[cur].a];
+            Id phi=pb.a, body=pb.b;
+            if(t[phi].k==COF_EQ) {
+                Id a=t[phi].a, b=t[phi].b;
+                int side=-1;
+                if(t[a].k==VAR && t[a].a==0 && t[b].k==POINT && t[b].a<=1) side=(int)t[b].a;
+                else if(t[b].k==VAR && t[b].a==0 && t[a].k==POINT && t[a].a<=1) side=(int)t[a].a;
+                if(side==0) m0=bdry_dep(instantiate(body,node(POINT,0,0)),c,g,nparam,total,previous,0,0);
+                else if(side==1) m1=bdry_dep(instantiate(body,node(POINT,1,0)),c,g,nparam,total,previous,0,0);
+            }
+        }
+        result=node(PATH,mot_line,node(ENDS,m0,m1));
+    } else {
+        result=var((M-1-owner_pos)+previous+slots);
+        for(unsigned m=0;m<nindex;m++)
+            result=app(result,lift_ctor_under(rargs[nparam+m],c,g,total,previous,2,0));
+        Id value=ctor;
+        for(unsigned f=0;f<total;f++)
+            value=app(value,var(slots-1-(f+rec_before_group(c,g,f))));
+        result=app(result,value);
+    }
     for(unsigned ff=total;ff--;) {
         unsigned f=ff;
         Id target=0;
@@ -353,6 +464,46 @@ static Id reduce_case(Id x,unsigned d) {
         node_hint[c]=0xFFFEu;
         return c;
     }
+    if(t[v].k==HCOM) {
+        /* CH Fig. 9: elim ps P m ē (hcom r s (X ps ē) [ψ -> y. u] cap) ->
+           hcom r s (P ē (hcom r s ...))
+             [ψ -> y. coe y s (z. P ē (hcom r z ...)) (elim ps P m ē u)]
+             (coe r s (z. P ē (hcom r z ...)) (elim ps P m ē cap)) */
+        Term rs=t[t[v].a], a_sc=t[t[v].b], sc=t[a_sc.b];
+        Id r=rs.a, s_dim=rs.b, hty=a_sc.a, hsys=sc.a, hcap=sc.b;
+        Id mot=eargs[s->nparam+tpos];
+        Id out_ty=mot;
+        for(unsigned m=0;m<s->nindex;m++) out_ty=app(out_ty,eargs[s->nparam+M+B+m]);
+        out_ty=app(out_ty,v);
+        /* Build motive line z. P ē (hcom r z hty hsys hcap) under k extra binders. */
+        Id mot_1=walk(mot,0,false,1,d+1);
+        for(unsigned m=0;m<s->nindex;m++) mot_1=app(mot_1,walk(eargs[s->nparam+M+B+m],0,false,1,d+1));
+        Id h_z=node(HCOM,node(ENDS,walk(r,0,false,1,d+1),var(0)),
+            node(ENDS,walk(hty,0,false,1,d+1),node(ENDS,walk(hsys,0,false,1,d+1),walk(hcap,0,false,1,d+1))));
+        mot_1=app(mot_1,h_z);
+        Id ecap=fn;
+        for(unsigned m=0;m<s->nindex;m++) ecap=app(ecap,eargs[s->nparam+M+B+m]);
+        ecap=app(ecap,hcap);
+        Id cap_out=node(COE,node(ENDS,r,s_dim),node(ENDS,mot_1,ecap));
+        node_hint[cap_out]=0xFFFEu;
+        Id osys=0, *otail=&osys;
+        for(Id cur=hsys;cur;cur=t[cur].b) {
+            Term pb=t[t[cur].a];
+            Id mot_2=walk(mot,0,false,2,d+1);
+            for(unsigned m=0;m<s->nindex;m++) mot_2=app(mot_2,walk(eargs[s->nparam+M+B+m],0,false,2,d+1));
+            Id h_z2=node(HCOM,node(ENDS,walk(r,0,false,2,d+1),var(0)),
+                node(ENDS,walk(hty,0,false,2,d+1),node(ENDS,walk(hsys,0,false,2,d+1),walk(hcap,0,false,2,d+1))));
+            mot_2=app(mot_2,h_z2);
+            Id eu=walk(fn,0,false,1,d+1);
+            for(unsigned m=0;m<s->nindex;m++) eu=app(eu,walk(eargs[s->nparam+M+B+m],0,false,1,d+1));
+            eu=app(eu,pb.b);
+            Id tb=node(COE,node(ENDS,var(0),walk(s_dim,0,false,1,d+1)),node(ENDS,mot_2,eu));
+            node_hint[tb]=0xFFFEu;
+            *otail=copy_hint(node(HCOM_SYS,node(ENDS,pb.a,tb),0),cur);
+            otail=&t[*otail].b;
+        }
+        return node(HCOM,node(ENDS,r,s_dim),node(ENDS,out_ty,node(ENDS,osys,cap_out)));
+    }
     unsigned arity=0;
     while(t[v].k==APP) {
         if(arity==FIELDS) return x;
@@ -364,17 +515,19 @@ static Id reduce_case(Id x,unsigned d) {
     for(unsigned j=0;j<B;j++) if(g->ctors[j]==t[v].b) { ci=j; break; }
     if(ci>=B || g->ctor_owner[ci]!=tpos) return x;
     Data *c=&data[t[v].b];
-    if(c->fields!=arity) return x;
-    /* Constructor arguments in field order. */
+    unsigned off=c->ndim ? s->nparam : 0;
+    if(off+c->fields!=arity) return x;
+    /* Constructor arguments in field order (skipping leading params if ndim>0). */
     Id fargs[FIELDS];
-    for(unsigned i=0;i<arity;i++) fargs[i]=args[arity-1-i];
+    for(unsigned i=0;i<c->fields;i++) fargs[i]=args[arity-1-off-i];
+    unsigned nterm=c->fields-c->ndim;
     Id chosen=fn;
     for(unsigned i=ci+1;i<B;i++) chosen=t[chosen].a;
     Id result=t[chosen].b;
     unsigned lvls[FIELDS];
     unsigned motive_lvl=0;
     bool got_levels=false;
-    for(unsigned i=0;i<arity;i++) {
+    for(unsigned i=0;i<nterm;i++) {
         Id arg=fargs[i];
         result=app(result,arg);
         Id target=0;
@@ -409,6 +562,12 @@ static Id reduce_case(Id x,unsigned d) {
             for(unsigned y=0;y<k;y++) ih=node(LAM,0,ih);
             result=app(result,ih);
         }
+    }
+    if(c->ndim==1) result=node(AT,result,fargs[nterm]);
+    else if(c->ndim>1) {
+        Id coords=0;
+        for(unsigned k=c->ndim;k;k--) coords=node(ENDS,fargs[nterm+k-1],coords);
+        result=node(AT,result,coords);
     }
     return result;
 }

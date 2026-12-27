@@ -11,6 +11,12 @@ static const char *greek[] = {
     "Α","Β","Γ","Δ","Ε","Ζ","Η","Θ","Ι","Κ","Μ","Ν","Ξ","Ο","Π","Ρ","Σ","Τ","Υ","Φ","Χ","Ψ","Ω",
     NULL
 };
+static unsigned sup_len(const char *s) {
+    if(!strncmp(s,"¹",2) || !strncmp(s,"²",2) || !strncmp(s,"³",2)) return 2;
+    if(!strncmp(s,"⁰",3) || !strncmp(s,"⁴",3) || !strncmp(s,"⁵",3) || !strncmp(s,"⁶",3) ||
+       !strncmp(s,"⁷",3) || !strncmp(s,"⁸",3) || !strncmp(s,"⁹",3) || !strncmp(s,"⁻",3)) return 3;
+    return 0;
+}
 static bool greek_at(const char *s) {
     for(unsigned i=0;greek[i];i++) if(!strncmp(s,greek[i],2)) return true;
     return false;
@@ -34,8 +40,9 @@ static void next(void) {
     else if(letter(*pos) || greek_at(pos)) {
         do {
             if(greek_at(pos) && strncmp(pos,"Υ",2)) pos+=2;
+            else if(sup_len(pos)) pos+=sup_len(pos);
             else ++pos;
-        } while(letter(*pos) || isdigit((unsigned char)*pos) || *pos=='\'' || (*pos=='-' && pos[1]!='-') || (greek_at(pos) && strncmp(pos,"Υ",2)));
+        } while(letter(*pos) || isdigit((unsigned char)*pos) || *pos=='\'' || (*pos=='-' && pos[1]!='-') || (greek_at(pos) && strncmp(pos,"Υ",2)) || sup_len(pos));
     } else if(*pos=='"') {
         ++pos;
         while(*pos && *pos!='"') {
@@ -539,7 +546,11 @@ static Id spine(unsigned env,unsigned d) {
         x=app(x,arg);
         args++;
     }
-    if(t[root].k==CTOR && args!=data[t[root].b].fields) fail("constructor arity");
+    if(t[root].k==CTOR) {
+        Data *rc=&data[t[root].b];
+        unsigned need_args=rc->ndim ? (data[t[rc->owner].b].nparam+rc->fields) : rc->fields;
+        if(args!=need_args) fail("constructor arity");
+    }
     if(take("@")) {
         Id coords=0;
         unsigned n=0;
