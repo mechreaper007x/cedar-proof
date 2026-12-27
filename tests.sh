@@ -182,3 +182,17 @@ wide_data 128 | ./cedar
 rc=0
 wide_data 129 | ./cedar || rc=$?
 test "$rc" = 1
+
+# Constructor composition preserves the order of fields.
+pair_case() {
+    cat <<EOF
+data Pair (A : Type 0) : Type 0 where
+  pair : A → A → Pair A
+law : (A : Type 0) (a b : A) (r s : 𝕀) → Path (Pair A) (hcom r s (Pair A) [] (pair a b)) (pair (hcom r s A [] $1) (hcom r s A [] $2))
+law = λ A a b (r s : 𝕀). ⟨_⟩ hcom r s (Pair A) [] (pair a b)
+EOF
+}
+pair_case a b | ./cedar
+rc=0
+pair_case b a | ./cedar || rc=$?
+test "$rc" = 1

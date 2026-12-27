@@ -826,6 +826,68 @@ static Id reduce_tcoe(Id x,unsigned d) {
     }
     return make_hcom(s,r,out_ty,csys,fc);
 }
+/* G1 for plain data. Each field has its own tube system. The domain
+   of a dependent field is a line over the earlier fillers (M5). */
+static Id compose_field(Id r,Id s,Id line,Id sys,Id cap,bool dependent,unsigned d) {
+    if(!dependent) return make_hcom(r,s,instantiate(line,s),sys,cap);
+    Id moved=0,*tail=&moved;
+    for(Id q=sys;q;q=t[q].b) {
+        Term pb=t[t[q].a];
+        Id v=make_coe(var(0),walk(s,0,false,1,d+1),walk(line,1,false,1,d+1),pb.b);
+        *tail=copy_hint(node(HCOM_SYS,node(ENDS,pb.a,v),0),q);
+        tail=&t[*tail].b;
+    }
+    return make_hcom(r,s,instantiate(line,s),moved,make_coe(r,s,line,cap));
+}
+static Id compose_plain(Id x,Id ty,Id r,Id s,Id sys,Id cap,unsigned d) {
+    Id params[2*FIELDS],sort,levels;
+    unsigned np=appl_args(ty,params,2*FIELDS,&sort,&levels);
+    if(t[sort].k!=SORT) return x;
+    Data *sd=&data[t[sort].b];
+    if(!sd->group_id || np!=sd->nparam || !is_plain_group(&groups[sd->group_id-1])) return x;
+    Id fields[2*FIELDS],ctor,cl;
+    unsigned nf=appl_args(head(cap,d+1),fields,2*FIELDS,&ctor,&cl);
+    if(t[ctor].k!=CTOR) return x;
+    Data *c=&data[t[ctor].b];
+    if(c->owner!=sort || nf!=c->fields) return x;
+    Id systems[FIELDS]={0},*tails[FIELDS];
+    for(unsigned i=0;i<nf;i++) tails[i]=&systems[i];
+    for(Id q=sys;q;q=t[q].b) {
+        Term pb=t[t[q].a];
+        unsigned env=cur_cof.env;
+        if(env>=DEPTH) fail("context limit");
+        Id old=ctx[env],args[2*FIELDS],h;
+        CofCtx saved=cof_push_env(env);
+        ctx[env]=0;
+        unsigned n=appl_args(head(pb.b,d+1),args,2*FIELDS,&h,NULL);
+        ctx[env]=old;
+        cur_cof=saved;
+        if(h!=ctor || n!=nf) return x;
+        for(unsigned i=0;i<nf;i++) {
+            *tails[i]=copy_hint(node(HCOM_SYS,node(ENDS,pb.a,args[i]),0),q);
+            tails[i]=&t[*tails[i]].b;
+        }
+    }
+    unsigned lvls[FIELDS];
+    unsigned nl=levels ? collect_levels(levels,lvls,FIELDS) : 0;
+    Id result=cl ? node(LAPPLY,ctor,cl) : ctor;
+    Id fillers[FIELDS],previous[FIELDS];
+    for(unsigned j=0;j<np;j++) params[j]=walk(params[j],0,false,1,d+1);
+    for(unsigned i=0;i<nf;i++) {
+        bool dep=i && scan_vars_set(c->domain[i],0,previous,i,d+1);
+        previous[i]=i;
+        Id line=walk(c->domain[i],np+i,false,1,d+1);
+        if(nl) line=subst_levels(line,sd->levelatom,lvls,nl,d+1);
+        line=subst_params_fields(line,i,params,np,fillers);
+        Id value=compose_field(r,s,line,systems[i],fields[i],dep,d+1);
+        result=app(result,value);
+        if(i+1<nf)
+            fillers[i]=compose_field(walk(r,0,false,1,d+1),var(0),
+                walk(line,1,false,1,d+1),walk(systems[i],0,false,1,d+1),
+                walk(fields[i],0,false,1,d+1),dep,d+1);
+    }
+    return result;
+}
 /* Reduce hcom r s A sys cap when r == s, some face holds in cur_cof,
    or A has a canonical head former. */
 static Id reduce_hcom(Id x,unsigned d) {
@@ -969,6 +1031,10 @@ static Id reduce_hcom(Id x,unsigned d) {
         Id qcap=make_cap(s0,s1,fA,fsys,cap);
         Id Q=make_hcom(r,s,fA,qsys,qcap);
         return make_box(s0,s1,fA,bsys,Q);
+    }
+    if(e.k==SORT || e.k==APP || e.k==LAPPLY) {
+        Id result=compose_plain(x,A,r,s,sys,cap,d+1);
+        if(result!=x) return result;
     }
     if(e.k==ROW || e.k==RSORT || e.k==APP || e.k==LAPPLY) {
         Id row=e.k==ROW ? A : instantiate_record(A);
