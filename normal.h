@@ -82,7 +82,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             for(unsigned i=0;i<env;i++)
                 if(!strcmp(scope[i],scope[env])) fail("shadowing in normal form");
             saved_ctx[env-base_env]=ctx[env];
-            cur_cof=cof_push_env(env);
+            (void)cof_push_env(env);
             ctx[env]=nondim_id;
             printf(" %s",scope[env++]);
             id=head(e.b,0);
@@ -124,7 +124,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
                 if(!strcmp(scope[j],scope[env])) fail("shadowing in normal form");
             if(i) putchar(' ');
             saved_ctx[env-base_env]=ctx[env];
-            cur_cof=cof_push_env(env);
+            (void)cof_push_env(env);
             ctx[env]=0;
             fputs(scope[env++],stdout);
         }

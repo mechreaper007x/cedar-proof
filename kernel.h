@@ -436,7 +436,7 @@ static bool equal(Id x,Id y,unsigned d) {
             for(unsigned i=0;i<arity && be+i<DEPTH;i++) {
                 saved_ctx[i]=ctx[be+i];
                 ctx[be+i]=is_dim ? 0 : nondim_id;
-                cur_cof=cof_push_env(be+i);
+                (void)cof_push_env(be+i);
             }
             bool ok=equal(a.b,applied,d+1);
             for(unsigned i=0;i<arity && be+i<DEPTH;i++) ctx[be+i]=saved_ctx[i];
@@ -473,7 +473,7 @@ static bool equal(Id x,Id y,unsigned d) {
         for(unsigned i=0;i<arity && be+i<DEPTH;i++) {
             saved_ctx[i]=ctx[be+i];
             ctx[be+i]=0;
-            cur_cof=cof_push_env(be+i);
+            (void)cof_push_env(be+i);
         }
         bool ok=equal(a.b,b.b,d+1);
         for(unsigned i=0;i<arity && be+i<DEPTH;i++) ctx[be+i]=saved_ctx[i];
@@ -707,7 +707,7 @@ static bool equal_type(Id a,Id b,unsigned env,unsigned d) {
             Term fa=t[t[ra].a], fb=t[t[rb].a];
             if(fa.b!=fb.b || e>=DEPTH || !equal_type(fa.a,fb.a,e,d+1)) { ok=false; break; }
             saved[e-env]=ctx[e];
-            cur_cof=cof_push_env(e);
+            (void)cof_push_env(e);
             ctx[e++]=fa.a;
             ra=t[ra].b; rb=t[rb].b;
         }
@@ -803,7 +803,6 @@ static unsigned formation(Id x,unsigned env,unsigned d) {
     return ty.a;
 }
 static void dimension(Id r,unsigned env) {
-    r=head(r,0);
     Term e=t[r];
     if(e.k!=POINT && (e.k!=VAR || e.a>=env || ctx[env-1-e.a]))
         fail("expected dimension");
@@ -877,7 +876,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         if(path.k==CUBE) {
             if(path.a!=t[x].a || path.a+1>=DEPTH-env) fail("wrong dimension count");
             CofCtx saved_cof=cur_cof;
-            for(unsigned i=0;i<=path.a;i++) { ctx[env+i]=0; cur_cof=cof_push_env(env+i); }
+            for(unsigned i=0;i<=path.a;i++) { ctx[env+i]=0; (void)cof_push_env(env+i); }
             check(t[x].b,path.b,env+path.a+1,d+1);
             cur_cof=saved_cof;
             return;
@@ -969,7 +968,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
     case CUBE: {
         if(e.a+1>=DEPTH-env) fail("cube depth");
         CofCtx saved_cof=cur_cof;
-        for(unsigned i=0;i<=e.a;i++) { ctx[env+i]=0; cur_cof=cof_push_env(env+i); }
+        for(unsigned i=0;i<=e.a;i++) { ctx[env+i]=0; (void)cof_push_env(env+i); }
         unsigned level=universe(e.b,env+e.a+1,d+1);
         cur_cof=saved_cof;
         return node(U,level,0);
@@ -1019,7 +1018,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
             for(unsigned ci=0;ci<nc;ci++) {
                 ctx[env]=0;
                 cur_cof=clauses[ci];
-                cur_cof=cof_push_env(env);
+                (void)cof_push_env(env);
                 check(pb.b,walk(ty,0,false,1,d+1),env+1,d+1);
                 cur_cof=clauses[ci];
                 Id at_r=instantiate(pb.b,rs.a);
@@ -1031,7 +1030,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
                     for(unsigned oi=0;oi<no;oi++) {
                         ctx[env]=0;
                         cur_cof=ov[oi];
-                        cur_cof=cof_push_env(env);
+                        (void)cof_push_env(env);
                         if(!equal_at(prev_body[pj],pb.b,walk(ty,0,false,1,d+1),env+1,d+1))
                             fail("hcom tube mismatch");
                     }
@@ -1074,7 +1073,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
             Id field=t[t[r].a].a;
             unsigned k=universe(field,env,d+1);
             level=level_join(level,k);
-            cur_cof=cof_push_env(env);
+            (void)cof_push_env(env);
             ctx[env++]=field;
         }
         cur_cof=saved_cof;
