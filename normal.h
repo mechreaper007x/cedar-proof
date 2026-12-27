@@ -73,12 +73,22 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         if(precedence) putchar(')');
         return;
     }
-    case ELIM:
+    case ELIM: {
         fputs("elim ",stdout);
         for(unsigned i=0;i<env;i++)
             if(!strcmp(names[e.b],scope[i])) fail("captured name while rendering");
         fputs(names[e.b],stdout);
+        Data *sd=&data[e.b];
+        Id mt=e.a;
+        for(unsigned j=0;j<sd->nparam && t[mt].k==PI;j++) mt=t[mt].b;
+        if(t[mt].k==PI) {
+            Id mdom=t[mt].a;
+            for(unsigned j=0;j<=sd->nindex && t[mdom].k==PI;j++) mdom=t[mdom].b;
+            mdom=head(mdom,0);
+            if(t[mdom].k==U && !levels[t[mdom].a].n) printf(" {%u}",levels[t[mdom].a].c);
+        }
         return;
+    }
     case CTOR: case SORT: case PARAM: case SEALED:
         for(unsigned i=0;i<env;i++)
             if(!strcmp(names[e.b],scope[i])) fail("captured name while rendering");
