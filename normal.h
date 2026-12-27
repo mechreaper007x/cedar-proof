@@ -1,14 +1,54 @@
 /* Normalize on demand while rendering. Refuse unsupported forms instead
    of substituting a placeholder that could be mistaken for a result. */
 static Name scope[DEPTH];
-/* Invert decode_name for binders and occurrences. Unquoted -- would
-   consume the rest of the line as a comment. */
+/* A bare name must be one complete lexer identifier and must not be
+   interpreted as syntax before lookup. Keep this predicate in step with
+   next(), identifier(), name(), and simple(). All other names round-trip
+   through decode_name's quoted representation. */
+static bool bare_normal_name(const char *s) {
+    static const char *const reserved[]={
+        "_","Type","in","let","the","elim","record","Sub","in_s","out_s",
+        "Ext","Path","PathP","coe","fcoe","tcoe","V","vin","vproj","box",
+        "cap","hcom","data","symbol","sealed","axiom","where","Prim",NULL
+    };
+    for(unsigned i=0;reserved[i];i++) if(!strcmp(s,reserved[i])) return false;
+    if(!strncmp(s,"λ",2) || !strncmp(s,"Υ",2)) return false;
+    static const char *const atomic[]={"ℕ","ℤ","ℓ","𝔹",NULL};
+    for(unsigned i=0;atomic[i];i++)
+        if(!strncmp(s,atomic[i],strlen(atomic[i]))) return !strcmp(s,atomic[i]);
+    const char *p=s;
+    unsigned n;
+    if(letter((unsigned char)*p)) ++p;
+    else if(greek_at(p)) p+=2;
+    else if((n=extra_letter_len(p))) p+=n;
+    else return false;
+    while(*p) {
+        if(letter((unsigned char)*p) || isdigit((unsigned char)*p) ||
+           *p=='\'' || (*p=='-' && p[1]!='-')) ++p;
+        else if(greek_at(p) && strncmp(p,"Υ",2)) p+=2;
+        else if((n=extra_letter_len(p)) || (n=sup_len(p))) p+=n;
+        else return false;
+    }
+    return true;
+}
+static size_t printed_name_len(const char *s) {
+    if(bare_normal_name(s)) return strlen(s);
+    size_t n=2;
+    for(const unsigned char *p=(const unsigned char*)s;*p;++p) {
+        unsigned c=*p;
+        if(c==1) {
+            if(p[1]=='E' && !p[2]) break;
+            if(p[1]!='0' && p[1]!='1') fail("invalid encoded name");
+            c=*++p-'0';
+        }
+        n+=(c<32 || c==127) ? (c<16 ? 5u : 6u) :
+            (c=='"' || c=='\\') ? 2u : 1u;
+    }
+    return n;
+}
+/* Invert decode_name for binders and occurrences. */
 static void fprint_name(const char *s) {
-    bool quote=!*s || isdigit((unsigned char)*s) || *s=='-' || strstr(s,"--") ||
-        !strcmp(s,"Type") || !strcmp(s,"in") || !strcmp(s,"let") ||
-        !strcmp(s,"the") || !strcmp(s,"elim");
-    for(const unsigned char *p=(const unsigned char *)s; *p; ++p)
-        if(*p<=32 || *p==127 || strchr(".\"\\():=;{}[]|@,+*",*p)) quote=true;
+    bool quote=!bare_normal_name(s);
     if(!quote) { fputs(s,stdout); return; }
     putchar('"');
     for(const unsigned char *p=(const unsigned char *)s; *p; ++p) {
@@ -48,7 +88,7 @@ static bool render_name_taken(const char *name,unsigned env) {
 }
 static void pick_type_name(Id node_id,unsigned env,const char *fallback,Name out) {
     pick_named(node_id,env,fallback,out);
-    if(!render_name_taken(out,env)) return;
+    if(!render_name_taken(out,env) && printed_name_len(out)<sizeof(Name)) return;
     for(unsigned j=0;j<=DEFINITIONS+DEPTH;j++) {
         snprintf(out,sizeof(Name),"v%u_%u",env,j);
         if(!render_name_taken(out,env)) return;
@@ -65,16 +105,16 @@ static void cof_clause_print(const CofCtx *c,unsigned env) {
             unsigned rep=cof_find((CofCtx*)c,2+lvl);
             if(rep!=2+lvl) {
                 if(!first) fputs(" ∧ ",stdout);
-                fputs(scope[lvl],stdout);
+                fprint_name(scope[lvl]);
                 fputs(" = ",stdout);
                 if(rep<2) printf("%u",rep);
-                else fputs(scope[rep-2],stdout);
+                else fprint_name(scope[rep-2]);
                 first=false;
             }
         }
         if(cof_is_assumed(c,lvl)) {
             if(!first) fputs(" ∧ ",stdout);
-            fputs(scope[lvl],stdout);
+            fprint_name(scope[lvl]);
             first=false;
         }
     }
@@ -528,7 +568,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             Id saved=ctx[env];
             CofCtx saved_cof=cof_push_env(env);
             ctx[env]=0;
-            printf("%s. ",scope[env]);
+            fprint_name(scope[env]); fputs(". ",stdout);
             render(pb.b,env+1,0,d+1);
             cur_cof=saved_cof;
             ctx[env]=saved;
@@ -561,7 +601,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             Id saved=ctx[env];
             CofCtx saved_cof=cof_push_env(env);
             ctx[env]=0;
-            printf("%s. ",scope[env]);
+            fprint_name(scope[env]); fputs(". ",stdout);
             render(bu.a,env+1,0,d+1);
             cur_cof=saved_cof;
             ctx[env]=saved;
@@ -601,7 +641,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             Id saved=ctx[env];
             CofCtx saved_cof=cof_push_env(env);
             ctx[env]=0;
-            printf("%s. ",scope[env]);
+            fprint_name(scope[env]); fputs(". ",stdout);
             render(pb.b,env+1,0,d+1);
             cur_cof=saved_cof;
             ctx[env]=saved;
@@ -626,7 +666,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         Id saved=ctx[env];
         CofCtx saved_cof=cof_push_env(env);
         ctx[env]=0;
-        printf("%s. ",scope[env]);
+        fprint_name(scope[env]); fputs(". ",stdout);
         render(ba.a,env+1,0,d+1);
         cur_cof=saved_cof;
         ctx[env]=saved;
@@ -649,7 +689,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         Id saved=ctx[env];
         CofCtx saved_cof=cof_push_env(env);
         ctx[env]=0;
-        printf("%s. ",scope[env]);
+        fprint_name(scope[env]); fputs(". ",stdout);
         render(si.a,env+1,0,d+1);
         cur_cof=saved_cof;
         ctx[env]=saved;

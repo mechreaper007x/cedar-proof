@@ -1,8 +1,9 @@
-set -eu
+set -euo pipefail
 ./cedar < examples/basic.antt
 reject() {
+  test "$#" -ge 1
   rc=0
-  printf '%s\n' "$1" "$2" | ./cedar || rc=$?
+  printf '%s\n' "$@" | ./cedar || rc=$?
   test "$rc" = 1
 }
 reject 'bad : Type 0' 'bad = Type 0'
@@ -92,14 +93,17 @@ reject 'record Bad : Type 0 where' '  T : Type 1'
 reject 'record Bad (A : Type 0) : Type 0 where' '  A : Type 0'
 reject 'record Bad : Type 0 where' $'  x : Type 0\n  x : Type 0'
 reject 'record Bad (A : Type 0) : Type 0 where' '  f : (i : 𝕀) → A'
-reject 'record P : Type 1 where
+record_types='record P : Type 1 where
   fst : Type 0
   snd : Type 0
 record Q : Type 1 where
   fst : Type 0
-  snd : Type 0
-bad : P → Q
-bad = λ q. q'
+  snd : Type 0'
+printf '%s\n' "$record_types" 'ok : P → P' 'ok = λ q. q' | ./cedar
+rc=0
+msg=$(printf '%s\n' "$record_types" 'bad : P → Q' 'bad = λ q. q' | ./cedar 2>&1) || rc=$?
+test "$rc" = 1
+[[ $msg == *': type mismatch [bad]' ]]
 reject "$(head -n7 examples/declared.antt)" 'bad : P
 bad = record {fst = true}'
 reject "$(head -n7 examples/declared.antt)" 'bad : P
@@ -332,32 +336,32 @@ EOF
 indexed_error hi 'constructor index mismatch'
 indexed_error Bit 'type mismatch'
 
-# Named dependent products and paths are rendered with their scopes intact.
-test "$(./cedar --nf depTy <<'EOF'
-depTy : (A : Type 0) (P : A → Type 0) → Type 0
-depTy = λ A P. (x : A) → P x
-EOF
-)" = 'λ A P. (x : A) → P x'
-test "$(./cedar --nf shadowTy <<'EOF'
-shadowTy : (A : Type 0) (P : A → Type 0) → A → Type 0
-shadowTy = λ A P x. (x : A) → P x
-EOF
-)" = "λ A P x. (x' : A) → P x'"
-test "$(./cedar --nf depPath <<'EOF'
-depPath : (A : 𝕀 → Type 0) → A 0 → A 1 → Type 0
-depPath = λ A a b. PathP (j. A j) a b
-EOF
-)" = 'λ A a b. PathP (j. A j) a b'
-test "$(./cedar --nf arrowTy <<'EOF'
-arrowTy : Type 0 → Type 0
-arrowTy = λ A. A → A
-EOF
-)" = 'λ A. A → A'
-test "$(./cedar --nf constPath <<'EOF'
-constPath : (A : Type 0) → A → Type 0
-constPath = λ A a. Path A a a
-EOF
-)" = 'λ A a. Path A a a'
+# Normal forms must render successfully, match expected output, and
+# reparse as the same type and form. A failed command substitution
+# must not pass the equality test.
+nf_check() {
+    local name=$1 declaration=$2 body=$3 expected=$4 actual replay
+    actual=$(printf '%s\n' "$declaration" "$name = $body" | ./cedar --nf "$name")
+    test "$actual" = "$expected"
+    replay=$(printf '%s\n' "$declaration" "$name = $actual" | ./cedar --nf "$name")
+    test "$replay" = "$expected"
+}
+nf_check depTy 'depTy : (A : Type 0) (P : A → Type 0) → Type 0' \
+    'λ A P. (x : A) → P x' 'λ A P. (x : A) → P x'
+nf_check shadowTy 'shadowTy : (A : Type 0) (P : A → Type 0) → A → Type 0' \
+    'λ A P x. (x : A) → P x' "λ A P x. (x' : A) → P x'"
+nf_check depPath 'depPath : (A : 𝕀 → Type 0) → A 0 → A 1 → Type 0' \
+    'λ A a b. PathP (j. A j) a b' 'λ A a b. PathP (j. A j) a b'
+nf_check arrowTy 'arrowTy : Type 0 → Type 0' \
+    'λ A. A → A' 'λ A. A → A'
+nf_check constPath 'constPath : (A : Type 0) → A → Type 0' \
+    'λ A a. Path A a a' 'λ A a. Path A a a'
+nf_check quotedPi 'quotedPi : (A : Type 0) (P : A → Type 0) → Type 0' \
+    'λ A P. ("Path" : A) → P "Path"' 'λ A P. ("Path" : A) → P "Path"'
+nf_check quotedPath 'quotedPath : (A : 𝕀 → Type 0) → A 0 → A 1 → Type 0' \
+    'λ A a b. PathP ("_". A "_") a b' 'λ A a b. PathP ("_". A "_") a b'
+nf_check quotedOp 'quotedOp : (A : Type 0) (P : A → Type 0) → Type 0' \
+    'λ A P. ("→" : A) → P "→"' 'λ A P. ("→" : A) → P "→"'
 reject 'data Bit : Type 0 where
   low : Bit
   high : Bit' 'bad : PathP (i. Bit) low high
