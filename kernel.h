@@ -469,7 +469,16 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         check(t[x].b,p.b,env+1,d+1);
     } else if(!equal(infer(x,env,d+1),expected,0)) {
         Id inf=infer(x,env,d+1);
-        fprintf(stderr,"debug generic: x-kind=%d x-a=%u inf=%u(k%d,a%u,b%u) infa=(k%d,a%u,b%u) exp=%u(k%d,a%u,b%u) expa=(k%d,a%u,b%u) infb=(k%d,a%u,b%u) expb=(k%d,a%u,b%u)\n",t[x].k,t[x].a,inf,t[inf].k,t[inf].a,t[inf].b,t[t[inf].a].k,t[t[inf].a].a,t[t[inf].a].b,expected,t[expected].k,t[expected].a,t[expected].b,t[t[expected].a].k,t[t[expected].a].a,t[t[expected].a].b,t[t[inf].b].k,t[t[inf].b].a,t[t[inf].b].b,t[t[expected].b].k,t[t[expected].b].a,t[t[expected].b].b);
+        fprintf(stderr,"debug generic: x-kind=%d x-a=%u\n",t[x].k,t[x].a);
+        for(unsigned rep=0;rep<2;rep++) {
+            Id cur=rep?expected:inf;
+            fprintf(stderr," spine%u:",rep);
+            while(t[cur].k==APP || t[cur].k==LAPPLY) {
+                if(t[cur].k==LAPPLY) { fprintf(stderr," [LAPPLY b=%u(k%d,a%u,b%u) ba=(k%d,a%u)]",t[cur].b,t[t[cur].b].k,t[t[cur].b].a,t[t[cur].b].b,t[t[t[cur].b].a].k,t[t[t[cur].b].a].a); cur=t[cur].a; }
+                else { fprintf(stderr," [APP arg k%d a%u]",t[t[cur].b].k,t[t[cur].b].a); cur=t[cur].a; }
+            }
+            fprintf(stderr," head k%d a%u b%u\n",t[cur].k,t[cur].a,t[cur].b);
+        }
         fail("type mismatch generic");
     }
 }
