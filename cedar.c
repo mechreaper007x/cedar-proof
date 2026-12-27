@@ -37,7 +37,7 @@ static void next(void) {
     else if(letter(*pos) || isdigit((unsigned char)*pos)) {
         do { ++pos; } while(letter(*pos) || isdigit((unsigned char)*pos));
     } else if(strchr("():=.{};@[]|+",*pos)) ++pos;
-    else fail("unsupported token");
+    else { fprintf(stderr,"debug lexer byte=%02x rest=%.20s\n",(unsigned char)*pos,pos); fail("unsupported token"); }
     size_t n=(size_t)(pos-start);
     if(n>=sizeof tok) fail("token too long");
     memcpy(tok,start,n);
