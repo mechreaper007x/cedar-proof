@@ -17,6 +17,38 @@ static void pick_named(Id node_id,unsigned env,const char *fallback,Name out) {
 static void pick_dim_name(Id node_id,unsigned env,Name out) {
     pick_named(node_id,env,"z",out);
 }
+static void cof_clause_print(const CofCtx *c,unsigned env) {
+    bool first=true;
+    for(unsigned lvl=0;lvl<env && lvl<DEPTH;lvl++) {
+        if(!ctx[lvl]) {
+            unsigned rep=cof_find((CofCtx*)c,2+lvl);
+            if(rep!=2+lvl) {
+                if(!first) fputs(" ∧ ",stdout);
+                fputs(scope[lvl],stdout);
+                fputs(" = ",stdout);
+                if(rep<2) printf("%u",rep);
+                else fputs(scope[rep-2],stdout);
+                first=false;
+            }
+        }
+        if(cof_is_assumed(c,lvl)) {
+            if(!first) fputs(" ∧ ",stdout);
+            fputs(scope[lvl],stdout);
+            first=false;
+        }
+    }
+    if(first) fputs("⊤",stdout);
+}
+static Id cof_dim_rep(Id x,unsigned env) {
+    x=head(x,0);
+    if(t[x].k==VAR && x && t[x].a<env && !ctx[env-1-t[x].a] && cur_cof.active && cur_cof.env==env) {
+        unsigned lvl=env-1-t[x].a;
+        unsigned rep=cof_find(&cur_cof,2+lvl);
+        if(rep<2) return node(POINT,rep,0);
+        if(rep!=2+lvl) return var(env-1-(rep-2));
+    }
+    return x;
+}
 static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
     step(d);
     for(;;) {
@@ -54,27 +86,69 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         if(precedence) putchar('(');
         fputs("λ",stdout);
         if((e.a&3u)==DOM_DIM) {
-            step(d);
-            if(env>=DEPTH) fail("unsupported normal binder");
-            if(e.a>>2) strcpy(scope[env],labels[(e.a>>2)-1]);
-            else snprintf(scope[env],sizeof(Name),"v%u",env);
-            for(unsigned i=0;i<env;i++)
-                if(!strcmp(scope[i],scope[env])) fail("shadowing in normal form");
-            Id saved=ctx[env];
-            CofCtx saved_cof=cof_push_env(env);
-            ctx[env]=0;
-            printf(" (%s : 𝕀). ",scope[env++]);
-            render(e.b,env,0,d+1);
+            Id saved_ctx[DEPTH];
+            CofCtx saved_cof=cur_cof;
+            unsigned base_env=env;
+            while(e.k==LAM && (e.a&3u)==DOM_DIM) {
+                step(d);
+                if(env>=DEPTH) fail("unsupported normal binder");
+                if(e.a>>2) strcpy(scope[env],labels[(e.a>>2)-1]);
+                else snprintf(scope[env],sizeof(Name),"v%u",env);
+                for(unsigned i=0;i<env;i++)
+                    if(!strcmp(scope[i],scope[env])) fail("shadowing in normal form");
+                saved_ctx[env-base_env]=ctx[env];
+                (void)cof_push_env(env);
+                ctx[env]=0;
+                printf(" (%s : 𝕀)",scope[env++]);
+                id=head(e.b,0);
+                e=t[id];
+            }
+            fputs(". ",stdout);
+            render(id,env,0,d+1);
             cur_cof=saved_cof;
-            ctx[--env]=saved;
+            while(env>base_env) { --env; ctx[env]=saved_ctx[env-base_env]; }
             if(precedence) putchar(')');
             return;
         }
-        if((e.a&3u)==DOM_PROOF) fail("unsupported normal form");
+        if((e.a&3u)==DOM_PROOF) {
+            Id lphi=t[e.b].a, lbody=t[e.b].b;
+            fputs(" [",stdout);
+            render(lphi,env,0,d+1);
+            fputs("]. ",stdout);
+            unsigned cmark=cof_used;
+            CofCtx saved_cof=cur_cof;
+            Id saved_ctx=ctx[env];
+            CofCtx *clauses=cof_alloc(MAX_DNF);
+            unsigned nc=cof_dnf(&saved_cof,lphi,env,clauses,MAX_DNF,d+1);
+            ctx[env]=nondim_id;
+            if(nc==0) {
+                fputs("[]",stdout);
+            } else if(nc==1) {
+                cur_cof=clauses[0];
+                (void)cof_push_env(env);
+                render(lbody,env+1,0,d+1);
+            } else {
+                putchar('[');
+                for(unsigned ci=0;ci<nc;ci++) {
+                    if(ci) fputs(" | ",stdout);
+                    cof_clause_print(&clauses[ci],env);
+                    fputs(" ↦ ",stdout);
+                    cur_cof=clauses[ci];
+                    (void)cof_push_env(env);
+                    render(lbody,env+1,0,d+1);
+                }
+                putchar(']');
+            }
+            ctx[env]=saved_ctx;
+            cur_cof=saved_cof;
+            cof_used=cmark;
+            if(precedence) putchar(')');
+            return;
+        }
         Id saved_ctx[DEPTH];
         CofCtx saved_cof=cur_cof;
         unsigned base_env=env;
-        while(e.k==LAM && (e.a&3u)==DOM_TERM) {
+        while(e.k==LAM && ((e.a&3u)==DOM_TERM || (e.a&3u)==DOM_COF)) {
             step(d);
             if(env>=DEPTH) fail("unsupported normal binder");
             if(e.a>>2) strcpy(scope[env],labels[(e.a>>2)-1]);
@@ -119,7 +193,12 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             step(d);
             if(env>=DEPTH) fail("normal binder limit");
             if(e.k==PLAM && e.a==0 && node_hint[id]) pick_dim_name(id,env,scope[env]);
-            else if(i<18) snprintf(scope[env],sizeof(Name),"%c",'i'+(int)i);
+            else if(e.k==PLAM && e.a==0) {
+                bool i_taken=false;
+                for(unsigned j=0;j<env;j++) if(!strcmp(scope[j],"i")) { i_taken=true; break; }
+                if(i_taken) pick_named(id,env,"x",scope[env]);
+                else strcpy(scope[env],"i");
+            } else if(i<18) snprintf(scope[env],sizeof(Name),"%c",'i'+(int)i);
             else snprintf(scope[env],sizeof(Name),"i%u",i);
             for(unsigned j=0;j<env;j++)
                 if(!strcmp(scope[j],scope[env])) fail("shadowing in normal form");
@@ -205,10 +284,27 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         return;
     case COF_TOP: fputs("⊤",stdout); return;
     case COF_BOT: fputs("⊥",stdout); return;
-    case COF_EQ:
-        render(e.a,env,2,d+1);
+    case STAR: fputc('*',stdout); return;
+    case COF_EQ: {
+        Id ra=cof_dim_rep(e.a,env), rb=cof_dim_rep(e.b,env);
+        if(t[ra].k==POINT && t[rb].k==VAR && t[ra].a==0) { Id tmp=ra; ra=rb; rb=tmp; }
+        if(precedence>1) putchar('(');
+        render(ra,env,2,d+1);
         fputs(" = ",stdout);
-        render(e.b,env,2,d+1);
+        render(rb,env,2,d+1);
+        if(precedence>1) putchar(')');
+        return;
+    }
+    case SYS:
+        putchar('[');
+        for(Id cur=id;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
+            if(cur!=id) fputs(" | ",stdout);
+            Term pb=t[t[cur].a];
+            render(pb.a,env,0,d+1);
+            fputs(" ↦ ",stdout);
+            render(pb.b,env,0,d+1);
+        }
+        putchar(']');
         return;
     case COF_AND:
         render(e.a,env,1,d+1);
@@ -331,9 +427,9 @@ static void print_nf(const char *key) {
         unsigned env=0;
         memset(ctx,0,sizeof ctx);
         Term e=t[id];
-        if(e.k==LAM && (e.a&3u)==DOM_TERM) {
+        if(e.k==LAM && ((e.a&3u)==DOM_TERM || (e.a&3u)==DOM_COF)) {
             fputs("λ",stdout);
-            while(e.k==LAM && (e.a&3u)==DOM_TERM) {
+            while(e.k==LAM && ((e.a&3u)==DOM_TERM || (e.a&3u)==DOM_COF)) {
                 step(0);
                 if(env>=DEPTH) fail("unsupported normal binder");
                 if(e.a>>2) strcpy(scope[env],labels[(e.a>>2)-1]);
@@ -344,7 +440,8 @@ static void print_nf(const char *key) {
                 if(ty) {
                     Id hty=head(ty,0);
                     if(t[hty].k==PI) {
-                        dom=t[t[hty].a].k==INTERVAL ? 0 : t[hty].a;
+                        enum DomSort ds=dom_sort(t[hty].a);
+                        dom=(ds==DOM_DIM) ? 0 : t[hty].a;
                         ty=t[hty].b;
                     } else ty=0;
                 }

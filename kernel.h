@@ -695,14 +695,20 @@ static Id endpoint_step(Id x,unsigned env,unsigned d) {
         if(cof_entails(&cur_cof,pu.a,env)) return pu.b;
         return x;
     }
-    if(t[x].k!=AT || t[t[x].b].k!=POINT) return x;
+    if(t[x].k!=AT) return x;
+    Id r=t[x].b;
+    if(t[r].k==ENDS) return x;
+    int side=-1;
+    if(cof_dims_equal(&cur_cof,r,node(POINT,0,0),env)) side=0;
+    else if(cof_dims_equal(&cur_cof,r,node(POINT,1,0),env)) side=1;
+    if(side<0) return x;
     Id pty=synth_neutral(t[x].a,env,d+1);
     if(!pty) return x;
     Term path=t[head(pty,d+1)];
     if(path.k!=PATH) return x;
     Term ends=t[path.b];
-    Id side=t[t[x].b].a ? ends.b : ends.a;
-    return side ? side : x;
+    Id end_val=side ? ends.b : ends.a;
+    return end_val ? end_val : x;
 }
 static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d);
 /* Decompose two matching neutral spines (APP with same head, or PROJ
