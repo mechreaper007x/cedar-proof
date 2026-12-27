@@ -1,0 +1,12 @@
+data Bool : Type 0 where
+  yes : Bool
+  no : Bool
+data List (A : Type 0) : Type 0 where
+  nil : List A
+  cons : A → List A → List A
+single : (A : Type 0) → A → List A
+single = λ A a. cons a nil
+headOr : (A : Type 0) → A → List A → A
+headOr = λ A fallback xs. elim List {0} A (λ _. A) fallback (λ x _ _. x) xs
+witness : Path Bool (headOr Bool no (single Bool yes)) yes
+witness = ⟨_⟩ yes

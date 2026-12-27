@@ -132,6 +132,31 @@ static unsigned universe(Id x,unsigned env,unsigned d) {
 static void check(Id x,Id expected,unsigned env,unsigned d) {
     step(d);
     if(env>=DEPTH) fail("context limit");
+    /* Point constructors do not spell their uniform parameter. Recover
+       it from the expected sort. Never synthesize it as a free variable. */
+    if(t[x].k==APP || t[x].k==CTOR) {
+        Id ctor=x, args[FIELDS];
+        unsigned n=0;
+        while(t[ctor].k==APP && n<FIELDS) {
+            args[n++]=t[ctor].b;
+            ctor=t[ctor].a;
+        }
+        if(t[ctor].k==CTOR) {
+            Data *c=&data[t[ctor].b];
+            Id owner=c->owner;
+            if(data[t[owner].b].parameter) {
+                Id want=head(expected,0);
+                if(t[want].k!=APP || t[want].a!=owner || n!=c->fields)
+                    fail("type mismatch");
+                for(unsigned k=0;k<n;k++) {
+                    Id field=c->domain[k];
+                    Id ty=field==owner ? want : field ? field : t[want].b;
+                    check(args[n-1-k],ty,env,d+1);
+                }
+                return;
+            }
+        }
+    }
     if(t[x].k==PLAM) {
         Term path=t[head(expected,0)];
         if(path.k!=PATH) fail("expected path type");
@@ -175,7 +200,10 @@ static Id infer(Id x,unsigned env,unsigned d) {
     if(env>=DEPTH) fail("context limit");
     Term e=t[x];
     switch(e.k) {
-    case PARAM: case SORT: case CTOR: case ELIM: case GLOBAL: return e.a;
+    case CTOR:
+        if(data[t[data[e.b].owner].b].parameter) fail("constructor needs expected type");
+        return e.a;
+    case PARAM: case SORT: case ELIM: case GLOBAL: return e.a;
     case ENDS: case POINT: case PLAM: fail("invalid interval term");
     case PATH: {
         ctx[env]=0;
@@ -406,7 +434,7 @@ static Id spine(unsigned env,unsigned d) {
         args++;
     }
     if(t[root].k==CTOR && args!=data[t[root].b].fields) fail("constructor arity");
-    if(t[root].k==ELIM && args!=data[t[root].b].cases+2) fail("eliminator arity");
+    if(t[root].k==ELIM && args!=data[t[root].b].cases+2+(data[t[root].b].parameter!=0)) fail("eliminator arity");
     if(take("@")) {
         Id r;
         if(is("0") || is("1")) r=node(POINT,number(),0);

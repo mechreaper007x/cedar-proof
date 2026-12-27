@@ -1,8 +1,9 @@
-/* First-order inductive families with no indices or parameters.
-   Only closed fields, with direct self recursion, are admitted. */
+/* Closed fields, one optional uniform type parameter, direct recursion.
+   A zero domain denotes the uniform parameter. The sort id denotes self. */
 enum { CASES=64, FIELDS=32 };
 typedef struct {
     unsigned first, cases, fields;
+    Id parameter, owner;
     Id domain[FIELDS];
 } Data;
 static Data data[DEFINITIONS];
@@ -19,7 +20,13 @@ static Id branch(Id sort, Id ctor, unsigned previous) {
     unsigned n=0, offsets[FIELDS];
     for(unsigned j=0;j<c->fields;j++) {
         offsets[j]=n;
-        domains[n++]=c->domain[j];
+        Id field=c->domain[j];
+        if(data[t[sort].b].parameter) {
+            Id param=var(previous+n+1);
+            if(!field) field=param;
+            else if(field==sort) field=app(sort,param);
+        }
+        domains[n++]=field;
         if(c->domain[j]==sort) {
             domains[n]=app(var(previous+n),var(0));
             ++n;
@@ -33,12 +40,14 @@ static Id branch(Id sort, Id ctor, unsigned previous) {
 }
 static Id eliminator(Id sort,unsigned level) {
     Data *s=&data[t[sort].b];
-    Id type=pi(sort,app(var(s->cases+1),var(0)));
+    Id input=s->parameter ? app(sort,var(s->cases+1)) : sort;
+    Id type=pi(input,app(var(s->cases+1),var(0)));
     for(unsigned k=s->cases;k;k--) {
         Id ctor=globals[s->first+k-1];
         type=pi(branch(sort,ctor,k-1),type);
     }
-    type=pi(pi(sort,node(U,level,0)),type);
+    type=pi(pi(s->parameter ? app(sort,var(0)) : sort,node(U,level,0)),type);
+    if(s->parameter) type=pi(s->parameter,type);
     return node(ELIM,type,t[sort].b);
 }
 
@@ -49,12 +58,12 @@ static Id reduce_case(Id x,unsigned d) {
     Id fn=t[x].a, base=fn;
     unsigned n=0;
     while(t[base].k==APP) {
-        if(++n>CASES+1) return x;
+        if(++n>CASES+2) return x;
         base=t[base].a;
     }
     if(t[base].k!=ELIM) return x;
     Data *s=&data[t[base].b];
-    if(n!=s->cases+1) return x;
+    if(n!=s->cases+1+(s->parameter!=0)) return x;
     Id v=head(t[x].b,d+1), args[FIELDS];
     unsigned arity=0;
     while(t[v].k==APP) {

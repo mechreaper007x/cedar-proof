@@ -61,3 +61,11 @@ reject "$(head -n3 examples/products.antt)" 'bad : (a : Bit) × (b : Bit) → Bi
 bad = λ _. low'
 reject "$(head -n3 examples/products.antt)" 'bad : (A : Type 0) × A → A
 bad = λ p. p.1'
+./cedar < examples/list.antt
+reject "$(head -n6 examples/list.antt)" 'bad : List Bool
+bad = cons nil nil'
+reject "$(head -n3 examples/list.antt)" 'data List (A : Type 0) : Type 0 where
+  nil : List Bool'
+reject "$(head -n3 examples/list.antt)" 'data List (A : Type 0) : Type 0 where
+  cons : A → List Bool → List A'
+reject 'data Large (A : Type 1) : Type 0 where' '  box : A → Large A'
