@@ -553,14 +553,13 @@ tcoe_dependent_level() {
 record One {u} : Type u where
 data Fam {u} (A : Type u) (B : A → Type u) : (a : A) → B a → Type u where
   tag : (a : A) (b : B a) → Fam A B a b
-claim : (L : Path (Type 1) (One {1}) (Type 0))
-  (R : (i : 𝕀) → (L @ i) → Type 1)
+claim : (R : 𝕀 → One {1} → Type 1)
   (a b : One {1}) (p : R 0 a) (x y : Fam {1} (One {1}) (R 0) a p) →
-  Path (Fam {1} (Type 0) (R 1) (coe 0 1 (i. L @ i) a)
-                    (coe 0 1 (i. R i (coe 0 i (j. L @ j) a)) p))
-    (tcoe 0 1 (i. Fam {1} (L @ i) (R i)) ⟨a, p⟩ x)
-    (tcoe 0 1 (i. Fam {1} (L @ i) (R i)) ⟨b, p⟩ $1)
-claim = λ L R a b p x y. ⟨_⟩ tcoe 0 1 (i. Fam {1} (L @ i) (R i)) ⟨a, p⟩ x
+  Path (Fam {1} (One {1}) (R 1) (coe 0 1 (i. One {1}) a)
+                    (coe 0 1 (i. R i (coe 0 i (j. One {1}) a)) p))
+    (tcoe 0 1 (i. Fam {1} (One {1}) (R i)) ⟨a, p⟩ x)
+    (tcoe 0 1 (i. Fam {1} (One {1}) (R i)) ⟨b, p⟩ $1)
+claim = λ R a b p x y. ⟨_⟩ tcoe 0 1 (i. Fam {1} (One {1}) (R i)) ⟨a, p⟩ x
 EOF
 }
 tcoe_dependent_level x | ./cedar
