@@ -74,6 +74,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             step(d);
             if(env>=DEPTH) fail("unsupported normal binder");
             if(e.a>>1) strcpy(scope[env],labels[(e.a>>1)-1]);
+            else if(node_hint[id]) pick_named(id,env,"x",scope[env]);
             else snprintf(scope[env],sizeof(Name),"v%u",env);
             for(unsigned i=0;i<env;i++)
                 if(!strcmp(scope[i],scope[env])) fail("shadowing in normal form");
@@ -270,9 +271,10 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         ctx[env]=saved;
         fputs(") ⟨",stdout);
         bool first=true;
+        unsigned ip=(si.b && !t[si.b].b) ? 0 : 2;
         for(Id cur=si.b;cur;cur=t[cur].b) {
             if(!first) putchar(' ');
-            render(t[cur].a,env,2,d+1);
+            render(t[cur].a,env,ip,d+1);
             first=false;
         }
         fputs("⟩ ",stdout);

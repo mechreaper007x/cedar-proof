@@ -300,7 +300,10 @@ static Id reduce_coe(Id x,unsigned d) {
         Id x_to_z=make_coe(s2,var(0),dom_under_xz,var(1));
         Id cod_under_z=walk(cod,2,false,1,d+1);
         Id cod_line=instantiate(cod_under_z,x_to_z);
-        return node(LAM,0,make_coe(r1,s1,cod_line,call));
+        uint16_t lh=node_hint[A];
+        Id lam=node(LAM,(lh && lh<0xFFFEu) ? 2u*lh : 0,make_coe(r1,s1,cod_line,call));
+        if(!lh) node_hint[lam]=0xFFFFu;
+        return lam;
     }
     if(e.k==PATH) {
         Id fam=e.a;

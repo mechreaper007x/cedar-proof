@@ -188,7 +188,7 @@ static Id walk(Id x, unsigned c, bool sub, Id n, unsigned d) {
     }
     Id a=(e.k==LAM) ? e.a : walk(e.a,c+(e.k==PATH),sub,n,d+1);
     Id b=walk(e.b,c+(e.k==PI || e.k==LAM || e.k==LET || e.k==ROW),sub,n,d+1);
-    return a==e.a && b==e.b ? x : node(e.k,a,b);
+    return a==e.a && b==e.b ? x : copy_hint(node(e.k,a,b),x);
 }
 static Id instantiate(Id body,Id arg) {
     return walk(body,0,true,arg,0);
@@ -242,7 +242,7 @@ static Id subst_levels(Id x,unsigned *atoms,unsigned *vals,unsigned n,unsigned d
     if(e.k==VAR || e.k>=POINT) return x;
     Id a=(e.k==LAM) ? e.a : subst_levels(e.a,atoms,vals,n,d+1);
     Id b=subst_levels(e.b,atoms,vals,n,d+1);
-    return a==e.a && b==e.b ? x : node(e.k,a,b);
+    return a==e.a && b==e.b ? x : copy_hint(node(e.k,a,b),x);
 }
 /* Level argument chain (ENDS of LEVEL nodes, last argument first)
    collected in argument order. */

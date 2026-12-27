@@ -435,7 +435,9 @@ static Id expr(unsigned env,unsigned d) {
             Id body=expr(env+width,d+1);
             while(width) {
                 --width;
-                body=pi(width ? walk(domain,0,false,width,0) : domain,body);
+                Id p=pi(width ? walk(domain,0,false,width,0) : domain,body);
+                if(local[env+width][0]) node_hint[p]=(uint16_t)(intern_label(local[env+width])+1);
+                body=p;
             }
             return body;
         }
