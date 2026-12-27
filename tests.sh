@@ -475,3 +475,71 @@ rc=0
 msg=$(hu2_reflexive 'x = 0 ∨ x = 1' | ./cedar 2>&1) || rc=$?
 test "$rc" = 1
 [[ $msg == *': path boundary mismatch [same]' ]]
+
+# The stored TCOE indices inhabit the source telescope, not the target.
+# At the source unit type the independent variables are definitionally
+# equal, although the target parameter may be a non-unit type.
+tcoe_source() {
+    cat <<EOF
+data Bit : Type 0 where
+  low : Bit
+  high : Bit
+Unit : Type 0
+Unit = {}
+data Mark (A : Type 0) : A → Type 0 where
+  tag : (a : A) → Mark A a
+claim : (L : Path (Type 0) Unit Bit) (a b : Unit) (x y : Mark Unit a) →
+  Path (Mark Bit (coe 0 1 (i. L @ i) a))
+    (tcoe 0 1 (i. Mark (L @ i)) ⟨a⟩ x)
+    (tcoe 0 1 (i. Mark (L @ i)) ⟨b⟩ $1)
+claim = λ L a b x y. ⟨_⟩ tcoe 0 1 (i. Mark (L @ i)) ⟨a⟩ x
+EOF
+}
+tcoe_source x | ./cedar
+rc=0
+msg=$(tcoe_source y | ./cedar 2>&1) || rc=$?
+test "$rc" = 1
+[[ $msg == *': path boundary mismatch [claim]' ]]
+
+# G7 moves a formal-coercion index line pointwise, then transports
+# the principal at the source index. A different source principal
+# cannot be identified by transport congruence.
+tcoe_fcoe() {
+    cat <<EOF
+data Mark (A : Type 0) : A → Type 0 where
+  tag : (a : A) → Mark A a
+claim : (A : 𝕀 → Type 0) (a b : A 0) (q : Path (A 0) a b) (x y : Mark (A 0) a) →
+  Path (Mark (A 1) (coe 0 1 (i. A i) b))
+    (tcoe 0 1 (i. Mark (A i)) ⟨b⟩ (fcoe 0 1 (j. Mark (A 0) (q @ j)) x))
+    (fcoe 0 1 (j. Mark (A 1) (coe 0 1 (i. A i) (q @ j)))
+       (tcoe 0 1 (i. Mark (A i)) ⟨a⟩ $1))
+claim = λ A a b q x y. ⟨_⟩ tcoe 0 1 (i. Mark (A i)) ⟨b⟩ (fcoe 0 1 (j. Mark (A 0) (q @ j)) x)
+EOF
+}
+tcoe_fcoe x | ./cedar
+rc=0
+msg=$(tcoe_fcoe y | ./cedar 2>&1) || rc=$?
+test "$rc" = 1
+[[ $msg == *': path boundary mismatch [claim]' ]]
+
+# E4 holds at the source index even underneath a dimension equality.
+# The motive depends on the index only, so the wrong principal control
+# has the same expected type but must still fail conversion.
+elim_fcoe_source() {
+    cat <<EOF
+data Mark (A : Type 0) (a : A) : A → Type 0 where
+  tag : Mark A a a
+claim : (A : Type 0) (a b : A) (q : Path A a b) (P : A → Type 0)
+  (m : P a) (x y : Mark A a a) (i : 𝕀) → [i = 0] →
+  Path (P b)
+    (elim Mark {0} A a (λ z _. P z) m b (fcoe i 1 (j. Mark A a (q @ j)) x))
+    (coe i 1 (j. P (q @ j)) (elim Mark {0} A a (λ z _. P z) m a $1))
+claim = λ A a b q P m x y (i : 𝕀). λ [i = 0]. ⟨_⟩
+  elim Mark {0} A a (λ z _. P z) m b (fcoe i 1 (j. Mark A a (q @ j)) x)
+EOF
+}
+elim_fcoe_source x | ./cedar
+rc=0
+msg=$(elim_fcoe_source y | ./cedar 2>&1) || rc=$?
+test "$rc" = 1
+[[ $msg == *': path boundary mismatch [claim]' ]]

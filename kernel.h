@@ -1297,6 +1297,73 @@ static enum FieldComparison equal_point_fields(Id x,Id y,Id ty,Id sort,unsigned 
     }
     return FIELDS_EQUAL;
 }
+/* Checked transport congruence (theory.md F6/J9; theory-data R12).
+   The arguments of coe/fcoe inhabit the line at its SOURCE endpoint.
+   Comparing their syntax, or comparing them at the target, can miss
+   endpoint computation and eta at a source type. Both callers have
+   already checked the transports at the same expected type. */
+static bool equal_coercions_at(Id x,Id y,unsigned env,unsigned d) {
+    step(d);
+    Term ars=t[t[x].a],brs=t[t[y].a],aba=t[t[x].b],bba=t[t[y].b];
+    if(!equal(ars.a,brs.a,d+1) || !equal(ars.b,brs.b,d+1) || env>=DEPTH) return false;
+    Id old=ctx[env];
+    ctx[env]=0;
+    CofCtx saved=cof_push_env(env);
+    bool same=equal_type(aba.a,bba.a,env+1,d+1);
+    cur_cof=saved;
+    ctx[env]=old;
+    if(!same) return false;
+    return equal_at(aba.b,bba.b,instantiate(aba.a,ars.a),env,d+1);
+}
+/* Total-space coercions are congruent when their parameter lines,
+   source index telescopes and source elements are congruent. Their
+   target indices are the *result* of mcoe, not the comparison type of
+   the stored indices. Mirror TCOE inference's source substitutions. */
+static bool equal_tcoe_at(Id x,Id y,unsigned env,unsigned d) {
+    step(d);
+    Term ars=t[t[x].a],brs=t[t[y].a],asa=t[t[x].b],bsa=t[t[y].b];
+    Term asi=t[asa.a],bsi=t[bsa.a];
+    if(!equal(ars.a,brs.a,d+1) || !equal(ars.b,brs.b,d+1) || env>=DEPTH) return false;
+    Id pa[FIELDS],pb[FIELDS],ha,hb,la=0,lb=0;
+    unsigned na=appl_args(asi.a,pa,FIELDS,&ha,&la),nb=appl_args(bsi.a,pb,FIELDS,&hb,&lb);
+    if(t[ha].k!=SORT || t[hb].k!=SORT || t[ha].b!=t[hb].b) return false;
+    Data *sd=&data[t[ha].b];
+    if(!sd->nindex || na!=sd->nparam || nb!=na) return false;
+    unsigned lvls[FIELDS],other[FIELDS];
+    unsigned nl=la ? collect_levels(la,lvls,FIELDS) : 0;
+    unsigned nr=lb ? collect_levels(lb,other,FIELDS) : 0;
+    if(nl!=sd->nlevel || nr!=nl) return false;
+    for(unsigned i=0;i<nl;i++) if(lvls[i]!=other[i]) return false;
+    Id old=ctx[env];
+    ctx[env]=0;
+    CofCtx saved=cof_push_env(env);
+    bool same=true;
+    for(unsigned j=0;j<na && same;j++) {
+        Id pty=sd->paramtype[j];
+        for(unsigned i=0;i<j;i++) pty=walk(pty,j-1-i,true,pa[i],d+1);
+        if(nl) pty=subst_levels(pty,sd->levelatom,lvls,nl,d+1);
+        same=equal_at(pa[j],pb[j],pty,env+1,d+1);
+    }
+    cur_cof=saved;
+    ctx[env]=old;
+    if(!same) return false;
+    Id ps[FIELDS],ia[FIELDS],ib[FIELDS];
+    for(unsigned j=0;j<na;j++) ps[j]=instantiate(pa[j],ars.a);
+    Id ac=asi.b,bc=bsi.b;
+    for(unsigned i=0;i<sd->nindex;i++) {
+        if(!ac || !bc || t[ac].k!=ENDS || t[bc].k!=ENDS) return false;
+        ia[i]=t[ac].a; ib[i]=t[bc].a;
+        ac=t[ac].b; bc=t[bc].b;
+    }
+    if(ac || bc) return false;
+    for(unsigned i=0;i<sd->nindex;i++) {
+        Id ity=subst_params_fields(sd->indextype[i],i,ps,sd->nparam,ia);
+        if(nl) ity=subst_levels(ity,sd->levelatom,lvls,nl,d+1);
+        if(!equal_at(ia[i],ib[i],ity,env,d+1)) return false;
+    }
+    Id source=build_sort_app(ha,sd,la,ps,ia);
+    return equal_at(asa.b,bsa.b,source,env,d+1);
+}
 /* Type-directed definitional equality: both x and y must inhabit ty at
    (env, ctx). Checks unit/record/function eta BEFORE normalizing x or y,
    then decomposes matching neutral spines before untyped fallback. */
@@ -1481,6 +1548,17 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
     if(ex!=x) { ok=equal_at(ex,y,ty,env,d+1); used=mark; return ok; }
     Id ey=endpoint_step(y,env,d+1);
     if(ey!=y) { ok=equal_at(x,ey,ty,env,d+1); used=mark; return ok; }
+    if(x==y) { used=mark; return true; }
+    if(t[x].k==t[y].k && (t[x].k==COE || t[x].k==FCOE)) {
+        ok=equal_coercions_at(x,y,env,d+1);
+        used=mark;
+        return ok;
+    }
+    if(t[x].k==TCOE && t[y].k==TCOE) {
+        ok=equal_tcoe_at(x,y,env,d+1);
+        used=mark;
+        return ok;
+    }
     if((t[x].k==AT && t[y].k==AT) || (t[x].k==APP && t[y].k==APP) || (t[x].k==PROJ && t[y].k==PROJ && t[x].b==t[y].b) || (t[x].k==OUT_S && t[y].k==OUT_S)) {
         if(equal_spine(x,y,env,d+1)) { used=mark; return true; }
     }
