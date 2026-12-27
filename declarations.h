@@ -622,7 +622,12 @@ static bool datatype(void) {
             if(!os->cases) os->first=count;
             ++os->cases;
         }
-        globals[count]=node(CTOR,type,count);
+        Id ctor_ty=type;
+        if(c->ndim) {
+            Data *os=&data[t[c->owner].b];
+            for(unsigned j=os->nparam;j;j--) ctor_ty=pi(os->paramtype[j-1],ctor_ty);
+        }
+        globals[count]=node(CTOR,ctor_ty,count);
         ++count;
     }
     lvlcount=savedLvl;

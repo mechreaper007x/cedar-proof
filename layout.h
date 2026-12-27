@@ -1,20 +1,62 @@
 /* One-line lookahead. Indented constructor blocks retain their layout. */
 static char pending[LINE];
-static unsigned physical, start;
+static unsigned physical, start, comment_depth;
 static bool read_source(void) {
+    static char raw[LINE];
     for(;;) {
-        size_t n=0;
+        size_t n=0, out=0;
         int c;
         while((c=getchar())!=EOF && c!='\n') {
             if(c<32 || n>=LINE-1) fail("bad input line");
-            pending[n++]=(char)c;
+            raw[n++]=(char)c;
         }
         if(ferror(stdin)) fail("input error");
-        if(!n && c==EOF) { pending[0]=0; return false; }
+        if(!n && c==EOF) {
+            if(comment_depth) fail("unterminated block comment");
+            pending[0]=0;
+            return false;
+        }
         ++physical;
-        pending[n]=0;
-        char *comment=strstr(pending,"--");
-        if(comment) *comment=0;
+        raw[n]=0;
+        bool in_str=false;
+        for(size_t i=0;i<n;) {
+            if(comment_depth) {
+                if(i+1<n && raw[i]=='{' && raw[i+1]=='-') { ++comment_depth; i+=2; }
+                else if(i+1<n && raw[i]=='-' && raw[i+1]=='}') { --comment_depth; i+=2; }
+                else ++i;
+                continue;
+            }
+            if(in_str) {
+                if(out>=LINE-1) fail("bad input line");
+                pending[out++]=raw[i];
+                if(raw[i]=='\\' && i+1<n) {
+                    if(out>=LINE-1) fail("bad input line");
+                    pending[out++]=raw[i+1];
+                    i+=2;
+                    continue;
+                }
+                if(raw[i]=='"') in_str=false;
+                ++i;
+                continue;
+            }
+            if(raw[i]=='"') {
+                in_str=true;
+                if(out>=LINE-1) fail("bad input line");
+                pending[out++]=raw[i++];
+                continue;
+            }
+            if(i+1<n && raw[i]=='-' && raw[i+1]=='-') break;
+            if(i+1<n && raw[i]=='{' && raw[i+1]=='-') {
+                comment_depth=1;
+                if(out>=LINE-1) fail("bad input line");
+                pending[out++]=' ';
+                i+=2;
+                continue;
+            }
+            if(out>=LINE-1) fail("bad input line");
+            pending[out++]=raw[i++];
+        }
+        pending[out]=0;
         if(pending[strspn(pending," ")]) return true;
     }
 }

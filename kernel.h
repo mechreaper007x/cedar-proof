@@ -757,9 +757,13 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
         return e.a;
     case SORT: case RSORT: case ELIM:
         return e.a;
-    case CTOR:
-        if(data[t[data[e.b].owner].b].nparam || data[t[data[e.b].owner].b].nindex || data[t[data[e.b].owner].b].nlevel) return 0;
+    case CTOR: {
+        Data *c=&data[e.b];
+        Data *o=&data[t[c->owner].b];
+        if(c->ndim) return o->nlevel ? 0 : e.a;
+        if(o->nparam || o->nindex || o->nlevel) return 0;
         return e.a;
+    }
     case LAPPLY: {
         unsigned lvls[FIELDS];
         unsigned nl=collect_levels(e.b,lvls,FIELDS);
@@ -1488,7 +1492,11 @@ static bool sys_covered(Id sys,unsigned env,unsigned d) {
 }
 static unsigned formation(Id x,unsigned env,unsigned d) {
     step(d);
-    Id hx=head(x,d+1);
+    if(t[x].k==LET) {
+        (void)infer(t[x].a,env,d+1);
+        return formation(instantiate(t[x].b,t[x].a),env,d+1);
+    }
+    Id hx=t[x].k==SYS ? x : head(x,d+1);
     if(t[hx].k==SYS) {
         if(!sys_covered(hx,env,d+1)) fail("uncovered system");
         unsigned sort=0;
@@ -1561,9 +1569,8 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
             Data *c=&data[t[chead].b];
             Id owner=c->owner;
             Data *o=&data[t[owner].b];
-            if(c->ndim) {
+            if(c->ndim && n==o->nparam+c->fields) {
                 /* Path constructors spell their uniform parameters ps in the spine. */
-                if(n!=o->nparam+c->fields) fail("type mismatch");
                 unsigned clvls[FIELDS];
                 unsigned nclv=0;
                 if(clvl) {
@@ -1597,7 +1604,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 if(!equal_type(actual,expected,env,d+1)) fail("type mismatch");
                 return;
             }
-            if(o->nparam || o->nindex || o->nlevel) {
+            if(!c->ndim && (o->nparam || o->nindex || o->nlevel)) {
                 if(n!=c->fields) fail("type mismatch");
                 Id wargs[2*FIELDS];
                 Id whead;
@@ -1914,9 +1921,16 @@ static Id infer(Id x,unsigned env,unsigned d) {
     if(env>=DEPTH) fail("context limit");
     Term e=t[x];
     switch(e.k) {
-    case CTOR:
-        if(data[t[data[e.b].owner].b].nparam || data[t[data[e.b].owner].b].nindex || data[t[data[e.b].owner].b].nlevel) fail("constructor needs expected type");
+    case CTOR: {
+        Data *c=&data[e.b];
+        Data *o=&data[t[c->owner].b];
+        if(c->ndim) {
+            if(o->nlevel) fail("level argument arity");
+            return e.a;
+        }
+        if(o->nparam || o->nindex || o->nlevel) fail("constructor needs expected type");
         return e.a;
+    }
     case GLOBAL: case PARAM: case SEALED:
         if(data[e.b].nlevel) fail("level argument arity");
         return e.a;
