@@ -1821,3 +1821,16 @@ positive-verdict-only	upstream/antt/fixtures/accept/evaluation/AFunctionArgument
 positive-verdict-only	upstream/antt/fixtures/accept/evaluation/AWideClosureUnderADimensionThatIsBoundAgain.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/evaluation/ManyCallsAtClosedArgumentsGiveTheirFunctions.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/TwoHundredNestedRecursiveArgumentsBesideBoundOnes.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/CompositionInAnIndexOfAFacesComposition.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/CompositionInAnIndexOfAFacesCompositionAtAHigherInductiveType.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/CompositionInAnIndexOfAFacesCompositionMethodByHand.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/GlobularTorus.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/FcoeInBoundary.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/FcoeInBoundaryParametrized.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/B5ReadInTheMotive.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/B5ReadInTheMotiveFromAGenericStart.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/B5ReadInTheMotiveOfTheSecondSort.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/B5ReadInTheMotiveWithFourTubes.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/B6ReadInTheMotive.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/B6ReadInTheMotiveOfTheSecondSort.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/E2OnAFaceIsTheDependentReading.core.antt

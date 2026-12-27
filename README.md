@@ -45,9 +45,9 @@ The report compatibility.tsv lists every pinned kernel accept/reject input. Clos
 
 ## Remaining work
 
-Work remains on general inductive families, higher inductives, cubical composition, cofibrations and universe polymorphism. The full toolchain also needs elaboration, tactics, library replay, ownership checking, proof generation, a general compiler and a runtime. The current tests give no memory estimate for the full system.
+Work remains on general inductive families, higher inductives, cubical composition, cofibrations and universe polymorphism. The full toolchain also needs elaboration, tactics, library replay, ownership checking, proof generation, a general compiler and a runtime. The current tests give no memory estimate for the full system. Dependent product and dimension-dependent path normal forms retain scoped binder names; both B6 indexed-family sidecars match the pinned reference.
 
-CI checks all 1,823 outcomes in baseline.txt individually. The [reference run](https://github.com/mechreaper007x/cedar-proof/actions/runs/52160113878) checked 2,291 core fixtures and matched 86 normal forms. Peak memory including compilation was 304,500,736 bytes. It left 72 valid fixtures unsupported and 396 rejections unconfirmed. The baseline includes 948 closed positive verdicts, 94 conditional positive verdicts and 781 matching diagnostics at the expected declaration. Any missing or changed entry fails the build even when total coverage improves.
+CI checks all 1,836 outcomes in baseline.txt individually. The [reference run](https://github.com/mechreaper007x/cedar-proof/actions/runs/52162669907) checked 2,291 core fixtures and matched 88 normal forms. Peak memory including compilation was 305,090,560 bytes, with zero swap and zero OOM kills. It left 59 valid fixtures unsupported and 396 rejections unconfirmed. The baseline includes 961 closed positive verdicts, 94 conditional positive verdicts and 781 matching diagnostics at the expected declaration. Any missing or changed entry fails the build even when total coverage improves.
 
 ## Finite program compiler
 
