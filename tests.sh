@@ -69,3 +69,11 @@ reject "$(head -n3 examples/list.antt)" 'data List (A : Type 0) : Type 0 where
 reject "$(head -n3 examples/list.antt)" 'data List (A : Type 0) : Type 0 where
   cons : A → List Bool → List A'
 reject 'data Large (A : Type 1) : Type 0 where' '  box : A → Large A'
+./cedar < examples/line.antt
+./cedar < upstream/antt/fixtures/accept/cubical/ALineAppliedAtTwoDimensionsTwin.core.antt
+reject "$(head -n3 examples/line.antt)" 'bad : Type 0
+bad = (i : 𝕀) → B'
+reject "$(head -n3 examples/line.antt)" 'bad : (i : 𝕀) → B
+bad = λ i. a'
+reject "$(head -n3 examples/line.antt)" 'bad : Ext (i. B) [i = 0 ↦ a | i = 1 ↦ b]
+bad = ⟨i⟩ a'

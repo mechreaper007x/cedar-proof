@@ -1,0 +1,11 @@
+data B : Type 0 where
+  a : B
+  b : B
+line : (i : 𝕀) → B
+line = λ (i : 𝕀). a
+extension : Ext (i. B) [i = 0 ↦ a | i = 1 ↦ a]
+extension = ⟨i⟩ line i
+free : Ext (i. B) []
+free = ⟨i⟩ extension @ i
+test : Path B (free @ 1) (line 0)
+test = ⟨_⟩ a
