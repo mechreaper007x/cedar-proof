@@ -181,7 +181,7 @@ static Id walk(Id x, unsigned c, bool sub, Id n, unsigned d) {
     if(e.k==HCOM_SYS) {
         Term pb=t[e.a];
         Id phi=walk(pb.a,c,sub,n,d+1), body=walk(pb.b,c+1,sub,n,d+1), rest=walk(e.b,c,sub,n,d+1);
-        return (phi==pb.a && body==pb.b && rest==e.b) ? x : node(HCOM_SYS,node(ENDS,phi,body),rest);
+        return (phi==pb.a && body==pb.b && rest==e.b) ? x : copy_hint(node(HCOM_SYS,node(ENDS,phi,body),rest),x);
     }
     if(e.k==U || e.k>=POINT) return x;
     if(e.k==VAR) {
@@ -242,7 +242,7 @@ static Id subst_levels(Id x,unsigned *atoms,unsigned *vals,unsigned n,unsigned d
     if(e.k==COE || e.k==FCOE || e.k==TCOE || e.k==HCOM || e.k==HCOM_SYS) {
         Id a=subst_levels(e.a,atoms,vals,n,d+1);
         Id b=subst_levels(e.b,atoms,vals,n,d+1);
-        return a==e.a && b==e.b ? x : node(e.k,a,b);
+        return a==e.a && b==e.b ? x : copy_hint(node(e.k,a,b),x);
     }
     if(e.k==ELIM) {
         Id a=subst_levels(e.a,atoms,vals,n,d+1);

@@ -271,7 +271,7 @@ static Id swap01(Id x,unsigned base,unsigned d) {
     if(e.k==HCOM_SYS) {
         Term pb=t[e.a];
         Id phi=swap01(pb.a,base,d+1), body=swap01(pb.b,base+1,d+1), rest=swap01(e.b,base,d+1);
-        return (phi==pb.a && body==pb.b && rest==e.b) ? x : node(HCOM_SYS,node(ENDS,phi,body),rest);
+        return (phi==pb.a && body==pb.b && rest==e.b) ? x : copy_hint(node(HCOM_SYS,node(ENDS,phi,body),rest),x);
     }
     if(e.k==LAM && (e.a&3u)==DOM_PROOF) {
         Term pb=t[e.b];
