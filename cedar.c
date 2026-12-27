@@ -262,7 +262,7 @@ static void next(void) {
     char *start=pos;
     if(!*pos || !strncmp(pos,"--",2)) { tok[0]=0; return; }
     if(!strncmp(pos,"→",3) || !strncmp(pos,"⟨",3) || !strncmp(pos,"⟩",3)) pos+=3;
-    else if(!strncmp(pos,"λ",2)) pos+=2;
+    else if(!strncmp(pos,"λ",2) || !strncmp(pos,"×",2)) pos+=2;
     else if(!strncmp(pos,"ℕ",3) || !strncmp(pos,"ℤ",3)) pos+=3;
     else if(!strncmp(pos,"𝔹",4)) pos+=4;
     else if(letter(*pos) || isdigit((unsigned char)*pos)) {
@@ -297,6 +297,12 @@ static unsigned number(void) {
 }
 static Name labels[DEFINITIONS];
 static unsigned label_count;
+static Id intern_label(const char *key) {
+    for(unsigned i=0;i<label_count;i++) if(!strcmp(key,labels[i])) return i;
+    if(label_count==DEFINITIONS) fail("label limit");
+    strcpy(labels[label_count],key);
+    return label_count++;
+}
 static Id label(void) {
     Name key;
     if(isdigit((unsigned char)*tok)) {
@@ -305,10 +311,7 @@ static Id label(void) {
         strcpy(key,tok);
         next();
     } else name(key);
-    for(unsigned i=0;i<label_count;i++) if(!strcmp(key,labels[i])) return i;
-    if(label_count==DEFINITIONS) fail("label limit");
-    strcpy(labels[label_count],key);
-    return label_count++;
+    return intern_label(key);
 }
 static Id row_expr(unsigned env,unsigned d,bool literal) {
     enum Kind kind=literal ? REC : ROW;
@@ -391,6 +394,36 @@ static Id atom(unsigned env,unsigned d) {
     }
     return x;
 }
+static Id spine(unsigned env,unsigned d) {
+    Id x=atom(env,d+1);
+    unsigned args=0;
+    Id root=x;
+    while(is("(") || is("{") || (identifier() && !is("in"))) {
+        Id arg=atom(env,d+1);
+        if(t[arg].k==CTOR && data[t[arg].b].fields) fail("constructor arity");
+        if(t[arg].k==ELIM) fail("eliminator arity");
+        x=app(x,arg);
+        args++;
+    }
+    if(t[root].k==CTOR && args!=data[t[root].b].fields) fail("constructor arity");
+    if(t[root].k==ELIM && args!=data[t[root].b].cases+2) fail("eliminator arity");
+    if(take("@")) {
+        Id r;
+        if(is("0") || is("1")) r=node(POINT,number(),0);
+        else {
+            if(!identifier()) fail("expected dimension name");
+            Name key;
+            name(key);
+            unsigned i=env;
+            while(i && strcmp(local[i-1],key)) --i;
+            if(!i) fail("unknown dimension");
+            r=var(env-i);
+        }
+        x=node(AT,x,r);
+    }
+    return x;
+}
+#include "product.h"
 static Id expr(unsigned env,unsigned d) {
     step(d);
     if(env>=DEPTH) fail("binder limit");
@@ -425,7 +458,7 @@ static Id expr(unsigned env,unsigned d) {
         while(n>env) { --n; body=node(LAM,0,body); }
         return body;
     }
-    if(is("(")) {
+    if(is("(") && !named_component(false)) {
         char *saved=pos;
         next();
         unsigned width=0;
@@ -467,32 +500,9 @@ static Id expr(unsigned env,unsigned d) {
         pos=saved;
         strcpy(tok,"(");
     }
-    Id x=atom(env,d+1);
-    unsigned args=0;
-    Id root=x;
-    while(is("(") || is("{") || (identifier() && !is("in"))) {
-        Id arg=atom(env,d+1);
-        if(t[arg].k==CTOR && data[t[arg].b].fields) fail("constructor arity");
-        if(t[arg].k==ELIM) fail("eliminator arity");
-        x=app(x,arg);
-        args++;
-    }
-    if(t[root].k==CTOR && args!=data[t[root].b].fields) fail("constructor arity");
-    if(t[root].k==ELIM && args!=data[t[root].b].cases+2) fail("eliminator arity");
-    if(take("@")) {
-        Id r;
-        if(is("0") || is("1")) r=node(POINT,number(),0);
-        else {
-            if(!identifier()) fail("expected dimension name");
-            Name key;
-            name(key);
-            unsigned i=env;
-            while(i && strcmp(local[i-1],key)) --i;
-            if(!i) fail("unknown dimension");
-            r=var(env-i);
-        }
-        x=node(AT,x,r);
-    }
+    Name binder;
+    Id x=component(env,d+1,binder);
+    if(is("×")) x=product(env,d+1,x,binder);
     if(take("→")) {
         local[env][0]=0;
         return node(PI,x,expr(env+1,d+1));

@@ -1,0 +1,11 @@
+data Bit : Type 0 where
+  low : Bit
+  high : Bit
+Triple : Type 0
+Triple = Bit × Bit × Bit
+last : Triple → Bit
+last = λ x. x.2
+choose : (A : Type 0) × A → Type 0
+choose = λ p. p.0
+get : (p : (A : Type 0) × A) → p.0
+get = λ p. p.1

@@ -54,3 +54,10 @@ reject "$(head -n5 examples/eta.antt)" 'swap : (x : Pair) → Path Pair x (recor
 swap = λ x. ⟨_⟩ x'
 reject "$(head -n3 examples/eta.antt)" 'swap : (f : Bit → Bit → Bit) → Path (Bit → Bit → Bit) (λ a b. f b a) f
 swap = λ f. ⟨_⟩ f'
+./cedar < examples/products.antt
+reject "$(head -n3 examples/products.antt)" 'bad : (Bit × (Bit × Bit)) → Bit
+bad = λ x. x.2'
+reject "$(head -n3 examples/products.antt)" 'bad : (a : Bit) × (b : Bit) → Bit
+bad = λ _. low'
+reject "$(head -n3 examples/products.antt)" 'bad : (A : Type 0) × A → A
+bad = λ p. p.1'
