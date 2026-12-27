@@ -219,9 +219,12 @@ static Id simple(unsigned env,unsigned d) {
             need(",");
         }
         if(nl!=sd->nlevel+1) fail("eliminator level arity");
-        Id type=eliminator(sort,lvls[nl-1]);
-        if(sd->nlevel) type=subst_levels(type,sd->levelatom,lvls,sd->nlevel,0);
-        return node(ELIM,type,t[sort].b);
+        Id elim=eliminator(sort,lvls[nl-1]);
+        if(sd->nlevel) {
+            Id ty=subst_levels(t[elim].a,sd->levelatom,lvls,sd->nlevel,0);
+            elim=node(ELIM,ty,t[elim].b);
+        }
+        return elim;
     }
     Name s;
     name(s);
