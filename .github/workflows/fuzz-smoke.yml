@@ -1,0 +1,87 @@
+name: sanitizer-fuzz-smoke
+on:
+  push:
+    branches: [main]
+    paths: ['**.c', '**.h', 'examples/**', '.github/workflows/fuzz-smoke.yml']
+  pull_request:
+    branches: [main]
+    paths: ['**.c', '**.h', 'examples/**', '.github/workflows/fuzz-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fuzz-smoke-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fuzz:
+    name: Deterministic sanitizer mutation smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build checker and finite compiler with sanitizers
+        run: |
+          set -euo pipefail
+          for unit in cedar finite; do
+            clang -std=c17 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all "$unit.c" -o "$unit-fuzz"
+          done
+      - name: Run bounded deterministic mutations
+        shell: bash
+        env:
+          ASAN_OPTIONS: exitcode=97:detect_leaks=1
+          UBSAN_OPTIONS: exitcode=98:halt_on_error=1
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          python3 - <<'PY'
+          import os, pathlib, random, subprocess
+          out = pathlib.Path("fuzz-results")
+          out.mkdir(exist_ok=True)
+          rng = random.Random(0xCEDA)
+          failures = []
+          total = 0
+          def mutations(seed):
+              # Small deterministic parser-boundary mutations, reproducible from this seed.
+              pos = rng.randrange(len(seed)+1)
+              yield seed[:pos]
+              yield seed[:pos] + b"\x00" + seed[pos:]
+              yield seed[:pos] + b"(" * 17 + seed[pos:]
+              yield seed[:pos] + seed[min(pos+5,len(seed)):]
+              yield seed[:pos]+bytes(rng.randrange(256) for _ in range(8))+seed[pos:]
+          for target, extension, allowed in (("cedar", ".antt", {0,1}), ("finite", ".rt", {0,1,2})):
+              seeds = sorted(pathlib.Path("examples").glob("*"+extension))
+              if not seeds:
+                  raise SystemExit(f"Missing seed fixtures for {target}")
+              for fixture in seeds:
+                  seed = fixture.read_bytes()
+                  for i, payload in enumerate([seed,*mutations(seed)]):
+                      total += 1
+                      try:
+                          result = subprocess.run(["./"+target+"-fuzz"],input=payload,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=3)
+                          bad = result.returncode not in allowed or b"ERROR: AddressSanitizer" in result.stderr or b"runtime error:" in result.stderr
+                          if not bad: continue
+                          reason = f"exit {result.returncode}"
+                          evidence = result.stderr[-16384:] + b"\n" + result.stdout[-4096:]
+                      except subprocess.TimeoutExpired as exc:
+                          reason = "timeout (inconclusive, not a confirmed memory defect)"
+                          evidence = (exc.stderr or b"")[-16384:] 
+                      stem = f"{target}-{fixture.stem}-{i}"
+                      (out/(stem+".input")).write_bytes(payload)
+                      (out/(stem+".log")).write_bytes(evidence)
+                      failures.append(f"{stem}: {reason}")
+          summary = f"Ran {total} seeded CLI cases; {len(failures)} abnormal or inconclusive outcomes."
+          print(summary)
+          print("\n".join(failures))
+          (out/"summary.txt").write_text(summary+"\n"+"\n".join(failures)+"\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as f:
+              f.write(summary+"\n")
+          if failures: raise SystemExit(1)
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: sanitizer-fuzz-smoke-reproduction
+          path: fuzz-results/
+          if-no-files-found: warn
