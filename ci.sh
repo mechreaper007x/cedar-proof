@@ -14,6 +14,8 @@ clang -std=c17 -O2 cedar.c -o cedar
 set +x
 ./cedar < upstream/antt/fixtures/accept/core/RussellTwin.core.antt
 bash finite.sh
+clang -std=c17 -O2 finite.c -o finite
+bash programs.sh
 bash corpus.sh
 awk -F '\t' '
   NR==FNR {expected[$2]=$1; next}

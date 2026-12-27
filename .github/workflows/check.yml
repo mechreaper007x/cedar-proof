@@ -25,5 +25,8 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: compatibility
-          path: compatibility.tsv
+          path: |
+            compatibility.tsv
+            programs.tsv
+            generated.c
           if-no-files-found: error

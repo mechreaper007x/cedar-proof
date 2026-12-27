@@ -1,6 +1,6 @@
 # Cedar
 
-C17 implementation work toward an all-C counterpart to [Rattle](https://github.com/anthropics/rattle). The implemented component is an experimental checker for a subset of the AnTT textual core. It does not compile Rattle programs. The checker has no external library dependencies beyond the C library.
+C17 implementation work toward an all-C counterpart to [Rattle](https://github.com/anthropics/rattle). The implemented component is an experimental checker for a subset of the AnTT textual core. A separate finite-domain compiler processes a restricted Rattle-like fragment. The checker has no external library dependencies beyond the C library.
 
 ## Build
 
@@ -31,3 +31,16 @@ The report compatibility.tsv lists every pinned kernel accept/reject input. Clos
 The full target includes general inductive families, higher inductives, cubical composition, cofibrations, universe polymorphism, elaboration, tactics, library replay, compiler frontend, ownership, intermediate forms, proof generation, code generation and runtime. The current tests give no memory estimate for the full system.
 
 CI checks each outcome in baseline.txt individually. The baseline includes 51 closed positive verdicts, 7 conditional positive verdicts and 50 type mismatch diagnostics at the expected declaration. Any missing or changed entry fails the build even when total coverage improves.
+
+## Finite program compiler
+
+    cc -std=c17 -O2 finite.c -o finite
+    ./finite --emit-c < examples/dispatch.rt > generated.c
+    cc -std=c17 generated.c dispatch_oracle.c -o compare
+    ./compare
+
+One function, bool and u8 value arguments or independent mutable slots, a scalar result, conditionals, assignments and checked arithmetic. At most six parameters and 1,048,576 input tuples. The compiler enumerates the full domain and refuses larger functions. Exit 1 means invalid, unsupported or vacuous. Exit 2 reports a counterexample. The evaluator and code generator are separate from the AnTT core checker. They do not establish equivalence to upstream semantics.
+
+Generated cedar_call takes a writable byte array of the declared length and a distinct return slot. It returns zero on invalid calls and checks the precondition before committing mutations. CI compiles both implementations, exercises every dispatch input and admissible repeat call, and checks four mutated programs plus byte overflow.
+
+programs.tsv inventories individual upstream test files without linking crates. Each verdict reflects only this finite dialect. Some upstream files are intentionally invalid. This survey does not assign compatibility credit.
