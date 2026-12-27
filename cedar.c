@@ -501,7 +501,7 @@ static Id expr(unsigned env,unsigned d) {
         strcpy(tok,"(");
     }
     Name binder;
-    Id x=component(env,d+1,binder);
+    Id x=component(env,d,binder);
     if(is("×")) x=product(env,d+1,x,binder);
     if(take("→")) {
         local[env][0]=0;

@@ -32,7 +32,7 @@ static Id component(unsigned env,unsigned d,Name binder) {
         if(is("→")) fail("ambiguous product before arrow");
         return type;
     }
-    return spine(env,d+1);
+    return spine(env,d);
 }
 static Id product(unsigned env,unsigned d,Id first,const char *binder) {
     Id result=node(ROW,0,0), end=result;
