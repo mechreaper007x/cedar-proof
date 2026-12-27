@@ -299,7 +299,7 @@ static bool datatype(void) {
                 if(fn!=nparam+ts->nindex) fail("wrong sort application");
                 unsigned lvx[FIELDS];
                 unsigned nlvx=0;
-                if(level_chain(target,lvx,&nlvx)) {
+                if(level_chain(target,lvx,&nlvx,FIELDS)) {
                     if(nlvx!=g->nlevel) fail("level argument arity");
                     for(unsigned i=0;i<nlvx;i++)
                         if(lvx[i]!=level_var(g->levelatom[i]))
@@ -341,7 +341,7 @@ static bool datatype(void) {
             {
                 unsigned lvx[FIELDS];
                 unsigned nlvx=0;
-                if(level_chain(result,lvx,&nlvx)) {
+                if(level_chain(result,lvx,&nlvx,FIELDS)) {
                     if(nlvx!=g->nlevel) fail("level argument arity");
                     for(unsigned i=0;i<nlvx;i++)
                         if(lvx[i]!=level_var(g->levelatom[i]))

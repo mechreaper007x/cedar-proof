@@ -266,7 +266,7 @@ static void extract_elim_levels(Id elim_ty,Data *s,MutualGroup *g,unsigned *lvls
     for(unsigned m=0;m<s0->nindex;m++) m0=t[m0].b;
     if(g->nlevel) {
         unsigned nl=0;
-        if(!level_chain(t[m0].a,lvls_out,&nl) || nl!=g->nlevel) fail("bad eliminator levels");
+        if(!level_chain(t[m0].a,lvls_out,&nl,FIELDS) || nl!=g->nlevel) fail("bad eliminator levels");
     }
     *motive_lvl_out=t[t[m0].b].a;
 }

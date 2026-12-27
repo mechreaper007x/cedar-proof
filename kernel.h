@@ -260,11 +260,11 @@ static unsigned collect_levels(Id chain,unsigned *out,unsigned max) {
     return n;
 }
 /* If the spine head of x carries level arguments, collect them. */
-static bool level_chain(Id x,unsigned *out,unsigned *n) {
+static bool level_chain(Id x,unsigned *out,unsigned *n,unsigned max) {
     Id h=x;
     while(t[h].k==APP) h=t[h].a;
     if(t[h].k!=LAPPLY) { *n=0; return false; }
-    *n=collect_levels(t[h].b,out,FIELDS);
+    *n=collect_levels(t[h].b,out,max);
     return true;
 }
 /* Lift variables by segment. bound[r] is the first index of segment
