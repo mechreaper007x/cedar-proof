@@ -14,7 +14,21 @@ clang -std=c17 -O2 cedar.c -o cedar
 set +x
 ./cedar < upstream/antt/fixtures/accept/core/RussellTwin.core.antt
 bash corpus.sh
-awk -F '\t' '$2=="positive-verdict-only" || $2=="conditional-positive" || $2=="matched-type-error"{print "BASE " $2 " " $1}' compatibility.tsv | sort
+awk -F '\t' '
+  NR==FNR {expected[$2]=$1; next}
+  $1 in expected {
+    if ($2!=expected[$1]) {
+      print "Regression", $1, expected[$1], "became", $2
+      failed=1
+    }
+    delete expected[$1]
+  }
+  END {
+    for (p in expected) {print "Missing fixture",p; failed=1}
+    if (failed) exit 1
+    print "All baseline outcomes preserved"
+  }
+' baseline.txt compatibility.tsv
 echo "Peak bytes including compilation"
 cat "$group/memory.peak"
 cat "$group/memory.events"
