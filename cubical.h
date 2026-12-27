@@ -394,6 +394,71 @@ static Id swap01(Id x,unsigned base,unsigned d) {
     Id b=swap01(e.b,base+(e.k==PI || e.k==LAM || e.k==LET || e.k==ROW),d+1);
     return (a==e.a && b==e.b) ? x : node(e.k,a,b);
 }
+/* HU2 with distinct constant endpoints on both axes. Only stable
+   faces or faces absent at the target are handled here. If a new
+   face appears, Q needs the general correction and we stay stuck. */
+static bool live_face(Id phi,unsigned d) {
+    unsigned mark=cof_used;
+    CofCtx *clauses=cof_alloc(MAX_DNF);
+    unsigned n=cof_dnf(&cur_cof,phi,cur_cof.env,clauses,MAX_DNF,d+1);
+    cof_used=mark;
+    return n!=0;
+}
+static Id specialize_face(Id phi,Id at,unsigned d) {
+    Id f=instantiate(phi,at);
+    if(t[f].k==COF_AND) {
+        Id a=t[f].a,b=t[f].b;
+        if(cof_implies(&cur_cof,b,a,cur_cof.env,d+1)) return b;
+        if(cof_implies(&cur_cof,a,b,cur_cof.env,d+1)) return a;
+    }
+    return f;
+}
+/* At tube coordinate v, move the value from k to v and back to j. */
+static Id return_to_cap(Id j,Id k,Id line,Id value,Id hint,unsigned d) {
+    Id line1=walk(line,1,false,1,d+1);
+    Id v=copy_hint(make_coe(k,var(0),line1,walk(value,0,false,1,d+1)),hint);
+    return copy_hint(make_coe(var(0),j,line1,v),hint);
+}
+static Id coe_composite(Id x,Id A,Id r,Id s,Id m,unsigned d) {
+    Term jk=t[t[A].a], ty=t[t[A].b], sc=t[ty.b];
+    Id j=jk.a,k=jk.b;
+    if(t[ty.a].k!=U || t[j].k!=POINT || t[k].k!=POINT ||
+       t[r].k!=POINT || t[s].k!=POINT || t[j].a==t[k].a || t[r].a==t[s].a) return x;
+    Id ar=instantiate(sc.b,r),as=instantiate(sc.b,s);
+    Id src=0,os=0,ps=0,hs=0,bs=0;
+    Id *st=&src,*ot=&os,*pt=&ps,*ht=&hs,*bt=&bs;
+    for(Id q=sc.a;q;q=t[q].b) {
+        Term pb=t[t[q].a];
+        Id fr=specialize_face(pb.a,r,d+1),fs=specialize_face(pb.a,s,d+1);
+        if(live_face(fr,d+1)) {
+            Id br=walk(pb.b,1,true,r,d+1);
+            *st=copy_hint(node(HCOM_SYS,node(ENDS,fr,br),0),q);
+            st=&t[*st].b;
+            Id o=return_to_cap(j,k,br,m,q,d+1);
+            *ot=copy_hint(node(HCOM_SYS,node(ENDS,fr,o),0),q);
+            ot=&t[*ot].b;
+        }
+        if(!live_face(fs,d+1)) continue;
+        Id axis=0;
+        if(scan_vars_set(pb.a,0,&axis,1,d+1)) return x;
+        Id bk=instantiate(pb.b,k);
+        Id bsline=walk(pb.b,1,true,s,d+1);
+        Id side=copy_hint(make_coe(r,s,bk,m),x);
+        Id nx=copy_hint(make_coe(r,var(0),walk(bk,1,false,1,d+1),walk(m,0,false,1,d+1)),x);
+        Id nj=copy_hint(make_coe(k,j,pb.b,nx),q);
+        Id p=copy_hint(make_coe(var(0),s,walk(sc.b,1,false,1,d+1),nj),x);
+        *pt=copy_hint(node(HCOM_SYS,node(ENDS,fs,p),0),x);
+        pt=&t[*pt].b;
+        Id h=return_to_cap(j,k,bsline,side,q,d+1);
+        *ht=copy_hint(node(HCOM_SYS,node(ENDS,fs,h),0),q);
+        ht=&t[*ht].b;
+        *bt=copy_hint(node(BOX_SYS,node(ENDS,fs,node(ENDS,bsline,side)),0),q);
+        bt=&t[*bt].b;
+    }
+    Id o=make_hcom(k,j,ar,os,make_cap(j,k,ar,src,m));
+    Id p=make_hcom(r,s,as,ps,copy_hint(make_coe(r,s,sc.b,o),x));
+    return make_box(j,k,as,bs,make_hcom(j,k,as,hs,p));
+}
 /* Reduce coe r s (z. A) arg when r == s or A has a canonical head former. */
 static Id reduce_coe(Id x,unsigned d) {
     step(d);
@@ -409,6 +474,7 @@ static Id reduce_coe(Id x,unsigned d) {
     if(zenv<DEPTH) ctx[zenv]=saved_ctx_z;
     Term e=t[A];
     if(e.k==U) return arg;
+    if(e.k==HCOM) return coe_composite(x,A,r,s,arg,d+1);
     if(e.k==SORT || (e.k==APP || e.k==LAPPLY)) {
         Id largs[2*FIELDS], lhead=0, lvlchain=0;
         unsigned ln=appl_args(A,largs,2*FIELDS,&lhead,&lvlchain);
@@ -587,7 +653,7 @@ static Id reduce_coe(Id x,unsigned d) {
             *tail=hsn;
             tail=&t[*tail].b;
         }
-        node_hint[cap_coe]=0xFFFEu;
+        node_hint[cap_coe]=node_hint[x] ? node_hint[x] : 0xFFFEu;
         Id pl=node(PLAM,e.a,make_hcom(r_a,s_a,A_s,nsys,cap_coe));
         node_hint[pl]=0xFFFFu;
         return pl;
