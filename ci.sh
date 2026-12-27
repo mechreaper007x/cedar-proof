@@ -14,6 +14,17 @@ int main(void) {
         for(unsigned j=0;j<=i;j++)
             if(boundary_term_at(scope,j)!=((i-j)%7==0)) return 1;
     }
+    fuel=STEP_LIMIT;
+    CofCtx base;
+    cof_init(&base,2);
+    Id a=node(VAR,0,0), b=node(VAR,1,0);
+    Id either=node(COF_OR,a,b);
+    for(unsigned i=0;i<100;i++) {
+        CofCtx *out=cof_alloc(MAX_DNF);
+        if(cof_dnf(&base,either,2,out,MAX_DNF,0)!=2 || cof_used!=2*(i+1)) return 2;
+    }
+    for(unsigned i=0;i<200;i++)
+        if(!cof_is_assumed(&cof_pool[i],1-i%2) || cof_is_assumed(&cof_pool[i],i%2)) return 3;
     return 0;
 }
 C

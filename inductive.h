@@ -5,7 +5,7 @@
    [uniform parameters, earlier fields]; result holds the whole
    target application. Declared records reuse domain/paramtype with
    reclabel holding their field labels. */
-enum { CASES=64, FIELDS=64, MAX_GROUP_SORTS=16, MAX_GROUPS=2048, MAX_ELIM_ARGS=CASES+2*FIELDS+MAX_GROUP_SORTS+1 };
+enum { CASES=64, FIELDS=128, MAX_GROUP_SORTS=16, MAX_GROUPS=2048, MAX_ELIM_ARGS=CASES+2*FIELDS+MAX_GROUP_SORTS+1 };
 typedef struct {
     unsigned first, cases, fields;
     Id owner, result;

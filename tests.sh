@@ -178,7 +178,7 @@ wide_data() {
     for ((i=0;i<$1;i++)); do printf 'Bit → '; done
     printf 'Many\n'
 }
-wide_data 64 | ./cedar
+wide_data 128 | ./cedar
 rc=0
-wide_data 65 | ./cedar || rc=$?
+wide_data 129 | ./cedar || rc=$?
 test "$rc" = 1

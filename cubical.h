@@ -106,7 +106,7 @@ static bool cof_entails(CofCtx *c,Id phi,unsigned env) {
     }
 }
 /* Compute surviving consistent DNF clauses of phi under base. */
-static unsigned cof_dnf(CofCtx *base,Id phi,unsigned env,CofCtx *out,unsigned cap,unsigned d) {
+static unsigned cof_expand(CofCtx *base,Id phi,unsigned env,CofCtx *out,unsigned cap,unsigned d) {
     step(d);
     phi=head(phi,d+1);
     Term e=t[phi];
@@ -145,23 +145,31 @@ static unsigned cof_dnf(CofCtx *base,Id phi,unsigned env,CofCtx *out,unsigned ca
         return 1;
     }
     if(e.k==COF_OR) {
-        unsigned n1=cof_dnf(base,e.a,env,out,cap,d+1);
-        unsigned n2=cof_dnf(base,e.b,env,out+n1,cap-n1,d+1);
+        unsigned n1=cof_expand(base,e.a,env,out,cap,d+1);
+        unsigned n2=cof_expand(base,e.b,env,out+n1,cap-n1,d+1);
         return n1+n2;
     }
     if(e.k==COF_AND) {
         unsigned mark=cof_used;
         CofCtx *left=cof_alloc(MAX_DNF);
-        unsigned nl=cof_dnf(base,e.a,env,left,MAX_DNF,d+1);
+        unsigned nl=cof_expand(base,e.a,env,left,MAX_DNF,d+1);
+        cof_used=mark+nl;
         unsigned total=0;
         for(unsigned i=0;i<nl;i++) {
-            unsigned nr=cof_dnf(&left[i],e.b,env,out+total,cap-total,d+1);
+            unsigned nr=cof_expand(&left[i],e.b,env,out+total,cap-total,d+1);
             total+=nr;
         }
         cof_used=mark;
         return total;
     }
     fail("invalid cofibration");
+}
+/* Only shrink a completed pool reservation. Recursive OR branches still
+   need the unused tail for their siblings, so they call cof_expand. */
+static unsigned cof_dnf(CofCtx *base,Id phi,unsigned env,CofCtx *out,unsigned cap,unsigned d) {
+    unsigned n=cof_expand(base,phi,env,out,cap,d);
+    if(out+cap==cof_pool+cof_used) cof_used-=cap-n;
+    return n;
 }
 static bool cof_implies(CofCtx *base,Id phi,Id psi,unsigned env,unsigned d) {
     unsigned mark=cof_used;

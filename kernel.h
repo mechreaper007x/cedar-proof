@@ -1371,7 +1371,8 @@ static void check_cof(Id x,unsigned env,unsigned d) {
 }
 static void walk_raw(Id x,unsigned env,bool is_type,unsigned d) {
     step(d);
-    if(!x || env>=DEPTH) return;
+    if(env>=DEPTH) fail("context limit");
+    if(!x) return;
     Term e=t[x];
     if(is_ext_sort(e.k) || e.k==PRETYPE || e.k==STAR) fail("pretype used as a term");
     if(e.k==POINT || e.k==SYM || (e.k>=COF_TOP && e.k<=COF_OR)) fail("invalid term");
@@ -1584,6 +1585,7 @@ static bool sys_covered(Id sys,unsigned env,unsigned d) {
     return cof_entails(&cur_cof,disj,env);
 }
 static unsigned formation_mode(Id x,unsigned env,unsigned d,bool allow_pretype) {
+    if(env>=DEPTH) fail("context limit");
     step(d);
     if(t[x].k==LET) {
         (void)infer(t[x].a,env,d+1);
