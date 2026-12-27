@@ -208,14 +208,40 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         unsigned base_env=env;
         Id saved_ctx[DEPTH];
         CofCtx saved_cof=cur_cof;
+        unsigned cur_idx=0;
+        if(e.k==PLAM) {
+            Id body=id;
+            while(t[body].k==PLAM) {
+                Term pe=t[body];
+                for(unsigned i=0;i<=pe.a;i++) {
+                    step(d);
+                    if(env>=DEPTH) fail("normal binder limit");
+                    if(pe.a==0 && node_hint[body]) pick_dim_name(body,env,scope[env]);
+                    else if(pe.a==0 && cur_idx==0 && t[head(pe.b,0)].k!=PLAM && env>0) pick_named(body,env,"x",scope[env]);
+                    else if(cur_idx<18) snprintf(scope[env],sizeof(Name),"%c",'i'+(int)cur_idx);
+                    else snprintf(scope[env],sizeof(Name),"i%u",cur_idx);
+                    for(unsigned j=0;j<env;j++)
+                        if(!strcmp(scope[j],scope[env])) fail("shadowing in normal form");
+                    if(cur_idx) putchar(' ');
+                    saved_ctx[env-base_env]=ctx[env];
+                    (void)cof_push_env(env);
+                    ctx[env]=0;
+                    fputs(scope[env++],stdout);
+                    ++cur_idx;
+                }
+                body=head(pe.b,0);
+            }
+            fputs("⟩ ",stdout);
+            render(body,env,0,d+1);
+            cur_cof=saved_cof;
+            while(env>base_env) { --env; ctx[env]=saved_ctx[env-base_env]; }
+            if(precedence) putchar(')');
+            return;
+        }
         for(unsigned i=0;i<=e.a;i++) {
             step(d);
             if(env>=DEPTH) fail("normal binder limit");
-            if(e.k==PLAM && e.a==0 && node_hint[id]) pick_dim_name(id,env,scope[env]);
-            else if(e.k==PLAM && e.a==0) {
-                if(env>0) pick_named(id,env,"x",scope[env]);
-                else strcpy(scope[env],"i");
-            } else if(i<18) snprintf(scope[env],sizeof(Name),"%c",'i'+(int)i);
+            if(i<18) snprintf(scope[env],sizeof(Name),"%c",'i'+(int)i);
             else snprintf(scope[env],sizeof(Name),"i%u",i);
             for(unsigned j=0;j<env;j++)
                 if(!strcmp(scope[j],scope[env])) fail("shadowing in normal form");
@@ -225,16 +251,11 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             ctx[env]=0;
             fputs(scope[env++],stdout);
         }
-        if(e.k==PLAM) {
-            fputs("⟩ ",stdout);
-            render(e.b,env,0,d+1);
-        } else {
-            fputs(". ",stdout);
-            render(t[e.b].a,env,0,d+1);
-            fputs(") ",stdout);
-            if(t[e.b].b) render(t[e.b].b,env,0,d+1);
-            else fputs("[]",stdout);
-        }
+        fputs(". ",stdout);
+        render(t[e.b].a,env,0,d+1);
+        fputs(") ",stdout);
+        if(t[e.b].b) render(t[e.b].b,env,0,d+1);
+        else fputs("[]",stdout);
         cur_cof=saved_cof;
         while(env>base_env) { --env; ctx[env]=saved_ctx[env-base_env]; }
         if(precedence) putchar(')');
