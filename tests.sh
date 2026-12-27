@@ -143,3 +143,6 @@ reject 'bad {} : Type 1' 'bad = Type 0'
 reject 'mono : Type 1' $'mono = Type 0\nbad : Type 1\nbad = mono {0}'
 reject 'id {α} : Type (α + 1)' $'id = Type α\nbad : Type 1\nbad = (id) {0}'
 printf '%s\n' 'data List {α} (A : Type α) : Type α where' '  nil : List A' '  cons : A → List A → List A' 'append {α} : (A : Type α) → List {α} A → List {α} A → List {α} A' 'append = λ A xs ys. elim List {α, α} A (λ _. List {α} A) ys (λ x xs zs. cons x zs) xs' | ./cedar
+printf '%s\n' 'data W (S : Type 0) (P : S → Type 0) : Type 0 where' '  sup : (s : S) → (P s → W S P) → W S P' 'iota : (S : Type 0) (P : S → Type 0) (M : W S P → Type 0) (m : (s : S) (f : P s → W S P) → ((p : P s) → M (f p)) → M (sup s f)) (s : S) (f : P s → W S P) (Q : M (sup s f) → Type 0) → Q (elim W {0} S P M m (sup s f)) → Q (m s f (λ p. elim W {0} S P M m (f p)))' 'iota = λ S P M m s f Q q. q' | ./cedar
+reject 'data Bad (A : Type 1) : Type 0 where' '  node : (A → Bad A) → Bad A'
+reject 'data Bad : Type 0 where' $'  mk : (xs : Bad) → (xs → Bad) → Bad'

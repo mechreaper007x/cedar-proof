@@ -40,6 +40,14 @@ static Id wrap_sort_levels(Id x,Id sort,Data *s,unsigned d) {
     }
     return x;
 }
+static Id wrap_field_levels(Id x,Id sort,Data *s,unsigned d) {
+    step(d);
+    if(t[x].k==PI) {
+        Id b=wrap_field_levels(t[x].b,sort,s,d+1);
+        return b==t[x].b ? x : node(PI,t[x].a,b);
+    }
+    return wrap_sort_levels(x,sort,s,d+1);
+}
 /* One sort with a telescope of uniform parameters and an index
    telescope at one declared level. External fields are ambient
    types over the parameters and earlier external fields (universes
@@ -177,30 +185,49 @@ static bool datatype(void) {
             unsigned nbad=0;
             for(unsigned e=0;e<f;e++)
                 if(recursive_field(c,sort,e)) bad[nbad++]=f-1-e;
-            Id fargs[2*FIELDS];
-            Id fhead;
-            unsigned fn=appl_args(field,fargs,2*FIELDS,&fhead,NULL);
-            if(fhead==sort) {
+            Id target=0;
+            unsigned ra=rec_field_target(field,sort,&target);
+            if(ra) {
+                unsigned k=ra-1;
+                if(k>=DEPTH-(s->nparam+f)) fail("field binder limit");
+                Id doms[DEPTH];
+                Id cur=field;
+                for(unsigned i=0;i<k;i++) {
+                    doms[i]=t[cur].a;
+                    cur=t[cur].b;
+                }
+                for(unsigned i=0;i<k;i++) {
+                    if(mentions_sort(doms[i],sortIndex,0))
+                        fail("field mentions its own sort");
+                    if(scan_vars_set(doms[i],i,bad,nbad,0))
+                        fail("external field mentions recursive field");
+                    unsigned lv=formation(doms[i],s->nparam+f+i,0);
+                    if(lv==LARGE || !level_leq(lv,level)) fail("field universe too large");
+                    ctx[s->nparam+f+i]=doms[i];
+                }
+                Id fargs[2*FIELDS];
+                Id fhead;
+                unsigned fn=appl_args(target,fargs,2*FIELDS,&fhead,NULL);
                 if(fn!=s->nparam+s->nindex) fail("wrong sort application");
                 unsigned lvx[FIELDS];
                 unsigned nlvx=0;
-                if(level_chain(field,lvx,&nlvx)) {
+                if(level_chain(target,lvx,&nlvx)) {
                     if(nlvx!=s->nlevel) fail("level argument arity");
                     for(unsigned i=0;i<nlvx;i++)
                         if(lvx[i]!=level_var(s->levelatom[i]))
                             fail("level argument is not the declared parameter");
                 }
                 for(unsigned j=0;j<s->nparam;j++)
-                    if(t[fargs[j]].k!=VAR || t[fargs[j]].a!=f+s->nparam-1-j)
+                    if(t[fargs[j]].k!=VAR || t[fargs[j]].a!=k+f+s->nparam-1-j)
                         fail("non-uniform parameter argument");
-                for(unsigned k=0;k<s->nindex;k++) {
-                    if(scan_vars_set(fargs[s->nparam+k],0,bad,nbad,0))
+                for(unsigned m=0;m<s->nindex;m++) {
+                    if(scan_vars_set(fargs[s->nparam+m],k,bad,nbad,0))
                         fail("index mentions recursive field");
-                    if(mentions_sort(fargs[s->nparam+k],sortIndex,0))
+                    if(mentions_sort(fargs[s->nparam+m],sortIndex,0))
                         fail("index mentions its own sort");
                 }
-                if(formation(field,s->nparam+f,0)==LARGE) fail("recursive field is a pretype");
-                field=wrap_sort_levels(field,sort,s,0);
+                if(formation(target,s->nparam+f+k,0)==LARGE) fail("recursive field is a pretype");
+                field=wrap_field_levels(field,sort,s,0);
             } else {
                 if(mentions_sort(field,sortIndex,0)) fail("field mentions its own sort");
                 if(scan_vars_set(field,0,bad,nbad,0))

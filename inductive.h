@@ -50,10 +50,17 @@ static unsigned appl_args(Id x,Id *args,unsigned max,Id *head,Id *lvlchain) {
     }
     return n;
 }
+static unsigned rec_field_target(Id dom,Id sort,Id *target) {
+    unsigned k=0;
+    while(t[dom].k==PI) { dom=t[dom].b; ++k; }
+    Id h=dom;
+    while(t[h].k==APP || t[h].k==LAPPLY) h=t[h].a;
+    if(h!=sort) return 0;
+    if(target) *target=dom;
+    return k+1;
+}
 static bool recursive_field(Data *c,Id sort,unsigned f) {
-    Id dom=c->domain[f];
-    while(t[dom].k==APP || t[dom].k==LAPPLY) dom=t[dom].a;
-    return dom==sort;
+    return rec_field_target(c->domain[f],sort,NULL)!=0;
 }
 static unsigned rec_before(Data *c,Id sort,unsigned f) {
     unsigned n=0;
@@ -66,7 +73,7 @@ static unsigned rec_before(Data *c,Id sort,unsigned f) {
    Mode 2: the branch result. Earlier fields gain one slot per
    induction hypothesis inserted after them; parameters also move
    past the motive and the outer branches. */
-static Id lift_ctor(Id x,Data *c,Id sort,unsigned envFields,unsigned previous,unsigned mode) {
+static Id lift_ctor_under(Id x,Data *c,Id sort,unsigned envFields,unsigned previous,unsigned mode,unsigned under) {
     unsigned bound[FIELDS+1], inc[FIELDS+1];
     unsigned nseg=0, prevShift=0;
     unsigned recBenv=rec_before(c,sort,envFields);
@@ -78,9 +85,9 @@ static Id lift_ctor(Id x,Data *c,Id sort,unsigned envFields,unsigned previous,un
         else if(mode==1) shift=1+recBenv-rec_before(c,sort,e);
         else shift=recTotal-rec_before(c,sort,e)-(recursive_field(c,sort,e)?1u:0u);
         if(i==0) {
-            if(shift) { bound[nseg]=0; inc[nseg]=shift; ++nseg; }
+            if(shift) { bound[nseg]=under; inc[nseg]=shift; ++nseg; }
         } else if(shift>prevShift) {
-            bound[nseg]=i; inc[nseg]=shift-prevShift; ++nseg;
+            bound[nseg]=under+i; inc[nseg]=shift-prevShift; ++nseg;
         } else if(shift<prevShift) fail("lift order");
         prevShift=shift;
     }
@@ -88,23 +95,29 @@ static Id lift_ctor(Id x,Data *c,Id sort,unsigned envFields,unsigned previous,un
         : mode==0 ? recBenv+previous+1
         : recTotal+previous+1;
     if(!envFields) {
-        if(pshift) { bound[nseg]=0; inc[nseg]=pshift; ++nseg; }
+        if(pshift) { bound[nseg]=under; inc[nseg]=pshift; ++nseg; }
     } else {
-        bound[nseg]=envFields;
+        bound[nseg]=under+envFields;
         inc[nseg]=pshift-prevShift;
         ++nseg;
     }
     return lift_telescope(x,bound,inc,nseg);
 }
+static Id lift_ctor(Id x,Data *c,Id sort,unsigned envFields,unsigned previous,unsigned mode) {
+    return lift_ctor_under(x,c,sort,envFields,previous,mode,0);
+}
 /* Substitute uniform parameters (outermost first, so nearer indices
-   are undisturbed) and then earlier fields innermost-first into a
-   term stored over them. fieldArgs are in field order. */
-static Id subst_params_fields(Id x,unsigned envFields,Id *params,unsigned nparam,Id *fieldArgs) {
+   are undisturbed) and then earlier fields outermost-first under
+   `under` inner binders. fieldArgs and params are unlifted. */
+static Id subst_params_fields_under(Id x,unsigned envFields,Id *params,unsigned nparam,Id *fieldArgs,unsigned under) {
     for(unsigned j=0;j<nparam;j++)
-        x=walk(x,envFields+nparam-1-j,true,params[j],0);
-    for(unsigned e=envFields;e--;)
-        x=instantiate(x,fieldArgs[e]);
+        x=walk(x,under+envFields+nparam-1-j,true,params[j],0);
+    for(unsigned e=0;e<envFields;e++)
+        x=walk(x,under+envFields-1-e,true,fieldArgs[e],0);
     return x;
+}
+static Id subst_params_fields(Id x,unsigned envFields,Id *params,unsigned nparam,Id *fieldArgs) {
+    return subst_params_fields_under(x,envFields,params,nparam,fieldArgs,0);
 }
 /* Branch for one constructor: external fields, then each recursive
    field followed by its induction hypothesis at that field's own
@@ -128,15 +141,25 @@ static Id branch(Id sort,Id ctor,unsigned previous) {
     result=app(result,value);
     for(unsigned ff=total;ff--;) {
         unsigned f=ff;
-        if(recursive_field(c,sort,f)) {
+        Id target=0;
+        unsigned ra=rec_field_target(c->domain[f],sort,&target);
+        if(ra) {
+            unsigned k=ra-1;
             unsigned before=f+1+rec_before(c,sort,f);
-            Id ih=var(previous+before);
+            Id ih=var(previous+before+k);
             Id dargs[2*FIELDS];
             Id dhead;
-            appl_args(c->domain[f],dargs,2*FIELDS,&dhead,NULL);
-            for(unsigned k=0;k<nindex;k++)
-                ih=app(ih,lift_ctor(dargs[nparam+k],c,sort,f,previous,1));
-            ih=app(ih,var(0));
+            appl_args(target,dargs,2*FIELDS,&dhead,NULL);
+            for(unsigned m=0;m<nindex;m++)
+                ih=app(ih,lift_ctor_under(dargs[nparam+m],c,sort,f,previous,1,k));
+            Id recapp=var(k);
+            for(unsigned i=0;i<k;i++) recapp=app(recapp,var(k-1-i));
+            ih=app(ih,recapp);
+            Id doms[DEPTH];
+            Id cur=c->domain[f];
+            for(unsigned i=0;i<k;i++) { doms[i]=t[cur].a; cur=t[cur].b; }
+            for(unsigned i=k;i--;)
+                ih=pi(lift_ctor_under(doms[i],c,sort,f,previous,1,i),ih);
             result=pi(ih,result);
         }
         result=pi(lift_ctor(c->domain[f],c,sort,f,previous,0),result);
@@ -257,16 +280,23 @@ static Id reduce_case(Id x,unsigned d) {
     for(unsigned i=0;i<arity;i++) {
         Id arg=fargs[i];
         result=app(result,arg);
-        if(recursive_field(c,sort,i)) {
-            Id ih=fn;
+        Id target=0;
+        unsigned ra=rec_field_target(c->domain[i],sort,&target);
+        if(ra) {
+            unsigned k=ra-1;
+            Id ih=k ? walk(fn,0,false,k,0) : fn;
             Id dargs[2*FIELDS];
             Id dhead;
-            appl_args(c->domain[i],dargs,2*FIELDS,&dhead,NULL);
-            for(unsigned k=0;k<s->nindex;k++) {
-                Id idx=subst_params_fields(dargs[s->nparam+k],i,eargs,s->nparam,fargs);
+            appl_args(target,dargs,2*FIELDS,&dhead,NULL);
+            for(unsigned m=0;m<s->nindex;m++) {
+                Id idx=subst_params_fields_under(dargs[s->nparam+m],i,eargs,s->nparam,fargs,k);
                 ih=app(ih,idx);
             }
-            result=app(result,app(ih,arg));
+            Id recapp=k ? walk(arg,0,false,k,0) : arg;
+            for(unsigned y=0;y<k;y++) recapp=app(recapp,var(k-1-y));
+            ih=app(ih,recapp);
+            for(unsigned y=0;y<k;y++) ih=node(LAM,0,ih);
+            result=app(result,ih);
         }
     }
     return result;
