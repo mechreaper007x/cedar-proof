@@ -1,0 +1,7 @@
+data N : Type 0 where
+  z : N
+  s : N → N
+add : N → N → N
+add = λ m n. elim N {0} (λ _. N) n (λ _ h. s h) m
+transport : (P : N → Type 0) → P (s (s z)) → P (add (s z) (s z))
+transport = λ P x. x

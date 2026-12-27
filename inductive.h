@@ -1,0 +1,77 @@
+/* First-order inductive families with no indices or parameters.
+   Only closed fields, with direct self recursion, are admitted. */
+enum { CASES=64, FIELDS=32 };
+typedef struct {
+    unsigned first, cases, fields;
+    Id domain[FIELDS];
+} Data;
+static Data data[DEFINITIONS];
+
+static Id var(unsigned index) { return node(VAR,index,0); }
+static Id app(Id fn, Id arg) { return node(APP,fn,arg); }
+static Id pi(Id dom, Id cod) { return node(PI,dom,cod); }
+
+/* P : D -> Type l. Each branch receives a field and, for recursive
+   fields, the induction hypothesis immediately after that field. */
+static Id branch(Id sort, Id ctor, unsigned previous) {
+    Data *c=&data[t[ctor].b];
+    Id domains[2*FIELDS];
+    unsigned n=0, offsets[FIELDS];
+    for(unsigned j=0;j<c->fields;j++) {
+        offsets[j]=n;
+        domains[n++]=c->domain[j];
+        if(c->domain[j]==sort) {
+            domains[n]=app(var(previous+n),var(0));
+            ++n;
+        }
+    }
+    Id value=ctor;
+    for(unsigned j=0;j<c->fields;j++) value=app(value,var(n-1-offsets[j]));
+    Id result=app(var(previous+n),value);
+    while(n) result=pi(domains[--n],result);
+    return result;
+}
+static Id eliminator(Id sort,unsigned level) {
+    Data *s=&data[t[sort].b];
+    Id type=pi(sort,app(var(s->cases+1),var(0)));
+    for(unsigned k=s->cases;k;k--) {
+        Id ctor=globals[s->first+k-1];
+        type=pi(branch(sort,ctor,k-1),type);
+    }
+    type=pi(pi(sort,node(U,level,0)),type);
+    return node(ELIM,type,t[sort].b);
+}
+
+static Id head(Id x,unsigned d);
+/* Reduce a fully applied eliminator only if the scrutinee exposes a
+   constructor of this very sort. Neutral applications stay stuck. */
+static Id reduce_case(Id x,unsigned d) {
+    Id fn=t[x].a, base=fn;
+    unsigned n=0;
+    while(t[base].k==APP) {
+        if(++n>CASES+1) return x;
+        base=t[base].a;
+    }
+    if(t[base].k!=ELIM) return x;
+    Data *s=&data[t[base].b];
+    if(n!=s->cases+1) return x;
+    Id v=head(t[x].b,d+1), args[FIELDS];
+    unsigned arity=0;
+    while(t[v].k==APP) {
+        if(arity==FIELDS) return x;
+        args[arity++]=t[v].b;
+        v=t[v].a;
+    }
+    if(t[v].k!=CTOR || t[v].b<s->first || t[v].b>=s->first+s->cases) return x;
+    Data *c=&data[t[v].b];
+    if(c->fields!=arity) return x;
+    Id chosen=fn;
+    for(unsigned i=t[v].b-s->first+1;i<s->cases;i++) chosen=t[chosen].a;
+    Id result=t[chosen].b;
+    for(unsigned i=0;i<arity;i++) {
+        Id arg=args[arity-i-1];
+        result=app(result,arg);
+        if(c->domain[i]==globals[t[base].b]) result=app(result,app(fn,arg));
+    }
+    return result;
+}

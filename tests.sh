@@ -17,3 +17,10 @@ awk 'BEGIN { for(i=0;i<8000;i++){print "id" i " : (A : Type 0) → A → A";prin
 reject 'A : Type 01' 'A = Type 0'
 reject $'A :\tType 1' 'A = Type 0'
 reject 'bad : Type 0 → Type 0' 'bad = λ x.(x)'
+./cedar < examples/nat.antt
+reject 'data Bad : Type 0 where' '  make : (Bad → Bad) → Bad'
+reject 'data Bad : Type 0 where' '  make : Type 0'
+reject "$(head -n5 examples/nat.antt)" 'wrong : (P : N → Type 0) → P z → P (add (s z) (s z))
+wrong = λ P x. x'
+reject "$(head -n3 examples/nat.antt)" 'broken : N
+broken = elim N {0} (λ _. N) z (λ x. x) z'
