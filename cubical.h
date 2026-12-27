@@ -436,6 +436,62 @@ static Id reduce_coe(Id x,unsigned d) {
         Id cap_line=swap01(e.b,0,d+1);
         return node(PLAM,0,make_coe(r1,s1,cap_line,node(AT,arg1,var(0))));
     }
+    if(e.k==VTYPE) {
+        Term vra=t[e.a], vbe=t[e.b];
+        Id r_v=vra.a, vA=vra.b, vB=vbe.a, ve=vbe.b;
+        CofCtx sv=cof_push_env(cur_cof.env);
+        Id r_vh=head(r_v,d+1);
+        cur_cof=sv;
+        Id vA_r=instantiate(vA,r), vB_r=instantiate(vB,r), ve_r=instantiate(ve,r);
+        Id vA_s=instantiate(vA,s), vB_s=instantiate(vB,s), ve_s=instantiate(ve,s);
+        Id r_v_r=instantiate(r_vh,r), r_v_s=instantiate(r_vh,s);
+        if(t[r_vh].k==VAR && r_vh && t[r_vh].a==0) {
+            /* Along: coe r s (x. V x A B e) u (universe.md, redtt Val.ml:738-819). */
+            Id vp=make_vproj(r,vA_r,vB_r,ve_r,arg);
+            Id N=make_coe(r,s,vB,vp);
+            Id vA_0=instantiate(vA,node(POINT,0,0));
+            Id vB_0=instantiate(vB,node(POINT,0,0));
+            Id ve_0=instantiate(ve,node(POINT,0,0));
+            Id ef=node(PROJ,ve_0,prim_label_0);
+            Id esnd=node(PROJ,ve_0,prim_label_1);
+            /* Use level 0 placeholder? No: infer level from B_0? Fiber/Equiv uses level from e's type?
+               Actually Fiber is transparent once unfolded: (a : A_0) x Path B_0 (e_0.0 a) N! */
+            Id frow=node(ROW,node(FIELD,vA_0,prim_label_0),
+                node(ROW,node(FIELD,node(PATH,walk(vB_0,0,false,1,d+1),node(ENDS,app(walk(ef,0,false,1,d+1),var(0)),walk(N,0,false,1,d+1))),prim_label_1),
+                node(ROW,0,0)));
+            Id C=app(esnd,N);
+            Id C0=node(PROJ,C,prim_label_0), C1=node(PROJ,C,prim_label_1);
+            Id pair_uN=node(REC,node(FIELD,arg,prim_label_0),node(REC,node(FIELD,node(PLAM,0,walk(N,0,false,1,d+1)),prim_label_1),node(REC,0,0)));
+            Id osys=node(HCOM_SYS,node(ENDS,node(COF_EQ,r,node(POINT,0,0)),node(AT,app(walk(C1,0,false,1,d+1),walk(pair_uN,0,false,1,d+1)),var(0))),
+                node(HCOM_SYS,node(ENDS,node(COF_EQ,r,node(POINT,1,0)),walk(C0,0,false,1,d+1)),0));
+            Id O=make_hcom(node(POINT,1,0),node(POINT,0,0),frow,osys,C0);
+            Id O0=node(PROJ,O,prim_label_0), O1=node(PROJ,O,prim_label_1);
+            Id N1=walk(N,0,false,1,d+1);
+            Id psys=node(HCOM_SYS,node(ENDS,node(COF_EQ,r,node(POINT,0,0)),N1),
+                node(HCOM_SYS,node(ENDS,node(COF_EQ,r,s),N1),
+                node(HCOM_SYS,node(ENDS,node(COF_EQ,s,node(POINT,0,0)),node(AT,walk(O1,0,false,1,d+1),var(0))),0)));
+            Id P=make_hcom(node(POINT,1,0),s,vB_s,psys,N);
+            return make_vin(s,vA_s,vB_s,ve_s,O0,P);
+        }
+        /* Across: r_v does not depend on z. */
+        Id zero=0;
+        if(!scan_vars_set(r_vh,0,&zero,1,0)) {
+            Id r1=walk(r,0,false,1,d+1), s1=walk(s,0,false,1,d+1);
+            Id arg1=walk(arg,0,false,1,d+1);
+            Id vA_z=walk(vA,1,false,1,d+1), vB_z=walk(vB,1,false,1,d+1);
+            Id c_r_z_A=make_coe(r1,var(0),vA_z,arg1);
+            Id t0=make_coe(var(0),s1,vB_z,app(node(PROJ,ve,prim_label_0),c_r_z_A));
+            Id c_r_z_B=make_coe(r1,var(0),vB_z,arg1);
+            Id t1=make_coe(var(0),s1,vB_z,c_r_z_B);
+            Id hsys=node(HCOM_SYS,node(ENDS,node(COF_EQ,r_v_s,node(POINT,0,0)),t0),
+                node(HCOM_SYS,node(ENDS,node(COF_EQ,r_v_s,node(POINT,1,0)),t1),0));
+            Id cap_v=make_coe(r,s,vB,make_vproj(r_v_r,vA_r,vB_r,ve_r,arg));
+            Id u_out=make_coe(r,s,vA,arg);
+            Id v_out=make_hcom(r,s,vB_s,hsys,cap_v);
+            return make_vin(r_v_s,vA_s,vB_s,ve_s,u_out,v_out);
+        }
+        return x;
+    }
     if(e.k==ROW || e.k==RSORT || e.k==APP || e.k==LAPPLY) {
         Id row=e.k==ROW ? A : instantiate_record(A);
         if(!row || t[row].k!=ROW) return x;
@@ -643,6 +699,34 @@ static Id reduce_hcom(Id x,unsigned d) {
             tail=&t[*tail].b;
         }
         return node(PLAM,0,make_hcom(r1,s1,e.b,nsys,cap1));
+    }
+    if(e.k==VTYPE) {
+        Term vra=t[e.a], vbe=t[e.b];
+        Id r_v=vra.a, vA=vra.b, vB=vbe.a, ve=vbe.b;
+        Id r1=walk(r,0,false,1,d+1);
+        Id r_v1=walk(r_v,0,false,1,d+1), vA1=walk(vA,0,false,1,d+1), vB1=walk(vB,0,false,1,d+1), ve1=walk(ve,0,false,1,d+1);
+        Id cap_v=make_vproj(r_v,vA,vB,ve,cap);
+        Id cap_v1=walk(cap_v,0,false,1,d+1);
+        Id cap1=walk(cap,0,false,1,d+1);
+        Id O_s=make_hcom(r,s,vA,sys,cap);
+        Id O_y=make_hcom(r1,var(0),vA1,walk(sys,0,false,1,d+1),cap1);
+        Id vproj_sys=0, *vtail=&vproj_sys;
+        for(Id cur=sys;cur;cur=t[cur].b) {
+            Term pb=t[t[cur].a];
+            Id vp_body=make_vproj(r_v1,vA1,vB1,ve1,pb.b);
+            *vtail=copy_hint(node(HCOM_SYS,node(ENDS,pb.a,vp_body),0),cur);
+            vtail=&t[*vtail].b;
+        }
+        Id vproj_sys1=walk(vproj_sys,0,false,1,d+1);
+        Id vsys=vproj_sys, *tail=&vsys;
+        while(*tail) tail=&t[*tail].b;
+        Id t0=app(node(PROJ,ve1,prim_label_0),O_y);
+        *tail=node(HCOM_SYS,node(ENDS,node(COF_EQ,r_v,node(POINT,0,0)),t0),0);
+        tail=&t[*tail].b;
+        Id t1=make_hcom(r1,var(0),vB1,vproj_sys1,cap_v1);
+        *tail=node(HCOM_SYS,node(ENDS,node(COF_EQ,r_v,node(POINT,1,0)),t1),0);
+        Id hB=make_hcom(r,s,vB,vsys,cap_v);
+        return make_vin(r_v,vA,vB,ve,O_s,hB);
     }
     if(e.k==HCOM && t[head(t[e.b].a,d+1)].k==U) {
         /* Formal composite type F := hcom s s' (Type l) [phi -> z. B] A_cap.

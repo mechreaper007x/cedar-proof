@@ -9,7 +9,7 @@
 
 enum { NODES=1<<22, DEPTH=256, LINE=65536, DEFINITIONS=8192 };
 typedef uint32_t Id;
-enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, PATH, ENDS, PLAM, AT, CUBE, SUB, IN_S, OUT_S, PROOF_SORT, SYS, BOX, BOX_SYS, CAP, POINT, INTERVAL, PRETYPE, GLOBAL, SORT, CTOR, ELIM, PARAM, RSORT, LEVEL, LAPPLY, COF_TOP, COF_BOT, COF_EQ, COF_AND, COF_OR, COE, HCOM, HCOM_SYS, FCOE, TCOE, COF_TYPE, STAR, SYM, SEALED };
+enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, PATH, ENDS, PLAM, AT, CUBE, SUB, IN_S, OUT_S, PROOF_SORT, SYS, BOX, BOX_SYS, CAP, VTYPE, VIN, VPROJ, POINT, INTERVAL, PRETYPE, GLOBAL, SORT, CTOR, ELIM, PARAM, RSORT, LEVEL, LAPPLY, COF_TOP, COF_BOT, COF_EQ, COF_AND, COF_OR, COE, HCOM, HCOM_SYS, FCOE, TCOE, COF_TYPE, STAR, SYM, SEALED };
 enum DomSort { DOM_TERM=0, DOM_DIM=1, DOM_COF=2, DOM_PROOF=3 };
 static bool is_ext_sort(enum Kind k) {
     return k==INTERVAL || k==COF_TYPE || k==PROOF_SORT;
@@ -354,10 +354,46 @@ static bool scan_vars_set(Id x,unsigned depth,Id *bad,unsigned nbad,unsigned d) 
 static Id globals[DEFINITIONS];
 static Id global_body[DEFINITIONS];
 static Id sealed_phi[DEFINITIONS];
+enum { PRIM_FIBER_IDX=DEFINITIONS-3, PRIM_ISCONTR_IDX=DEFINITIONS-2, PRIM_EQUIV_IDX=DEFINITIONS-1 };
+static Id prim_label_0, prim_label_1;
+static unsigned prim_atom;
+static Id make_vtype(Id r,Id A,Id B,Id e) {
+    return node(VTYPE,node(ENDS,r,A),node(ENDS,B,e));
+}
+static Id make_vin(Id r,Id A,Id B,Id e,Id u,Id v) {
+    return node(VIN,node(ENDS,r,A),node(ENDS,B,node(ENDS,e,node(ENDS,u,v))));
+}
+static Id make_vproj(Id r,Id A,Id B,Id e,Id pr) {
+    return node(VPROJ,node(ENDS,r,A),node(ENDS,B,node(ENDS,e,pr)));
+}
+static Id apply_equiv(unsigned lvl,Id A,Id B) {
+    Id h=node(LAPPLY,globals[PRIM_EQUIV_IDX],node(ENDS,node(LEVEL,lvl,0),0));
+    return node(APP,node(APP,h,A),B);
+}
 #include "inductive.h"
 #include "cubical.h"
 static Id head(Id x,unsigned d) {
-    while(t[x].k==APP || t[x].k==GLOBAL || t[x].k==SEALED || t[x].k==ASC || t[x].k==LET || t[x].k==PROJ || t[x].k==AT || t[x].k==LAPPLY || t[x].k==COE || t[x].k==FCOE || t[x].k==TCOE || t[x].k==HCOM || t[x].k==BOX || t[x].k==CAP || t[x].k==OUT_S || t[x].k==SYS) {
+    while(t[x].k==APP || t[x].k==GLOBAL || t[x].k==SEALED || t[x].k==ASC || t[x].k==LET || t[x].k==PROJ || t[x].k==AT || t[x].k==LAPPLY || t[x].k==COE || t[x].k==FCOE || t[x].k==TCOE || t[x].k==HCOM || t[x].k==BOX || t[x].k==CAP || t[x].k==VTYPE || t[x].k==VIN || t[x].k==VPROJ || t[x].k==OUT_S || t[x].k==SYS) {
+        if(t[x].k==VTYPE) {
+            Term ra=t[t[x].a], be=t[t[x].b];
+            if(cof_dims_equal(&cur_cof,ra.a,node(POINT,0,0),cur_cof.env)) { x=ra.b; continue; }
+            if(cof_dims_equal(&cur_cof,ra.a,node(POINT,1,0),cur_cof.env)) { x=be.a; continue; }
+            return x;
+        }
+        if(t[x].k==VIN) {
+            Term ra=t[t[x].a], b_eu=t[t[x].b], e_uv=t[b_eu.b], uv=t[e_uv.b];
+            if(cof_dims_equal(&cur_cof,ra.a,node(POINT,0,0),cur_cof.env)) { x=uv.a; continue; }
+            if(cof_dims_equal(&cur_cof,ra.a,node(POINT,1,0),cur_cof.env)) { x=uv.b; continue; }
+            return x;
+        }
+        if(t[x].k==VPROJ) {
+            Term ra=t[t[x].a], b_ep=t[t[x].b], ep=t[b_ep.b];
+            if(cof_dims_equal(&cur_cof,ra.a,node(POINT,0,0),cur_cof.env)) { x=app(node(PROJ,ep.a,prim_label_0),ep.b); continue; }
+            if(cof_dims_equal(&cur_cof,ra.a,node(POINT,1,0),cur_cof.env)) { x=ep.b; continue; }
+            Id pv=head(ep.b,d+1);
+            if(t[pv].k==VIN) { x=t[t[t[t[pv].b].b].b].b; continue; }
+            return pv==ep.b ? x : make_vproj(ra.a,ra.b,b_ep.a,ep.a,pv);
+        }
         if(t[x].k==BOX) {
             Term rs=t[t[x].a], a_sc=t[t[x].b], sc=t[a_sc.b];
             if(cof_dims_equal(&cur_cof,rs.a,rs.b,cur_cof.env)) { x=sc.b; continue; }
@@ -625,6 +661,22 @@ static bool equal(Id x,Id y,unsigned d) {
         cur_cof=saved_cof;
         return ok;
     }
+    if(a.k==VTYPE) {
+        Term ara=t[a.a], bra=t[b.a], abe=t[a.b], bbe=t[b.b];
+        if(!cof_dims_equal(&cur_cof,ara.a,bra.a,cur_cof.env) && !equal(ara.a,bra.a,d+1)) return false;
+        return equal(ara.b,bra.b,d+1) && equal(abe.a,bbe.a,d+1) && equal(abe.b,bbe.b,d+1);
+    }
+    if(a.k==VIN) {
+        Term ara=t[a.a], bra=t[b.a], ab=t[a.b], bb=t[b.b], ae=t[ab.b], be=t[bb.b], auv=t[ae.b], buv=t[be.b];
+        if(!cof_dims_equal(&cur_cof,ara.a,bra.a,cur_cof.env) && !equal(ara.a,bra.a,d+1)) return false;
+        return equal(ara.b,bra.b,d+1) && equal(ab.a,bb.a,d+1) && equal(ae.a,be.a,d+1)
+            && equal(auv.a,buv.a,d+1) && equal(auv.b,buv.b,d+1);
+    }
+    if(a.k==VPROJ) {
+        Term ara=t[a.a], bra=t[b.a], ab=t[a.b], bb=t[b.b], ae=t[ab.b], be=t[bb.b];
+        if(!cof_dims_equal(&cur_cof,ara.a,bra.a,cur_cof.env) && !equal(ara.a,bra.a,d+1)) return false;
+        return equal(ara.b,bra.b,d+1) && equal(ab.a,bb.a,d+1) && equal(ae.a,be.a,d+1) && equal(ae.b,be.b,d+1);
+    }
     if(a.k==HCOM || a.k==BOX || a.k==CAP) {
         Term ars=t[a.a], brs=t[b.a], aa_sc=t[a.b], ba_sc=t[b.b], asc=t[aa_sc.b], bsc=t[ba_sc.b];
         if(!cof_dims_equal(&cur_cof,ars.a,brs.a,cur_cof.env) && !equal(ars.a,brs.a,d+1)) return false;
@@ -744,7 +796,7 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
         sty=head(sty,d+1);
         return t[sty].k==SUB ? t[sty].a : 0;
     }
-    case HCOM: case CAP: {
+    case HCOM: case CAP: case VPROJ: {
         return t[e.b].a;
     }
     case AT: {
@@ -759,6 +811,12 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
     }
 }
 static Id endpoint_step(Id x,unsigned env,unsigned d) {
+    if(t[x].k==VPROJ) {
+        Term ra=t[t[x].a], b_ep=t[t[x].b], ep=t[b_ep.b];
+        Id r0=endpoint_step(head(ep.b,d+1),env,d+1);
+        if(r0!=ep.b) return make_vproj(ra.a,ra.b,b_ep.a,ep.a,r0);
+        return x;
+    }
     if(t[x].k==CAP) {
         Term rs=t[t[x].a], a_sc=t[t[x].b], sc=t[a_sc.b];
         Id ep=endpoint_step(head(sc.b,d+1),env,d+1);
@@ -969,6 +1027,26 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
             used=mark;
             return ok;
         }
+        if(e.k==VTYPE) {
+            Term ra=t[e.a], be=t[e.b];
+            Id px=make_vproj(ra.a,ra.b,be.a,be.b,x);
+            Id py=make_vproj(ra.a,ra.b,be.a,be.b,y);
+            ok=equal_at(px,py,be.a,env,d+1);
+            if(ok) {
+                unsigned cmark=cof_used;
+                CofCtx saved_cof=cur_cof;
+                CofCtx *clauses=cof_alloc(MAX_DNF);
+                unsigned nc=cof_dnf(&saved_cof,node(COF_EQ,ra.a,node(POINT,0,0)),env,clauses,MAX_DNF,d+1);
+                for(unsigned ci=0;ci<nc && ok;ci++) {
+                    cur_cof=clauses[ci];
+                    ok=equal_at(x,y,ra.b,env,d+1);
+                }
+                cur_cof=saved_cof;
+                cof_used=cmark;
+            }
+            used=mark;
+            return ok;
+        }
         if(e.k==HCOM && t[head(t[e.b].a,d+1)].k==U) {
             Term rs=t[e.a], a_sc=t[e.b], sc=t[a_sc.b];
             Id capA=sc.b;
@@ -1170,6 +1248,33 @@ static void walk_raw(Id x,unsigned env,bool is_type,unsigned d) {
         ctx[env]=sc;
         for(Id cur=si.b;cur;cur=t[cur].b) walk_raw(t[cur].a,env,false,d+1);
         walk_raw(sa.b,env,false,d+1);
+        return;
+    }
+    if(e.k==VTYPE) {
+        Term ra=t[e.a], be=t[e.b];
+        dimension(ra.a,env);
+        walk_raw(ra.b,env,true,d+1);
+        walk_raw(be.a,env,true,d+1);
+        walk_raw(be.b,env,false,d+1);
+        return;
+    }
+    if(e.k==VIN) {
+        Term ra=t[e.a], b_eu=t[e.b], e_uv=t[b_eu.b], uv=t[e_uv.b];
+        dimension(ra.a,env);
+        walk_raw(ra.b,env,true,d+1);
+        walk_raw(b_eu.a,env,true,d+1);
+        walk_raw(e_uv.a,env,false,d+1);
+        walk_raw(uv.a,env,false,d+1);
+        walk_raw(uv.b,env,false,d+1);
+        return;
+    }
+    if(e.k==VPROJ) {
+        Term ra=t[e.a], b_ep=t[e.b], ep=t[b_ep.b];
+        dimension(ra.a,env);
+        walk_raw(ra.b,env,true,d+1);
+        walk_raw(b_ep.a,env,true,d+1);
+        walk_raw(ep.a,env,false,d+1);
+        walk_raw(ep.b,env,false,d+1);
         return;
     }
     if(e.k==CAP) {
@@ -1421,6 +1526,28 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
     if(t[x].k==LET) {
         (void)infer(t[x].a,env,d+1);
         check(instantiate(t[x].b,t[x].a),expected,env,d+1);
+        return;
+    }
+    if(t[x].k==VIN) {
+        Id V=head(expected,0);
+        Term ra=t[t[x].a], b_eu=t[t[x].b], e_uv=t[b_eu.b], uv=t[e_uv.b];
+        Id r=ra.a, A=ra.b, B=b_eu.a, ev=e_uv.a, u=uv.a, v=uv.b;
+        Id Vin=make_vtype(r,A,B,ev);
+        (void)universe(Vin,env,d+1);
+        if(!equal_type(Vin,V,env,d+1)) fail("type mismatch");
+        check(v,B,env,d+1);
+        unsigned cmark=cof_used;
+        CofCtx saved_cof=cur_cof;
+        CofCtx *clauses=cof_alloc(MAX_DNF);
+        unsigned nc=cof_dnf(&saved_cof,node(COF_EQ,r,node(POINT,0,0)),env,clauses,MAX_DNF,d+1);
+        if(!nc) walk_raw(u,env,false,d+1);
+        for(unsigned ci=0;ci<nc;ci++) {
+            cur_cof=clauses[ci];
+            check(u,A,env,d+1);
+            if(!equal_at(app(node(PROJ,ev,prim_label_0),u),v,B,env,d+1)) fail("path boundary mismatch");
+        }
+        cur_cof=saved_cof;
+        cof_used=cmark;
         return;
     }
     if(t[x].k==BOX) {
@@ -1702,6 +1829,34 @@ static Id infer(Id x,unsigned env,unsigned d) {
         cur_cof=saved_cof;
         cof_used=cmark;
         return node(PRETYPE,0,0);
+    }
+    case VTYPE: {
+        Term ra=t[e.a], be=t[e.b];
+        Id r=ra.a, A=ra.b, B=be.a, ev=be.b;
+        dimension(r,env);
+        unsigned lvl=universe(B,env,d+1);
+        unsigned cmark=cof_used;
+        CofCtx saved_cof=cur_cof;
+        CofCtx *clauses=cof_alloc(MAX_DNF);
+        unsigned nc=cof_dnf(&saved_cof,node(COF_EQ,r,node(POINT,0,0)),env,clauses,MAX_DNF,d+1);
+        if(!nc) { walk_raw(A,env,true,d+1); walk_raw(ev,env,false,d+1); }
+        for(unsigned ci=0;ci<nc;ci++) {
+            cur_cof=clauses[ci];
+            check(A,node(U,lvl,0),env,d+1);
+            check(ev,apply_equiv(lvl,A,B),env,d+1);
+        }
+        cur_cof=saved_cof;
+        cof_used=cmark;
+        return node(U,lvl,0);
+    }
+    case VIN: fail("vin needs expected type");
+    case VPROJ: {
+        Term ra=t[e.a], b_ep=t[e.b], ep=t[b_ep.b];
+        Id r=ra.a, A=ra.b, B=b_ep.a, ev=ep.a, pr=ep.b;
+        Id Vt=make_vtype(r,A,B,ev);
+        (void)universe(Vt,env,d+1);
+        check(pr,Vt,env,d+1);
+        return B;
     }
     case BOX: fail("box needs expected type");
     case BOX_SYS: fail("invalid interval term");

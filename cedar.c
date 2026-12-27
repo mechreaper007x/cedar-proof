@@ -326,6 +326,30 @@ static Id simple(unsigned env,unsigned d) {
         if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) node_hint[res]=(uint16_t)lid; }
         return res;
     }
+    if(take("V")) {
+        Id r=atom(env,d+1);
+        Id A=atom(env,d+1);
+        Id B=atom(env,d+1);
+        Id ev=atom(env,d+1);
+        return make_vtype(r,A,B,ev);
+    }
+    if(take("vin")) {
+        Id r=atom(env,d+1);
+        Id A=atom(env,d+1);
+        Id B=atom(env,d+1);
+        Id ev=atom(env,d+1);
+        Id u=atom(env,d+1);
+        Id v=atom(env,d+1);
+        return make_vin(r,A,B,ev,u,v);
+    }
+    if(take("vproj")) {
+        Id r=atom(env,d+1);
+        Id A=atom(env,d+1);
+        Id B=atom(env,d+1);
+        Id ev=atom(env,d+1);
+        Id pr=atom(env,d+1);
+        return make_vproj(r,A,B,ev,pr);
+    }
     if(take("box")) {
         Id r=atom(env,d+1);
         Id s=atom(env,d+1);
@@ -439,7 +463,18 @@ static Id simple(unsigned env,unsigned d) {
     Name s;
     name(s);
     for(unsigned i=env;i;i--) if(!strcmp(local[i-1],s)) return node(VAR,env-i,0);
-    for(unsigned i=0;i<count;i++) if(!strcmp(names[i],s)) return globals[i];
+    for(unsigned i=count;i;i--) if(!strcmp(names[i-1],s)) return globals[i-1];
+    if(!strcmp(s,"Prim") && take(".")) {
+        Name q;
+        name(q);
+        if(!strcmp(q,"Fiber")) return globals[PRIM_FIBER_IDX];
+        if(!strcmp(q,"IsContr")) return globals[PRIM_ISCONTR_IDX];
+        if(!strcmp(q,"Equiv")) return globals[PRIM_EQUIV_IDX];
+        fail("unknown name");
+    }
+    if(!strcmp(s,"Fiber")) return globals[PRIM_FIBER_IDX];
+    if(!strcmp(s,"IsContr")) return globals[PRIM_ISCONTR_IDX];
+    if(!strcmp(s,"Equiv")) return globals[PRIM_EQUIV_IDX];
     fail("unknown name");
 }
 static Id atom(unsigned env,unsigned d) {
@@ -666,11 +701,50 @@ static Id expr(unsigned env,unsigned d) {
 #include "layout.h"
 #include "declarations.h"
 #include "normal.h"
+static void init_prim(void) {
+    prim_label_0=intern_label("0");
+    prim_label_1=intern_label("1");
+    prim_atom=fresh_level_atom();
+    Id Ua=node(U,level_var(prim_atom),0);
+    /* Fiber {a} : (A B : Type a) -> (A -> B) -> B -> Type a */
+    Id f_ty=pi(Ua,pi(Ua,pi(pi(var(1),var(1)),pi(var(1),Ua))));
+    Id f_row=node(ROW,node(FIELD,var(3),prim_label_0),
+        node(ROW,node(FIELD,node(PATH,var(3),node(ENDS,app(var(2),var(0)),var(1))),prim_label_1),
+        node(ROW,0,0)));
+    Id f_body=node(LAM,0,node(LAM,0,node(LAM,0,node(LAM,0,f_row))));
+    data[PRIM_FIBER_IDX].nlevel=1;
+    data[PRIM_FIBER_IDX].levelatom[0]=prim_atom;
+    global_body[PRIM_FIBER_IDX]=f_body;
+    globals[PRIM_FIBER_IDX]=node(GLOBAL,f_ty,PRIM_FIBER_IDX);
+    /* IsContr {a} : (C : Type a) -> Type a */
+    Id ic_ty=pi(Ua,Ua);
+    Id ic_row=node(ROW,node(FIELD,var(0),prim_label_0),
+        node(ROW,node(FIELD,pi(var(1),node(PATH,var(2),node(ENDS,var(0),var(1)))),prim_label_1),
+        node(ROW,0,0)));
+    Id ic_body=node(LAM,0,ic_row);
+    data[PRIM_ISCONTR_IDX].nlevel=1;
+    data[PRIM_ISCONTR_IDX].levelatom[0]=prim_atom;
+    global_body[PRIM_ISCONTR_IDX]=ic_body;
+    globals[PRIM_ISCONTR_IDX]=node(GLOBAL,ic_ty,PRIM_ISCONTR_IDX);
+    /* Equiv {a} : (A B : Type a) -> Type a */
+    Id eq_ty=pi(Ua,pi(Ua,Ua));
+    Id ic_app=node(LAPPLY,globals[PRIM_ISCONTR_IDX],node(ENDS,node(LEVEL,level_var(prim_atom),0),0));
+    Id fib_app=node(LAPPLY,globals[PRIM_FIBER_IDX],node(ENDS,node(LEVEL,level_var(prim_atom),0),0));
+    Id eq_row=node(ROW,node(FIELD,pi(var(1),var(1)),prim_label_0),
+        node(ROW,node(FIELD,pi(var(1),app(ic_app,app(app(app(app(fib_app,var(3)),var(2)),var(1)),var(0)))),prim_label_1),
+        node(ROW,0,0)));
+    Id eq_body=node(LAM,0,node(LAM,0,eq_row));
+    data[PRIM_EQUIV_IDX].nlevel=1;
+    data[PRIM_EQUIV_IDX].levelatom[0]=prim_atom;
+    global_body[PRIM_EQUIV_IDX]=eq_body;
+    globals[PRIM_EQUIV_IDX]=node(GLOBAL,eq_ty,PRIM_EQUIV_IDX);
+}
 int main(int argc,char **argv) {
     bool open=argc==2 && !strcmp(argv[1],"--allow-axioms");
     bool nf=argc==3 && !strcmp(argv[1],"--nf");
     if(argc!=1 && !open && !nf) fail("usage: cedar [--allow-axioms | --nf name]");
     nondim_id=node(PRETYPE,0,0);
+    init_prim();
     bool more=read_line();
     while(more) {
         fuel=1000000;
