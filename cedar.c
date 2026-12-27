@@ -9,10 +9,10 @@
 
 enum { NODES=1<<22, DEPTH=256, LINE=65536, DEFINITIONS=8192 };
 typedef uint32_t Id;
-enum Kind { U, VAR, PI, LAM, APP, ASC, LET, GLOBAL, SORT, CTOR, ELIM, PARAM };
+enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, GLOBAL, SORT, CTOR, ELIM, PARAM };
 typedef struct { enum Kind k; Id a,b; } Term;
 static Term t[NODES];
-static Id used,ctx[DEPTH];
+static Id used=1,ctx[DEPTH];
 static unsigned line, fuel, assumptions;
 static const char *checking="";
 static _Noreturn void fail(const char *msg) {
@@ -33,6 +33,11 @@ static Id node(enum Kind k, Id a, Id b) {
 static Id walk(Id x, unsigned c, bool sub, Id n, unsigned d) {
     step(d);
     Term e=t[x];
+    if((e.k==ROW || e.k==REC) && !e.a) return x;
+    if(e.k==FIELD || e.k==PROJ) {
+        Id v=walk(e.a,c,sub,n,d+1);
+        return v==e.a ? x : node(e.k,v,e.b);
+    }
     if(e.k==U || e.k>=GLOBAL) return x;
     if(e.k==VAR) {
         if(e.a<c) return x;
@@ -41,7 +46,7 @@ static Id walk(Id x, unsigned c, bool sub, Id n, unsigned d) {
         return node(VAR,sub ? e.a-1 : e.a+n,0);
     }
     Id a=e.k==LAM ? 0 : walk(e.a,c,sub,n,d+1);
-    Id b=walk(e.b,c+(e.k==PI || e.k==LAM || e.k==LET),sub,n,d+1);
+    Id b=walk(e.b,c+(e.k==PI || e.k==LAM || e.k==LET || e.k==ROW),sub,n,d+1);
     return a==e.a && b==e.b ? x : node(e.k,a,b);
 }
 static Id instantiate(Id body,Id arg) {
@@ -50,7 +55,17 @@ static Id instantiate(Id body,Id arg) {
 static Id globals[DEFINITIONS];
 #include "inductive.h"
 static Id head(Id x,unsigned d) {
-    while(t[x].k==APP || t[x].k==GLOBAL || t[x].k==ASC || t[x].k==LET) {
+    while(t[x].k==APP || t[x].k==GLOBAL || t[x].k==ASC || t[x].k==LET || t[x].k==PROJ) {
+        if(t[x].k==PROJ) {
+            step(d);
+            Id obj=head(t[x].a,d+1);
+            if(t[obj].k!=REC) return obj==t[x].a ? x : node(PROJ,obj,t[x].b);
+            Id row=obj;
+            while(t[row].a && t[t[row].a].b!=t[x].b) row=t[row].b;
+            if(!t[row].a) fail("missing projection");
+            x=t[t[row].a].a;
+            continue;
+        }
         if(t[x].k==ASC) { step(d); x=t[x].b; continue; }
         if(t[x].k==LET) { step(d); x=instantiate(t[x].b,t[x].a); continue; }
         if(t[x].k==GLOBAL) { step(d); x=t[x].b; continue; }
@@ -71,6 +86,8 @@ static bool equal(Id x,Id y,unsigned d) {
     if(x==y) return true;
     Term a=t[head(x,0)], b=t[head(y,0)];
     if(a.k!=b.k) return false;
+    if(a.k==FIELD || a.k==PROJ) return a.b==b.b && equal(a.a,b.a,d+1);
+    if((a.k==ROW || a.k==REC) && (!a.a || !b.a)) return a.a==b.a;
     if(a.k==SORT || a.k==CTOR || a.k==PARAM) return a.b==b.b;
     if(a.k==ELIM) return a.b==b.b && equal(a.a,b.a,d+1);
     if(a.k==U || a.k==VAR) return a.a==b.a;
@@ -85,6 +102,19 @@ static unsigned universe(Id x,unsigned env,unsigned d) {
 static void check(Id x,Id expected,unsigned env,unsigned d) {
     step(d);
     if(env>=DEPTH) fail("context limit");
+    if(t[x].k==REC) {
+        Id row=head(expected,0);
+        if(t[row].k!=ROW) fail("expected record type");
+        for(;t[x].a;x=t[x].b) {
+            step(d);
+            Term item=t[t[x].a];
+            if(!t[row].a || t[t[row].a].b!=item.b) fail("wrong field");
+            check(item.a,t[t[row].a].a,env,d+1);
+            row=instantiate(t[row].b,item.a);
+        }
+        if(t[row].a) fail("incomplete record");
+        return;
+    }
     if(t[x].k==LET) {
         (void)infer(t[x].a,env,d+1);
         check(instantiate(t[x].b,t[x].a),expected,env,d+1);
@@ -103,6 +133,28 @@ static Id infer(Id x,unsigned env,unsigned d) {
     Term e=t[x];
     switch(e.k) {
     case PARAM: case SORT: case CTOR: case ELIM: case GLOBAL: return e.a;
+    case FIELD: case REC: fail("record needs expected type");
+    case ROW: {
+        unsigned level=0;
+        for(Id r=x;t[r].a;r=t[r].b) {
+            if(env>=DEPTH) fail("record depth");
+            Id field=t[t[r].a].a;
+            unsigned k=universe(field,env,d+1);
+            if(level<k) level=k;
+            ctx[env++]=field;
+        }
+        return node(U,level,0);
+    }
+    case PROJ: {
+        Id row=head(infer(e.a,env,d+1),0);
+        if(t[row].k!=ROW) fail("expected record");
+        while(t[row].a) {
+            Term f=t[t[row].a];
+            if(f.b==e.b) return f.a;
+            row=instantiate(t[row].b,node(PROJ,e.a,f.b));
+        }
+        fail("unknown field");
+    }
     case ASC:
         universe(e.a,env,d+1);
         check(e.b,e.a,env,d+1);
@@ -153,7 +205,7 @@ static void next(void) {
     else if(!strncmp(pos,"𝔹",4)) pos+=4;
     else if(letter(*pos) || isdigit((unsigned char)*pos)) {
         do { ++pos; } while(letter(*pos) || isdigit((unsigned char)*pos));
-    } else if(strchr("():=.{}",*pos)) ++pos;
+    } else if(strchr("():=.{};",*pos)) ++pos;
     else fail("unsupported token");
     size_t n=(size_t)(pos-start);
     if(n>=sizeof tok) fail("token too long");
@@ -181,7 +233,47 @@ static unsigned number(void) {
         next();
         return level;
 }
-static Id atom(unsigned env,unsigned d) {
+static Name labels[DEFINITIONS];
+static unsigned label_count;
+static Id label(void) {
+    Name key;
+    if(isdigit((unsigned char)*tok)) {
+        if(strspn(tok,"0123456789")!=strlen(tok) || (tok[0]=='0' && tok[1]) || strlen(tok)>9)
+            fail("invalid label");
+        strcpy(key,tok);
+        next();
+    } else name(key);
+    for(unsigned i=0;i<label_count;i++) if(!strcmp(key,labels[i])) return i;
+    if(label_count==DEFINITIONS) fail("label limit");
+    strcpy(labels[label_count],key);
+    return label_count++;
+}
+static Id row_expr(unsigned env,unsigned d,bool literal) {
+    enum Kind kind=literal ? REC : ROW;
+    Id root=node(kind,0,0), end=root;
+    need("{");
+    if(take("}")) return root;
+    for(;;) {
+        step(d);
+        if(env>=DEPTH) fail("too many fields");
+        Id key=label();
+        for(Id r=root;r!=end;r=t[r].b)
+            if(t[t[r].a].b==key) fail("duplicate label");
+        need(literal ? "=" : ":");
+        Id value=expr(env,d+1);
+        t[end].a=node(FIELD,value,key);
+        t[end].b=node(kind,0,0);
+        end=t[end].b;
+        if(take("}")) break;
+        need(";");
+        if(!literal) strcpy(local[env++],labels[key]);
+    }
+    return root;
+}
+static Id atom(unsigned env,unsigned d);
+static Id simple(unsigned env,unsigned d) {
+    if(is("{")) return row_expr(env,d,false);
+    if(take("record")) return row_expr(env,d,true);
     step(d);
     if(take("(")) {
         Id x=expr(env,d+1);
@@ -209,6 +301,15 @@ static Id atom(unsigned env,unsigned d) {
     for(unsigned i=env;i;i--) if(!strcmp(local[i-1],s)) return node(VAR,env-i,0);
     for(unsigned i=0;i<count;i++) if(!strcmp(names[i],s)) return globals[i];
     fail("unknown name");
+}
+static Id atom(unsigned env,unsigned d) {
+    Id x=simple(env,d);
+    while(is(".")) {
+        if(pos-buf<2 || pos[-2]==' ' || *pos==' ') fail("projection whitespace");
+        next();
+        x=node(PROJ,x,label());
+    }
+    return x;
 }
 static Id expr(unsigned env,unsigned d) {
     step(d);
@@ -267,7 +368,7 @@ static Id expr(unsigned env,unsigned d) {
     Id x=atom(env,d+1);
     unsigned args=0;
     Id root=x;
-    while(is("(") || (identifier() && !is("in"))) {
+    while(is("(") || is("{") || (identifier() && !is("in"))) {
         Id arg=atom(env,d+1);
         if(t[arg].k==CTOR && data[t[arg].b].fields) fail("constructor arity");
         if(t[arg].k==ELIM) fail("eliminator arity");

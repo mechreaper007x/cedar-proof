@@ -1,0 +1,8 @@
+Pack : Type 1
+Pack = {A : Type 0; x : A}
+pack : (A : Type 0) → A → Pack
+pack = λ A x. record {A = A; x = x}
+get : (p : Pack) → p.A
+get = λ p. p.x
+roundtrip : (A : Type 0) → A → A
+roundtrip = λ A x. get (pack A x)

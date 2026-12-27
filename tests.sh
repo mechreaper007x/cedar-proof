@@ -34,3 +34,7 @@ reject 'axiom X : Type 0' 'axiom x : X'
 rc=0
 printf '%s\n' 'axiom X : Type 0' 'axiom Y : Type 0' 'axiom x : X' 'bad : Y' 'bad = x' | ./cedar --allow-axioms || rc=$?
 test "$rc" = 1
+./cedar < examples/records.antt
+reject 'bad : {A : Type 0; x : A}' 'bad = record {A = Type 0; x = Type 0}'
+reject 'bad : {a : Type 1; a : Type 1}' 'bad = record {a = Type 0; a = Type 0}'
+reject 'bad : (r : {A : Type 0; x : A}) → r.A' 'bad = λ r. r.A'
