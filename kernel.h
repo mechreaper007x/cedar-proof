@@ -260,20 +260,6 @@ static bool scan_vars_set(Id x,unsigned depth,Id *bad,unsigned nbad,unsigned d) 
     if(e.k!=LAM && scan_vars_set(e.a,ad,bad,nbad,d+1)) return true;
     return scan_vars_set(e.b,bd,bad,nbad,d+1);
 }
-static bool mentions_sort(Id x,unsigned decl,unsigned d) {
-    step(d);
-    if(!x) return false;
-    Term e=t[x];
-    if(e.k==SORT && e.b==decl) return true;
-    if((e.k==ROW || e.k==REC) && !e.a) return false;
-    if(e.k==CUBE || e.k==PLAM) return mentions_sort(e.b,decl,d+1);
-    if(e.k==FIELD || e.k==PROJ) return mentions_sort(e.a,decl,d+1);
-    if(e.k==LAPPLY) return mentions_sort(e.a,decl,d+1) || mentions_sort(e.b,decl,d+1);
-    if(e.k==ELIM) return mentions_sort(e.a,decl,d+1);
-    if(e.k==U || e.k>=POINT) return false;
-    if(e.k!=LAM && mentions_sort(e.a,decl,d+1)) return true;
-    return mentions_sort(e.b,decl,d+1);
-}
 static Id globals[DEFINITIONS];
 static Id global_body[DEFINITIONS];
 #include "inductive.h"
