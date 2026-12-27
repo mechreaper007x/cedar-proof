@@ -75,6 +75,9 @@ static bool mentions_group(Id x,MutualGroup *g,unsigned d) {
     if(e.k==CUBE || e.k==PLAM) return mentions_group(e.b,g,d+1);
     if(e.k==FIELD || e.k==PROJ) return mentions_group(e.a,g,d+1);
     if(e.k==LAPPLY) return mentions_group(e.a,g,d+1) || mentions_group(e.b,g,d+1);
+    if(e.k==COF_TOP || e.k==COF_BOT) return false;
+    if(e.k==COF_EQ || e.k==COF_AND || e.k==COF_OR) return mentions_group(e.a,g,d+1) || mentions_group(e.b,g,d+1);
+    if(e.k==COE || e.k==HCOM || e.k==HCOM_SYS) return mentions_group(e.a,g,d+1) || mentions_group(e.b,g,d+1);
     if(e.k==ELIM) return mentions_group(e.a,g,d+1);
     if(e.k==U || e.k>=POINT) return false;
     if(e.k!=LAM && mentions_group(e.a,g,d+1)) return true;

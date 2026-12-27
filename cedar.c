@@ -29,7 +29,7 @@ static void next(void) {
     while(*pos==' ') ++pos;
     char *start=pos;
     if(!*pos || !strncmp(pos,"--",2)) { tok[0]=0; return; }
-    if(!strncmp(pos,"→",3) || !strncmp(pos,"↦",3) || !strncmp(pos,"⟨",3) || !strncmp(pos,"⟩",3) || !strncmp(pos,"⊔",3)) pos+=3;
+    if(!strncmp(pos,"→",3) || !strncmp(pos,"↦",3) || !strncmp(pos,"⟨",3) || !strncmp(pos,"⟩",3) || !strncmp(pos,"⊔",3) || !strncmp(pos,"∧",3) || !strncmp(pos,"∨",3) || !strncmp(pos,"⊤",3) || !strncmp(pos,"⊥",3)) pos+=3;
     else if(!strncmp(pos,"λ",2) || !strncmp(pos,"×",2)) pos+=2;
     else if(!strncmp(pos,"ℕ",3) || !strncmp(pos,"ℤ",3) || !strncmp(pos,"ℓ",3)) pos+=3;
     else if(!strncmp(pos,"𝔹",4) || !strncmp(pos,"𝕀",4)) pos+=4;
@@ -137,6 +137,27 @@ static Id row_expr(unsigned env,unsigned d,bool literal) {
     return root;
 }
 static Id atom(unsigned env,unsigned d);
+static Id cof_expr(unsigned env,unsigned d);
+static Id cof_atom(unsigned env,unsigned d) {
+    step(d);
+    if(take("(")) { Id p=cof_expr(env,d+1); need(")"); return p; }
+    if(take("⊤")) return node(COF_TOP,0,0);
+    if(take("⊥")) return node(COF_BOT,0,0);
+    Id r=atom(env,d+1);
+    need("=");
+    Id s=atom(env,d+1);
+    return node(COF_EQ,r,s);
+}
+static Id cof_and(unsigned env,unsigned d) {
+    Id p=cof_atom(env,d+1);
+    while(take("∧")) p=node(COF_AND,p,cof_atom(env,d+1));
+    return p;
+}
+static Id cof_expr(unsigned env,unsigned d) {
+    Id p=cof_and(env,d+1);
+    while(take("∨")) p=node(COF_OR,p,cof_and(env,d+1));
+    return p;
+}
 static Id simple(unsigned env,unsigned d) {
     if(is("{")) return row_expr(env,d,false);
     if(take("record")) return row_expr(env,d,true);
@@ -205,6 +226,44 @@ static Id simple(unsigned env,unsigned d) {
         Id left=atom(env,d+1);
         Id right=atom(env,d+1);
         return node(PATH,family,node(ENDS,left,right));
+    }
+    if(take("coe")) {
+        Id r=atom(env,d+1);
+        Id s=atom(env,d+1);
+        if(env>=DEPTH) fail("coe depth");
+        need("(");
+        if(take("_")) local[env][0]=0;
+        else name(local[env]);
+        if(!is(".") || *pos!=' ') fail("bad coe binder");
+        next();
+        Id line=expr(env+1,d+1);
+        need(")");
+        Id arg=atom(env,d+1);
+        return make_coe(r,s,line,arg);
+    }
+    if(take("hcom")) {
+        Id r=atom(env,d+1);
+        Id s=atom(env,d+1);
+        Id ty=atom(env,d+1);
+        if(env>=DEPTH) fail("hcom depth");
+        need("[");
+        Id sys=0, *tail=&sys;
+        if(!take("]")) {
+            do {
+                Id phi=cof_expr(env,d+1);
+                need("↦");
+                if(take("_")) local[env][0]=0;
+                else name(local[env]);
+                if(!is(".") || *pos!=' ') fail("bad hcom binder");
+                next();
+                Id body=expr(env+1,d+1);
+                *tail=node(HCOM_SYS,node(ENDS,phi,body),0);
+                tail=&t[*tail].b;
+            } while(take("|"));
+            need("]");
+        }
+        Id cap=atom(env,d+1);
+        return make_hcom(r,s,ty,sys,cap);
     }
     if(take("the")) {
         Id type=atom(env,d+1);
@@ -397,6 +456,7 @@ int main(int argc,char **argv) {
     bool more=read_line();
     while(more) {
         fuel=1000000;
+        cof_init(&cur_cof,0);
         if(buf[0]==' ') fail("unexpected indentation");
         checking="";
         if(take("data")) { more=datatype(); continue; }

@@ -160,3 +160,7 @@ reject 'data A : Type 0 | B : Type 0 where' '  mk : (B → A) → A'
 reject 'data A : Type 0 | A : Type 0 where' '  mk : A'
 reject 'data A : Type 0 | B : Type 1 where' '  mk : A'
 reject 'data Even | Odd : Type 0 | Third : Type 0 where' '  ezero : Even'
+printf '%s\n' 'lhs : (A : 𝕀 → Type 0) (B : (i : 𝕀) → A i → Type 0) (f : (x : A 0) → B 0 x) → (x : A 1) → B 1 x' 'lhs = λ A B f. coe 0 1 (z. (x : A z) → B z x) f' 'rhs : (A : 𝕀 → Type 0) (B : (i : 𝕀) → A i → Type 0) (f : (x : A 0) → B 0 x) → (x : A 1) → B 1 x' 'rhs = λ A B f x. coe 0 1 (z. B z (coe 1 z (z. A z) x)) (f (coe 1 0 (z. A z) x))' 'same : (A : 𝕀 → Type 0) (B : (i : 𝕀) → A i → Type 0) (f : (x : A 0) → B 0 x) → Path ((x : A 1) → B 1 x) (lhs A B f) (rhs A B f)' 'same = λ A B f. ⟨_⟩ lhs A B f' | ./cedar
+printf '%s\n' 'data B : Type 0 where' '  t : B' '  f : B' 'hc : B' 'hc = hcom 0 1 B [0 = 0 ↦ z. t] t' 'ok : Path B hc t' 'ok = ⟨_⟩ t' | ./cedar
+reject 'data B : Type 0 where' $'  t : B\n  f : B\nbad : B\nbad = hcom 0 1 B [0 = 0 ↦ z. t] f'
+reject 'bad : (A : Type 0) → 𝕀' 'bad = λ A. coe 0 1 (_. 𝕀) 0'
