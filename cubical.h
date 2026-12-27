@@ -236,7 +236,7 @@ static Id swap01(Id x,unsigned base,unsigned d) {
         if(e.a==base+1) return node(VAR,base,0);
         return x;
     }
-    if(e.k==COF_TOP || e.k==COF_BOT || e.k==U || e.k==POINT || e.k==INTERVAL || e.k==PRETYPE || e.k==SORT || e.k==RSORT || e.k==CTOR || e.k==PARAM || e.k==GLOBAL || e.k==ELIM || e.k==LEVEL) return x;
+    if(e.k==COF_TOP || e.k==COF_BOT || e.k==U || e.k==POINT || e.k==INTERVAL || e.k==COF_TYPE || e.k==STAR || e.k==PRETYPE || e.k==SORT || e.k==RSORT || e.k==CTOR || e.k==PARAM || e.k==GLOBAL || e.k==ELIM || e.k==LEVEL) return x;
     if((e.k==ROW || e.k==REC) && !e.a) return x;
     if(e.k==CUBE || e.k==PLAM) {
         Id b=swap01(e.b,base+e.a+1,d+1);
@@ -350,7 +350,7 @@ static Id reduce_coe(Id x,unsigned d) {
             return fc;
         }
     }
-    if(e.k==PI && t[e.a].k!=INTERVAL) {
+    if(e.k==PI && !is_ext_sort(t[e.a].k)) {
         Id dom=e.a, cod=e.b;
         Id r1=walk(r,0,false,1,d+1), s1=walk(s,0,false,1,d+1);
         Id arg1=walk(arg,0,false,1,d+1);
@@ -363,7 +363,7 @@ static Id reduce_coe(Id x,unsigned d) {
         Id cod_under_z=walk(cod,2,false,1,d+1);
         Id cod_line=instantiate(cod_under_z,x_to_z);
         uint16_t lh=node_hint[A];
-        Id lam=node(LAM,(lh && lh<0xFFFEu) ? 2u*lh : 0,make_coe(r1,s1,cod_line,call));
+        Id lam=node(LAM,(lh && lh<0xFFFEu) ? 4u*lh : 0,make_coe(r1,s1,cod_line,call));
         if(!lh) node_hint[lam]=0xFFFFu;
         return lam;
     }
@@ -530,7 +530,7 @@ static Id reduce_hcom(Id x,unsigned d) {
     }
     Id A=head(ty,d+1);
     Term e=t[A];
-    if(e.k==PI && t[e.a].k!=INTERVAL) {
+    if(e.k==PI && !is_ext_sort(t[e.a].k)) {
         Id r1=walk(r,0,false,1,d+1), s1=walk(s,0,false,1,d+1);
         Id cap1=app(walk(cap,0,false,1,d+1),var(0));
         Id nsys=0, *tail=&nsys;

@@ -53,10 +53,10 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
     case LAM:
         if(precedence) putchar('(');
         fputs("λ",stdout);
-        if(e.a&1u) {
+        if((e.a&3u)==DOM_DIM) {
             step(d);
             if(env>=DEPTH) fail("unsupported normal binder");
-            if(e.a>>1) strcpy(scope[env],labels[(e.a>>1)-1]);
+            if(e.a>>2) strcpy(scope[env],labels[(e.a>>2)-1]);
             else snprintf(scope[env],sizeof(Name),"v%u",env);
             for(unsigned i=0;i<env;i++)
                 if(!strcmp(scope[i],scope[env])) fail("shadowing in normal form");
@@ -70,13 +70,14 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             if(precedence) putchar(')');
             return;
         }
+        if((e.a&3u)==DOM_PROOF) fail("unsupported normal form");
         Id saved_ctx[DEPTH];
         CofCtx saved_cof=cur_cof;
         unsigned base_env=env;
-        while(e.k==LAM && !(e.a&1u)) {
+        while(e.k==LAM && (e.a&3u)==DOM_TERM) {
             step(d);
             if(env>=DEPTH) fail("unsupported normal binder");
-            if(e.a>>1) strcpy(scope[env],labels[(e.a>>1)-1]);
+            if(e.a>>2) strcpy(scope[env],labels[(e.a>>2)-1]);
             else if(node_hint[id]) pick_named(id,env,"x",scope[env]);
             else snprintf(scope[env],sizeof(Name),"v%u",env);
             for(unsigned i=0;i<env;i++)
@@ -330,12 +331,12 @@ static void print_nf(const char *key) {
         unsigned env=0;
         memset(ctx,0,sizeof ctx);
         Term e=t[id];
-        if(e.k==LAM && !(e.a&1u)) {
+        if(e.k==LAM && (e.a&3u)==DOM_TERM) {
             fputs("λ",stdout);
-            while(e.k==LAM && !(e.a&1u)) {
+            while(e.k==LAM && (e.a&3u)==DOM_TERM) {
                 step(0);
                 if(env>=DEPTH) fail("unsupported normal binder");
-                if(e.a>>1) strcpy(scope[env],labels[(e.a>>1)-1]);
+                if(e.a>>2) strcpy(scope[env],labels[(e.a>>2)-1]);
                 else snprintf(scope[env],sizeof(Name),"v%u",env);
                 for(unsigned j=0;j<env;j++)
                     if(!strcmp(scope[j],scope[env])) fail("shadowing in normal form");

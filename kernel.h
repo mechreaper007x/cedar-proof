@@ -9,7 +9,11 @@
 
 enum { NODES=1<<22, DEPTH=256, LINE=65536, DEFINITIONS=8192 };
 typedef uint32_t Id;
-enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, PATH, ENDS, PLAM, AT, CUBE, POINT, INTERVAL, PRETYPE, GLOBAL, SORT, CTOR, ELIM, PARAM, RSORT, LEVEL, LAPPLY, COF_TOP, COF_BOT, COF_EQ, COF_AND, COF_OR, COE, HCOM, HCOM_SYS, FCOE, TCOE };
+enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, PATH, ENDS, PLAM, AT, CUBE, SUB, IN_S, OUT_S, PROOF_SORT, SYS, POINT, INTERVAL, PRETYPE, GLOBAL, SORT, CTOR, ELIM, PARAM, RSORT, LEVEL, LAPPLY, COF_TOP, COF_BOT, COF_EQ, COF_AND, COF_OR, COE, HCOM, HCOM_SYS, FCOE, TCOE, COF_TYPE, STAR };
+enum DomSort { DOM_TERM=0, DOM_DIM=1, DOM_COF=2, DOM_PROOF=3 };
+static bool is_ext_sort(enum Kind k) {
+    return k==INTERVAL || k==COF_TYPE || k==PROOF_SORT;
+}
 typedef struct { enum Kind k; Id a,b; } Term;
 static Term t[NODES];
 static uint16_t node_hint[NODES];
@@ -328,7 +332,21 @@ static Id global_body[DEFINITIONS];
 #include "inductive.h"
 #include "cubical.h"
 static Id head(Id x,unsigned d) {
-    while(t[x].k==APP || t[x].k==GLOBAL || t[x].k==ASC || t[x].k==LET || t[x].k==PROJ || t[x].k==AT || t[x].k==LAPPLY || t[x].k==COE || t[x].k==FCOE || t[x].k==TCOE || t[x].k==HCOM) {
+    while(t[x].k==APP || t[x].k==GLOBAL || t[x].k==ASC || t[x].k==LET || t[x].k==PROJ || t[x].k==AT || t[x].k==LAPPLY || t[x].k==COE || t[x].k==FCOE || t[x].k==TCOE || t[x].k==HCOM || t[x].k==OUT_S || t[x].k==SYS) {
+        if(t[x].k==OUT_S) {
+            Id inner=head(t[x].a,d+1);
+            if(t[inner].k==IN_S) { x=t[inner].a; continue; }
+            return inner==t[x].a ? x : node(OUT_S,inner,0);
+        }
+        if(t[x].k==SYS) {
+            for(Id cur=x;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
+                Term pb=t[t[cur].a];
+                if(cof_entails(&cur_cof,pb.a,cur_cof.env)) { x=pb.b; goto sys_step; }
+            }
+            return x;
+        sys_step:
+            continue;
+        }
         if(t[x].k==COE) {
             Id r=reduce_coe(x,d);
             if(r==x) return x;
@@ -405,6 +423,13 @@ static Id head(Id x,unsigned d) {
     }
     return x;
 }
+static enum DomSort dom_sort(Id dom) {
+    enum Kind k=t[head(dom,0)].k;
+    if(k==INTERVAL) return DOM_DIM;
+    if(k==COF_TYPE) return DOM_COF;
+    if(k==PROOF_SORT) return DOM_PROOF;
+    return DOM_TERM;
+}
 static bool equal(Id x,Id y,unsigned d) {
     step(d);
     if(x==y) return true;
@@ -430,7 +455,7 @@ static bool equal(Id x,Id y,unsigned d) {
             else for(unsigned k=arity;k;k--) args=node(ENDS,var(k-1),args);
             Id applied=node(a.k==LAM ? APP : AT,raised,args);
             unsigned be=cur_cof.env;
-            bool is_dim=(a.k==PLAM) || ((a.a&1u)!=0);
+            bool is_dim=(a.k==PLAM) || ((a.a&3u)==DOM_DIM);
             CofCtx saved_cof=cur_cof;
             Id saved_ctx[DEPTH];
             for(unsigned i=0;i<arity && be+i<DEPTH;i++) {
@@ -452,12 +477,23 @@ static bool equal(Id x,Id y,unsigned d) {
         }
         return false;
     }
-    if(a.k==INTERVAL) return true;
+    if(a.k==INTERVAL || a.k==COF_TYPE || a.k==STAR) return true;
+    if(a.k==PROOF_SORT) return cof_equiv(&cur_cof,a.a,b.a,cur_cof.env,d+1);
+    if(a.k==SUB) {
+        Term apu=t[a.b], bpu=t[b.b];
+        return equal(a.a,b.a,d+1) && cof_equiv(&cur_cof,apu.a,bpu.a,cur_cof.env,d+1) && equal(apu.b,bpu.b,d+1);
+    }
+    if(a.k==IN_S || a.k==OUT_S) return equal(a.a,b.a,d+1);
+    if(a.k==SYS) {
+        if(!a.a || !b.a) return a.a==b.a;
+        Term apb=t[a.a], bpb=t[b.a];
+        return cof_equiv(&cur_cof,apb.a,bpb.a,cur_cof.env,d+1) && equal(apb.b,bpb.b,d+1) && equal(a.b,b.b,d+1);
+    }
     if(a.k==LAM) {
-        if((a.a&1u)!=(b.a&1u)) return false;
+        if((a.a&3u)!=(b.a&3u)) return false;
         unsigned be=cur_cof.env;
         Id sc=be<DEPTH ? ctx[be] : 0;
-        if(be<DEPTH) ctx[be]=(a.a&1u) ? 0 : nondim_id;
+        if(be<DEPTH) ctx[be]=((a.a&3u)==DOM_DIM) ? 0 : nondim_id;
         CofCtx saved_cof=cof_push_env(be);
         bool ok=equal(a.b,b.b,d+1);
         if(be<DEPTH) ctx[be]=sc;
@@ -612,6 +648,12 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
         Id sort_s=instantiate(si.a,rs.b);
         return sort_s;
     }
+    case OUT_S: {
+        Id sty=synth_neutral(e.a,env,d+1);
+        if(!sty) return 0;
+        sty=head(sty,d+1);
+        return t[sty].k==SUB ? t[sty].a : 0;
+    }
     case HCOM: {
         return t[e.b].a;
     }
@@ -627,6 +669,15 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
     }
 }
 static Id endpoint_step(Id x,unsigned env,unsigned d) {
+    if(t[x].k==OUT_S) {
+        Id sty=synth_neutral(t[x].a,env,d+1);
+        if(!sty) return x;
+        sty=head(sty,d+1);
+        if(t[sty].k!=SUB) return x;
+        Term pu=t[t[sty].b];
+        if(cof_entails(&cur_cof,pu.a,env)) return pu.b;
+        return x;
+    }
     if(t[x].k!=AT || t[t[x].b].k!=POINT) return x;
     Id pty=synth_neutral(t[x].a,env,d+1);
     if(!pty) return x;
@@ -652,8 +703,13 @@ static bool equal_spine(Id a,Id b,unsigned env,unsigned d) {
                 for(unsigned i=nx;i--;) {
                     Term p=t[head(hty,d+1)];
                     if(p.k!=PI) return false;
-                    if(t[p.a].k==INTERVAL) {
+                    enum DomSort ds=dom_sort(p.a);
+                    if(ds==DOM_DIM) {
                         if(!equal(xargs[i],yargs[i],d+1)) return false;
+                    } else if(ds==DOM_COF) {
+                        if(!cof_equiv(&cur_cof,xargs[i],yargs[i],env,d+1)) return false;
+                    } else if(ds==DOM_PROOF) {
+                        /* proof irrelevance */
                     } else if(!equal_at(xargs[i],yargs[i],p.a,env,d+1)) return false;
                     hty=instantiate(p.b,xargs[i]);
                 }
@@ -662,6 +718,8 @@ static bool equal_spine(Id a,Id b,unsigned env,unsigned d) {
         }
         return false;
     }
+    if(t[a].k==OUT_S && t[b].k==OUT_S)
+        return equal_spine(t[a].a,t[b].a,env,d+1);
     if(t[a].k==PROJ && t[b].k==PROJ && t[a].b==t[b].b)
         return equal_spine(t[a].a,t[b].a,env,d+1);
     return false;
@@ -682,15 +740,60 @@ static bool equal_type(Id a,Id b,unsigned env,unsigned d) {
     if(ea!=a) { ok=equal_type(ea,b,env,d+1); used=mark; return ok; }
     Id eb=endpoint_step(b,env,d+1);
     if(eb!=b) { ok=equal_type(a,eb,env,d+1); used=mark; return ok; }
-    if((t[a].k==APP && t[b].k==APP) || (t[a].k==PROJ && t[b].k==PROJ && t[a].b==t[b].b)) {
+    if((t[a].k==APP && t[b].k==APP) || (t[a].k==PROJ && t[b].k==PROJ && t[a].b==t[b].b) || (t[a].k==OUT_S && t[b].k==OUT_S)) {
         if(equal_spine(a,b,env,d+1)) { used=mark; return true; }
     }
+    if(t[a].k==COF_TYPE && t[b].k==COF_TYPE) { used=mark; return true; }
+    if(t[a].k==PROOF_SORT && t[b].k==PROOF_SORT) {
+        ok=cof_equiv(&cur_cof,t[a].a,t[b].a,env,d+1);
+        used=mark;
+        return ok;
+    }
+    if(t[a].k==SUB && t[b].k==SUB) {
+        Term apu=t[t[a].b], bpu=t[t[b].b];
+        ok=equal_type(t[a].a,t[b].a,env,d+1) && cof_equiv(&cur_cof,apu.a,bpu.a,env,d+1);
+        if(ok) {
+            unsigned cmark=cof_used;
+            CofCtx saved_cof=cur_cof;
+            CofCtx *clauses=cof_alloc(MAX_DNF);
+            unsigned nc=cof_dnf(&saved_cof,apu.a,env,clauses,MAX_DNF,d+1);
+            for(unsigned ci=0;ci<nc && ok;ci++) {
+                cur_cof=clauses[ci];
+                ok=equal_at(apu.b,bpu.b,t[a].a,env,d+1);
+            }
+            cur_cof=saved_cof;
+            cof_used=cmark;
+        }
+        used=mark;
+        return ok;
+    }
     if(t[a].k==PI && t[b].k==PI) {
-        bool da=t[t[a].a].k==INTERVAL, db=t[t[b].a].k==INTERVAL;
-        if(da!=db || (!da && !equal_type(t[a].a,t[b].a,env,d+1)) || env>=DEPTH) { used=mark; return false; }
+        enum DomSort da=dom_sort(t[a].a), db=dom_sort(t[b].a);
+        if(da!=db || env>=DEPTH) { used=mark; return false; }
+        if(da==DOM_PROOF) {
+            if(!cof_equiv(&cur_cof,t[head(t[a].a,0)].a,t[head(t[b].a,0)].a,env,d+1)) { used=mark; return false; }
+            unsigned cmark=cof_used;
+            CofCtx saved_cof=cur_cof;
+            Id saved_ctx=ctx[env];
+            CofCtx *clauses=cof_alloc(MAX_DNF);
+            unsigned nc=cof_dnf(&saved_cof,t[head(t[a].a,0)].a,env,clauses,MAX_DNF,d+1);
+            ok=true;
+            for(unsigned ci=0;ci<nc && ok;ci++) {
+                cur_cof=clauses[ci];
+                ctx[env]=t[a].a;
+                (void)cof_push_env(env);
+                ok=equal_type(t[a].b,t[b].b,env+1,d+1);
+            }
+            ctx[env]=saved_ctx;
+            cur_cof=saved_cof;
+            cof_used=cmark;
+            used=mark;
+            return ok;
+        }
+        if(da==DOM_TERM && !equal_type(t[a].a,t[b].a,env,d+1)) { used=mark; return false; }
         Id saved_ctx=ctx[env];
         CofCtx saved_cof=cof_push_env(env);
-        ctx[env]=da ? 0 : t[a].a;
+        ctx[env]=(da==DOM_DIM) ? 0 : t[a].a;
         ok=equal_type(t[a].b,t[b].b,env+1,d+1);
         cur_cof=saved_cof;
         ctx[env]=saved_ctx;
@@ -750,7 +853,20 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
     bool ok=false;
     if(ty && env<DEPTH) {
         Id r=head(ty,d+1);
+        Id er=endpoint_step(r,env,d+1);
+        if(er!=r) r=head(er,d+1);
         Term e=t[r];
+        if(e.k==COF_TYPE) {
+            ok=cof_equiv(&cur_cof,x,y,env,d+1);
+            used=mark;
+            return ok;
+        }
+        if(e.k==PROOF_SORT) { used=mark; return true; }
+        if(e.k==SUB) {
+            ok=equal_at(node(OUT_S,x,0),node(OUT_S,y,0),e.a,env,d+1);
+            used=mark;
+            return ok;
+        }
         if(e.k==APP || e.k==RSORT || e.k==LAPPLY) {
             Id named=instantiate_record(r);
             if(named) { r=named; e=t[r]; }
@@ -768,17 +884,38 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
             used=mark;
             return ok;
         }
-        if(e.k==PI && t[e.a].k!=INTERVAL) {
-            Id saved_ctx=ctx[env];
-            CofCtx saved_cof=cof_push_env(env);
-            ctx[env]=e.a;
-            Id lx=app(walk(x,0,false,1,d+1),var(0));
-            Id ly=app(walk(y,0,false,1,d+1),var(0));
-            ok=equal_at(lx,ly,e.b,env+1,d+1);
-            cur_cof=saved_cof;
-            ctx[env]=saved_ctx;
-            used=mark;
-            return ok;
+        if(e.k==PI) {
+            enum DomSort ds=dom_sort(e.a);
+            if(ds==DOM_PROOF) {
+                unsigned cmark=cof_used;
+                CofCtx saved_cof=cur_cof;
+                CofCtx *clauses=cof_alloc(MAX_DNF);
+                unsigned nc=cof_dnf(&saved_cof,t[head(e.a,0)].a,env,clauses,MAX_DNF,d+1);
+                Id st=node(STAR,0,0);
+                Id lx=app(x,st), ly=app(y,st);
+                Id cod=instantiate(e.b,st);
+                ok=true;
+                for(unsigned ci=0;ci<nc && ok;ci++) {
+                    cur_cof=clauses[ci];
+                    ok=equal_at(lx,ly,cod,env,d+1);
+                }
+                cur_cof=saved_cof;
+                cof_used=cmark;
+                used=mark;
+                return ok;
+            }
+            if(ds!=DOM_DIM) {
+                Id saved_ctx=ctx[env];
+                CofCtx saved_cof=cof_push_env(env);
+                ctx[env]=e.a;
+                Id lx=app(walk(x,0,false,1,d+1),var(0));
+                Id ly=app(walk(y,0,false,1,d+1),var(0));
+                ok=equal_at(lx,ly,e.b,env+1,d+1);
+                cur_cof=saved_cof;
+                ctx[env]=saved_ctx;
+                used=mark;
+                return ok;
+            }
         }
     }
     x=head(x,d+1);
@@ -787,7 +924,7 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
     if(ex!=x) { ok=equal_at(ex,y,ty,env,d+1); used=mark; return ok; }
     Id ey=endpoint_step(y,env,d+1);
     if(ey!=y) { ok=equal_at(x,ey,ty,env,d+1); used=mark; return ok; }
-    if((t[x].k==APP && t[y].k==APP) || (t[x].k==PROJ && t[y].k==PROJ && t[x].b==t[y].b)) {
+    if((t[x].k==APP && t[y].k==APP) || (t[x].k==PROJ && t[y].k==PROJ && t[x].b==t[y].b) || (t[x].k==OUT_S && t[y].k==OUT_S)) {
         if(equal_spine(x,y,env,d+1)) { used=mark; return true; }
     }
     ok=equal(x,y,d+1);
@@ -796,7 +933,76 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
 }
 /* A dimension function can appear in a signature but is never itself
    an element of a universe. This sentinel is above all input levels. */
+static void check_cof(Id x,unsigned env,unsigned d) {
+    step(d);
+    x=head(x,d+1);
+    Term e=t[x];
+    if(e.k==COF_TOP || e.k==COF_BOT) return;
+    if(e.k==COF_EQ) {
+        dimension(e.a,env);
+        dimension(e.b,env);
+        return;
+    }
+    if(e.k==COF_AND || e.k==COF_OR) {
+        check_cof(e.a,env,d+1);
+        check_cof(e.b,env,d+1);
+        return;
+    }
+    Id ty=head(infer(x,env,d+1),0);
+    if(t[ty].k!=COF_TYPE) fail("expected cofibration");
+}
+static bool sys_covered(Id sys,unsigned env,unsigned d) {
+    step(d);
+    if(!sys || !t[sys].a) return cof_entails(&cur_cof,node(COF_BOT,0,0),env);
+    Id disj=0;
+    for(Id cur=sys;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
+        Id phi=t[t[cur].a].a;
+        check_cof(phi,env,d+1);
+        disj=disj ? node(COF_OR,disj,phi) : phi;
+    }
+    return cof_entails(&cur_cof,disj,env);
+}
 static unsigned formation(Id x,unsigned env,unsigned d) {
+    step(d);
+    Id hx=head(x,d+1);
+    if(t[hx].k==SYS) {
+        if(!sys_covered(hx,env,d+1)) fail("uncovered system");
+        unsigned sort=0;
+        bool has_sort=false;
+        CofCtx saved_cof=cur_cof;
+        Id prev_phi[MAX_DNF], prev_ty[MAX_DNF];
+        unsigned nprev=0;
+        for(Id cur=hx;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
+            Term pb=t[t[cur].a];
+            unsigned cmark=cof_used;
+            CofCtx *clauses=cof_alloc(MAX_DNF);
+            unsigned nc=cof_dnf(&saved_cof,pb.a,env,clauses,MAX_DNF,d+1);
+            for(unsigned ci=0;ci<nc;ci++) {
+                cur_cof=clauses[ci];
+                unsigned s=formation(pb.b,env,d+1);
+                if(!has_sort) { sort=s; has_sort=true; }
+                else if(sort!=s) fail("system sort mismatch");
+                for(unsigned pj=0;pj<nprev;pj++) {
+                    unsigned omark=cof_used;
+                    CofCtx *ov=cof_alloc(MAX_DNF);
+                    unsigned no=cof_dnf(&clauses[ci],prev_phi[pj],env,ov,MAX_DNF,d+1);
+                    for(unsigned oi=0;oi<no;oi++) {
+                        cur_cof=ov[oi];
+                        if(!equal_type(prev_ty[pj],pb.b,env,d+1)) fail("system type mismatch");
+                    }
+                    cof_used=omark;
+                }
+            }
+            cof_used=cmark;
+            cur_cof=saved_cof;
+            if(nprev>=MAX_DNF) fail("cofibration limit");
+            prev_phi[nprev]=pb.a;
+            prev_ty[nprev]=pb.b;
+            ++nprev;
+        }
+        cur_cof=saved_cof;
+        return has_sort ? sort : LARGE;
+    }
     Term ty=t[head(infer(x,env,d+1),0)];
     if(ty.k==PRETYPE) return LARGE;
     if(ty.k!=U) fail("expected a type or pretype");
@@ -915,16 +1121,99 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         check(instantiate(t[x].b,t[x].a),expected,env,d+1);
         return;
     }
+    if(t[x].k==IN_S) {
+        Id sty=head(expected,0);
+        if(t[sty].k!=SUB) fail("expected subtype");
+        Term pu=t[t[sty].b];
+        check(t[x].a,t[sty].a,env,d+1);
+        unsigned cmark=cof_used;
+        CofCtx saved_cof=cur_cof;
+        CofCtx *clauses=cof_alloc(MAX_DNF);
+        unsigned nc=cof_dnf(&saved_cof,pu.a,env,clauses,MAX_DNF,d+1);
+        for(unsigned ci=0;ci<nc;ci++) {
+            cur_cof=clauses[ci];
+            if(!equal_at(t[x].a,pu.b,t[sty].a,env,d+1)) fail("path boundary mismatch");
+        }
+        cur_cof=saved_cof;
+        cof_used=cmark;
+        return;
+    }
+    if(t[x].k==SYS) {
+        if(!sys_covered(x,env,d+1)) fail("uncovered system");
+        CofCtx saved_cof=cur_cof;
+        Id prev_phi[MAX_DNF], prev_body[MAX_DNF];
+        unsigned nprev=0;
+        for(Id cur=x;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
+            Term pb=t[t[cur].a];
+            unsigned cmark=cof_used;
+            CofCtx *clauses=cof_alloc(MAX_DNF);
+            unsigned nc=cof_dnf(&saved_cof,pb.a,env,clauses,MAX_DNF,d+1);
+            for(unsigned ci=0;ci<nc;ci++) {
+                cur_cof=clauses[ci];
+                check(pb.b,expected,env,d+1);
+                for(unsigned pj=0;pj<nprev;pj++) {
+                    unsigned omark=cof_used;
+                    CofCtx *ov=cof_alloc(MAX_DNF);
+                    unsigned no=cof_dnf(&clauses[ci],prev_phi[pj],env,ov,MAX_DNF,d+1);
+                    for(unsigned oi=0;oi<no;oi++) {
+                        cur_cof=ov[oi];
+                        if(!equal_at(prev_body[pj],pb.b,expected,env,d+1)) fail("system mismatch");
+                    }
+                    cof_used=omark;
+                }
+            }
+            cof_used=cmark;
+            cur_cof=saved_cof;
+            if(nprev>=MAX_DNF) fail("cofibration limit");
+            prev_phi[nprev]=pb.a;
+            prev_body[nprev]=pb.b;
+            ++nprev;
+        }
+        cur_cof=saved_cof;
+        return;
+    }
     if(t[x].k==LAM) {
         Term p=t[head(expected,0)];
         if(p.k!=PI) fail("expected function type");
-        bool dim=t[p.a].k==INTERVAL;
-        if(dim!=((t[x].a&1u)!=0)) fail("wrong binder sort");
-        ctx[env]=dim ? 0 : p.a;
+        enum DomSort ds=dom_sort(p.a);
+        unsigned tag=t[x].a&3u;
+        if(ds==DOM_PROOF) {
+            if(tag!=DOM_PROOF) fail("wrong binder sort");
+            unsigned cmark=cof_used;
+            CofCtx saved_cof=cur_cof;
+            Id saved_ctx=ctx[env];
+            CofCtx *clauses=cof_alloc(MAX_DNF);
+            unsigned nc=cof_dnf(&saved_cof,t[head(p.a,0)].a,env,clauses,MAX_DNF,d+1);
+            for(unsigned ci=0;ci<nc;ci++) {
+                cur_cof=clauses[ci];
+                ctx[env]=p.a;
+                (void)cof_push_env(env);
+                check(t[x].b,p.b,env+1,d+1);
+            }
+            ctx[env]=saved_ctx;
+            cur_cof=saved_cof;
+            cof_used=cmark;
+            return;
+        }
+        if(ds==DOM_DIM) {
+            if(tag!=DOM_DIM) fail("wrong binder sort");
+        } else {
+            if(tag!=DOM_TERM) fail("wrong binder sort");
+        }
+        ctx[env]=(ds==DOM_DIM) ? 0 : p.a;
         CofCtx saved_cof=cof_push_env(env);
         check(t[x].b,p.b,env+1,d+1);
         cur_cof=saved_cof;
-    } else if(!equal_type(infer(x,env,d+1),expected,env,d+1)) fail("type mismatch");
+    } else {
+        Id he=head(expected,0);
+        if(t[he].k==COF_TYPE) { check_cof(x,env,d+1); return; }
+        if(t[he].k==PROOF_SORT) {
+            if(t[x].k!=STAR) fail("expected proof");
+            if(!cof_entails(&cur_cof,t[he].a,env)) fail("cofibration not entailed");
+            return;
+        }
+        if(!equal_type(infer(x,env,d+1),expected,env,d+1)) fail("type mismatch");
+    }
 }
 static Id infer(Id x,unsigned env,unsigned d) {
     step(d);
@@ -962,9 +1251,35 @@ static Id infer(Id x,unsigned env,unsigned d) {
         }
         fail("unexpected level arguments");
     }
-    case INTERVAL: case PRETYPE: fail("pretype used as a term");
+    case INTERVAL: case PRETYPE: case COF_TYPE: case PROOF_SORT: case STAR: fail("pretype used as a term");
     case FCOE: case TCOE: fail("invalid internal coercion");
-    case ENDS: case POINT: case PLAM: case LEVEL: case COF_TOP: case COF_BOT: case COF_EQ: case COF_AND: case COF_OR: case HCOM_SYS: fail("invalid interval term");
+    case ENDS: case POINT: case PLAM: case LEVEL: case HCOM_SYS: fail("invalid interval term");
+    case COF_TOP: case COF_BOT: case COF_EQ: case COF_AND: case COF_OR:
+        check_cof(x,env,d+1);
+        return node(COF_TYPE,0,0);
+    case SUB: {
+        formation(e.a,env,d+1);
+        Term pu=t[e.b];
+        check_cof(pu.a,env,d+1);
+        unsigned cmark=cof_used;
+        CofCtx saved_cof=cur_cof;
+        CofCtx *clauses=cof_alloc(MAX_DNF);
+        unsigned nc=cof_dnf(&saved_cof,pu.a,env,clauses,MAX_DNF,d+1);
+        for(unsigned ci=0;ci<nc;ci++) {
+            cur_cof=clauses[ci];
+            check(pu.b,e.a,env,d+1);
+        }
+        cur_cof=saved_cof;
+        cof_used=cmark;
+        return node(PRETYPE,0,0);
+    }
+    case IN_S: fail("in_s needs expected type");
+    case OUT_S: {
+        Id sty=head(infer(e.a,env,d+1),0);
+        if(t[sty].k!=SUB) fail("expected subtype");
+        return t[sty].a;
+    }
+    case SYS: fail("system needs expected type");
     case CUBE: {
         if(e.a+1>=DEPTH-env) fail("cube depth");
         CofCtx saved_cof=cur_cof;
@@ -997,6 +1312,12 @@ static Id infer(Id x,unsigned env,unsigned d) {
         check(ba.b,instantiate(ba.a,rs.a),env,d+1);
         return instantiate(ba.a,rs.b);
     }
+    case OUT_S: {
+        Id sty=synth_neutral(e.a,env,d+1);
+        if(!sty) return 0;
+        sty=head(sty,d+1);
+        return t[sty].k==SUB ? t[sty].a : 0;
+    }
     case HCOM: {
         Term rs=t[e.a], a_sc=t[e.b], sc=t[a_sc.b];
         dimension(rs.a,env);
@@ -1009,7 +1330,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
         CofCtx base_cof=cur_cof;
         for(Id cur=sys;cur;cur=t[cur].b) {
             Term pb=t[t[cur].a];
-            if(t[pb.b].k==INTERVAL || t[pb.b].k==PRETYPE) fail("pretype used as a term");
+            if(is_ext_sort(t[pb.b].k) || t[pb.b].k==PRETYPE || t[pb.b].k==STAR) fail("pretype used as a term");
             if(t[pb.b].k==POINT || (t[pb.b].k==VAR && (t[pb.b].a==0 || (t[pb.b].a-1<env && !ctx[env-t[pb.b].a]))))
                 fail("expected term variable");
             unsigned cmark=cof_used;
@@ -1094,7 +1415,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
         fail("unknown field");
     }
     case ASC:
-        universe(e.a,env,d+1);
+        formation(e.a,env,d+1);
         check(e.b,e.a,env,d+1);
         return e.a;
     case LET:
@@ -1103,12 +1424,32 @@ static Id infer(Id x,unsigned env,unsigned d) {
     case U:
         return node(U,level_shift(e.a,1),0);
     case VAR:
-        if(e.a>=env || !ctx[env-1-e.a]) fail("expected term variable");
+        if(e.a>=env || !ctx[env-1-e.a] || t[head(ctx[env-1-e.a],0)].k==PROOF_SORT) fail("expected term variable");
         return walk(ctx[env-1-e.a],0,false,e.a+1,0);
     case PI: {
-        bool dim=t[e.a].k==INTERVAL;
-        unsigned a=dim ? LARGE : formation(e.a,env,d+1);
-        ctx[env]=dim ? 0 : e.a;
+        enum DomSort ds=dom_sort(e.a);
+        unsigned a=LARGE;
+        if(ds==DOM_PROOF) {
+            Id phi=t[head(e.a,0)].a;
+            check_cof(phi,env,d+1);
+            unsigned cmark=cof_used;
+            CofCtx saved_cof=cur_cof;
+            Id saved_ctx=ctx[env];
+            CofCtx *clauses=cof_alloc(MAX_DNF);
+            unsigned nc=cof_dnf(&saved_cof,phi,env,clauses,MAX_DNF,d+1);
+            for(unsigned ci=0;ci<nc;ci++) {
+                cur_cof=clauses[ci];
+                ctx[env]=e.a;
+                (void)cof_push_env(env);
+                (void)formation(e.b,env+1,d+1);
+            }
+            ctx[env]=saved_ctx;
+            cur_cof=saved_cof;
+            cof_used=cmark;
+            return node(PRETYPE,0,0);
+        }
+        if(ds==DOM_TERM) a=formation(e.a,env,d+1);
+        ctx[env]=(ds==DOM_DIM) ? 0 : e.a;
         CofCtx saved_cof=cof_push_env(env);
         unsigned b=formation(e.b,env+1,d+1);
         cur_cof=saved_cof;
@@ -1118,8 +1459,13 @@ static Id infer(Id x,unsigned env,unsigned d) {
     case APP: {
         Term p=t[head(infer(e.a,env,d+1),0)];
         if(p.k!=PI) fail("application of nonfunction");
-        if(t[p.a].k==INTERVAL) dimension(e.b,env);
-        else check(e.b,p.a,env,d+1);
+        enum DomSort ds=dom_sort(p.a);
+        if(ds==DOM_DIM) dimension(e.b,env);
+        else if(ds==DOM_COF) check_cof(e.b,env,d+1);
+        else if(ds==DOM_PROOF) {
+            if(t[e.b].k!=STAR) fail("expected proof");
+            if(!cof_entails(&cur_cof,t[head(p.a,0)].a,env)) fail("cofibration not entailed");
+        } else check(e.b,p.a,env,d+1);
         return instantiate(p.b,e.b);
     }
     case LAM: fail("lambda needs expected type");

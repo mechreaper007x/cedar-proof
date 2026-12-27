@@ -32,7 +32,7 @@ static void next(void) {
     if(!strncmp(pos,"→",3) || !strncmp(pos,"↦",3) || !strncmp(pos,"⟨",3) || !strncmp(pos,"⟩",3) || !strncmp(pos,"⊔",3) || !strncmp(pos,"∧",3) || !strncmp(pos,"∨",3) || !strncmp(pos,"⊤",3) || !strncmp(pos,"⊥",3)) pos+=3;
     else if(!strncmp(pos,"λ",2) || !strncmp(pos,"×",2)) pos+=2;
     else if(!strncmp(pos,"ℕ",3) || !strncmp(pos,"ℤ",3) || !strncmp(pos,"ℓ",3)) pos+=3;
-    else if(!strncmp(pos,"𝔹",4) || !strncmp(pos,"𝕀",4)) pos+=4;
+    else if(!strncmp(pos,"𝔹",4) || !strncmp(pos,"𝕀",4) || !strncmp(pos,"𝔽",4)) pos+=4;
     else if(greek_at(pos)) pos+=2;
     else if(letter(*pos)) {
         do {
@@ -41,7 +41,7 @@ static void next(void) {
         } while(letter(*pos) || isdigit((unsigned char)*pos) || *pos=='\'' || (*pos=='-' && pos[1]!='-') || greek_at(pos));
     } else if(isdigit((unsigned char)*pos)) {
         do { ++pos; } while(isdigit((unsigned char)*pos) || letter(*pos));
-    } else if(strchr("():=.{};@[]|+,",*pos)) ++pos;
+    } else if(strchr("():=.{};@[]|+,*",*pos)) ++pos;
     else fail("unsupported token");
     size_t n=(size_t)(pos-start);
     if(n>=sizeof tok) fail("token too long");
@@ -138,15 +138,18 @@ static Id row_expr(unsigned env,unsigned d,bool literal) {
 }
 static Id atom(unsigned env,unsigned d);
 static Id cof_expr(unsigned env,unsigned d);
+static bool in_let_type;
 static Id cof_atom(unsigned env,unsigned d) {
     step(d);
     if(take("(")) { Id p=cof_expr(env,d+1); need(")"); return p; }
     if(take("⊤")) return node(COF_TOP,0,0);
     if(take("⊥")) return node(COF_BOT,0,0);
     Id r=atom(env,d+1);
-    need("=");
-    Id s=atom(env,d+1);
-    return node(COF_EQ,r,s);
+    if(take("=")) {
+        Id s=atom(env,d+1);
+        return node(COF_EQ,r,s);
+    }
+    return r;
 }
 static Id cof_and(unsigned env,unsigned d) {
     Id p=cof_atom(env,d+1);
@@ -168,6 +171,21 @@ static Id simple(unsigned env,unsigned d) {
         return x;
     }
     if(take("𝕀")) return node(INTERVAL,0,0);
+    if(take("𝔽")) return node(COF_TYPE,0,0);
+    if(take("⊤")) return node(COF_TOP,0,0);
+    if(take("⊥")) return node(COF_BOT,0,0);
+    if(take("*")) return node(STAR,0,0);
+    if(take("Sub")) {
+        Id base=atom(env,d+1);
+        need("[");
+        Id phi=cof_expr(env,d+1);
+        need("↦");
+        Id u=expr(env,d+1);
+        need("]");
+        return node(SUB,base,node(ENDS,phi,u));
+    }
+    if(take("in_s")) return node(IN_S,atom(env,d+1),0);
+    if(take("out_s")) return node(OUT_S,atom(env,d+1),0);
     if(is("0") || is("1")) return node(POINT,number(),0);
     if(take("Type")) {
         unsigned level=level_expr();
@@ -323,7 +341,7 @@ static Id spine(unsigned env,unsigned d) {
     unsigned args=0;
     Id root=x;
     if(allow_levels && is("{")) x=level_args(x);
-    while(is("(") || is("{") || is("0") || is("1") || (identifier() && !is("in"))) {
+    while(is("(") || is("{") || is("0") || is("1") || is("*") || is("⊤") || is("⊥") || (identifier() && !is("in"))) {
         Id arg=atom(env,d+1);
         if(t[arg].k==CTOR && data[t[arg].b].fields) fail("constructor arity");
         x=app(x,arg);
@@ -369,11 +387,41 @@ static Id expr(unsigned env,unsigned d) {
         if(n-env==1 && local[env][0]) { Id lid=intern_label(local[env])+1; if(lid<65536) node_hint[res]=(uint16_t)lid; }
         return res;
     }
+    if(take("[")) {
+        if(take("]")) {
+            if(is("→")) fail("invalid cofibration");
+            return node(SYS,0,0);
+        }
+        Id phi=cof_expr(env,d+1);
+        if(take("]")) {
+            if(take("→")) {
+                local[env][0]=0;
+                return node(PI,node(PROOF_SORT,phi,0),expr(env+1,d+1));
+            }
+            return node(PROOF_SORT,phi,0);
+        }
+        need("↦");
+        Id body=expr(env,d+1);
+        Id sys=node(SYS,node(ENDS,phi,body),0);
+        Id *tail=&t[sys].b;
+        while(take("|")) {
+            Id p2=cof_expr(env,d+1);
+            need("↦");
+            Id b2=expr(env,d+1);
+            *tail=node(SYS,node(ENDS,p2,b2),0);
+            tail=&t[*tail].b;
+        }
+        need("]");
+        return sys;
+    }
     if(take("let")) {
         Name binder;
         name(binder);
         need(":");
+        bool saved_let=in_let_type;
+        in_let_type=true;
         Id type=expr(env,d+1);
+        in_let_type=saved_let;
         need("=");
         Id value=expr(env,d+1);
         need("in");
@@ -383,21 +431,40 @@ static Id expr(unsigned env,unsigned d) {
     }
     if(take("λ")) {
         unsigned n=env;
-        bool dim[DEPTH];
+        unsigned tag[DEPTH];
         do {
+            if(take("[")) {
+                if(n>=DEPTH) fail("binder limit");
+                (void)cof_expr(n,d+1);
+                need("]");
+                tag[n]=DOM_PROOF;
+                local[n++][0]=0;
+                continue;
+            }
             bool group=take("(");
+            unsigned start=n;
             do {
                 if(n>=DEPTH) fail("binder limit");
-                dim[n]=group;
+                tag[n]=DOM_TERM;
                 if(take("_")) local[n++][0]=0;
                 else name(local[n++]);
             } while(group && !is(":"));
-            if(group) { need(":"); need("𝕀"); need(")"); }
+            if(group) {
+                need(":");
+                if(take("𝕀")) { for(unsigned j=start;j<n;j++) tag[j]=DOM_DIM; }
+                else if(take("𝔽")) { for(unsigned j=start;j<n;j++) tag[j]=DOM_TERM; }
+                else if(take("[")) {
+                    (void)cof_expr(start,d+1);
+                    need("]");
+                    for(unsigned j=start;j<n;j++) tag[j]=DOM_PROOF;
+                } else fail("unexpected token");
+                need(")");
+            }
         } while(!is("."));
         if(*pos!=' ') fail("missing space after binder");
         next();
         Id body=expr(n,d+1);
-        while(n>env) { --n; Id hint=local[n][0] ? intern_label(local[n])+1 : 0; body=node(LAM,2*hint+dim[n],body); }
+        while(n>env) { --n; Id hint=local[n][0] ? intern_label(local[n])+1 : 0; body=node(LAM,4*hint+tag[n],body); }
         return body;
     }
     if(is("(") && !named_component(false)) {
@@ -425,12 +492,16 @@ static Id expr(unsigned env,unsigned d) {
             strcpy(tok,token);
             if(!take("→")) {
                 char *again=pos;
-                need("(");
-                if(!identifier()) fail("missing arrow");
-                while(identifier()) next();
-                if(!is(":")) fail("missing arrow");
-                pos=again;
-                strcpy(tok,"(");
+                if(is("[")) {
+                    /* chained proof binder: (α : 𝔽) [α] → K */
+                } else {
+                    need("(");
+                    if(!identifier()) fail("missing arrow");
+                    while(identifier()) next();
+                    if(!is(":")) fail("missing arrow");
+                    pos=again;
+                    strcpy(tok,"(");
+                }
             }
             Id body=expr(env+width,d+1);
             while(width) {
@@ -446,6 +517,12 @@ static Id expr(unsigned env,unsigned d) {
     }
     Name binder;
     Id x=component(env,d,binder);
+    if(!in_let_type && (is("=") || is("∧") || is("∨"))) {
+        if(take("=")) x=node(COF_EQ,x,atom(env,d+1));
+        while(take("∧")) x=node(COF_AND,x,cof_atom(env,d+1));
+        while(take("∨")) x=node(COF_OR,x,cof_and(env,d+1));
+        return x;
+    }
     if(is("×")) x=product(env,d+1,x,binder);
     if(take("→")) {
         local[env][0]=0;
@@ -501,7 +578,7 @@ int main(int argc,char **argv) {
         need("=");
         Id body=expr(n,0);
         if(tok[0]) fail("extra body input");
-        while(n) { --n; body=node(LAM,2*(intern_label(local[n])+1),body); }
+        while(n) { --n; body=node(LAM,4*(intern_label(local[n])+1),body); }
         mark=used;
         check(body,type,0,0);
         used=mark;
