@@ -570,8 +570,8 @@ static Id spine(unsigned env,unsigned d) {
     unsigned args=0;
     Id root=x;
     if(allow_levels && is("{")) x=level_args(x);
-    while(is("(") || is("{") || is("0") || is("1") || is("*") || is("⊤") || is("⊥") || (identifier() && !is("in"))) {
-        Id arg=atom(env,d+1);
+    while(is("(") || is("{") || is("0") || is("1") || is("*") || is("⊤") || is("⊥") || (identifier() && !is("in")) || (is("[") && t[root].k!=SORT && t[root].k!=U)) {
+        Id arg=is("[") ? v_arg(env,d+1) : atom(env,d+1);
         if(t[arg].k==CTOR && data[t[arg].b].fields) fail("constructor arity");
         x=app(x,arg);
         args++;

@@ -896,6 +896,7 @@ static Id endpoint_step(Id x,unsigned env,unsigned d) {
     Id end_val=side ? ends.b : ends.a;
     return end_val ? end_val : x;
 }
+static bool sys_covered(Id sys,unsigned env,unsigned d);
 static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d);
 /* Decompose two matching neutral spines (APP with same head, or PROJ
    with same label over matching neutral spines). Never re-expands
