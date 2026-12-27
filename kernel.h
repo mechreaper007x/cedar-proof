@@ -1539,9 +1539,9 @@ static void dimension(Id r,unsigned env) {
         fail("expected dimension");
 }
 static unsigned universe(Id x,unsigned env,unsigned d) {
-    Term ty=t[head(infer(x,env,d+1),0)];
-    if(ty.k!=U) fail("expected a type");
-    return ty.a;
+    unsigned lv=formation(x,env,d+1);
+    if(lv==LARGE) fail("expected a type");
+    return lv;
 }
 static void check(Id x,Id expected,unsigned env,unsigned d) {
     step(d);
