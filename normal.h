@@ -404,8 +404,13 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         fputs(" [",stdout);
         bool first=true;
         for(Id cur=sc.a;cur;cur=t[cur].b) {
-            if(!first) fputs(" | ",stdout);
             Term pb=t[t[cur].a];
+            unsigned cmark=cof_used;
+            CofCtx *cl=cof_alloc(MAX_DNF);
+            unsigned nc=cof_dnf(&cur_cof,pb.a,env,cl,MAX_DNF,d+1);
+            cof_used=cmark;
+            if(!nc) continue;
+            if(!first) fputs(" | ",stdout);
             render(pb.a,env,0,d+1);
             fputs(" ↦ ",stdout);
             step(d);
@@ -472,8 +477,13 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         fputs(" [",stdout);
         bool first=true;
         for(Id cur=sc.a;cur;cur=t[cur].b) {
-            if(!first) fputs(" | ",stdout);
             Term pb=t[t[cur].a];
+            unsigned cmark=cof_used;
+            CofCtx *cl=cof_alloc(MAX_DNF);
+            unsigned nc=cof_dnf(&cur_cof,pb.a,env,cl,MAX_DNF,d+1);
+            cof_used=cmark;
+            if(!nc) continue;
+            if(!first) fputs(" | ",stdout);
             render(pb.a,env,0,d+1);
             fputs(" ↦ ",stdout);
             step(d);
