@@ -299,3 +299,16 @@ corner2 = λ A f. ⟨_⟩ f 1 0
 EOF
 reject 'short : (A : Type 0) (a : A) → Ext (i j. A) []' 'short = λ A a. ⟨i⟩ a'
 reject 'long : (A : Type 0) (a : A) → Ext (i. A) []' 'long = λ A a. ⟨i j⟩ a'
+
+# A unit field is irrelevant, the next field is still compared.
+./cedar <<'EOF'
+data Pack (A : Type 0) : Type 0 where
+  pack : {} → A → Pack A
+unit : (A : Type 0) (a : A) (x y : {}) → Path (Pack A) (pack x a) (pack y a)
+unit = λ A a x y. ⟨_⟩ pack x a
+data Two (A : Type 0) : (x : A) (y : A) → Type 0 where
+  two : (a b : A) → Two A a b
+EOF
+reject 'data Pack (A : Type 0) : Type 0 where
+  pack : {} → A → Pack A' 'wrong : (A : Type 0) (a b : A) (x y : {}) → Path (Pack A) (pack x a) (pack y b)
+wrong = λ A a b x y. ⟨_⟩ pack x a'

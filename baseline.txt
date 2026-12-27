@@ -1768,3 +1768,8 @@ positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtPrincipalTypedThr
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/LongSpineWithAFaceOnADefinition.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/LongSpineWithAFaceOnAVariable.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/hits/Cube.core.antt
+matched-boundary-error	upstream/antt/fixtures/reject/core/InPlaceArgumentsWithALongTubeAgreeAndTheProjectionsDiffer.core.antt
+matched-boundary-error	upstream/antt/fixtures/reject/core/InPlaceCompositionsAgreeOnALongTubeAndOnlyOneHasTheSecond.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/core/InPlaceCallsDifferInACompositionThatTheirBodyIgnores.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/core/InPlaceCompositionsAgreeOnALongTubeAndOnlyOneHasTheSecondTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/BinderShadowing.core.antt

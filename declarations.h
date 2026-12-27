@@ -400,6 +400,7 @@ static bool datatype(void) {
                 ctx[env]=type;
                 ++ni;
             }
+            if(named && is("(")) continue;
             if(!take("→") && !is("Type")) fail("unexpected index input");
         }
         need("Type");
