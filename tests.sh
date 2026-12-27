@@ -543,3 +543,28 @@ rc=0
 msg=$(elim_fcoe_source y | ./cedar 2>&1) || rc=$?
 test "$rc" = 1
 [[ $msg == *': path boundary mismatch [claim]' ]]
+
+# A level-1 family has a dependent parameter and a dependent second
+# index. The first source index is a declared unit, so a and b convert;
+# therefore p : R 0 a also inhabits R 0 b. Congruence must instantiate
+# the previous source index and the declaration's level in R's type.
+tcoe_dependent_level() {
+    cat <<EOF
+record One {u} : Type u where
+data Fam {u} (A : Type u) (B : A → Type u) : (a : A) → B a → Type u where
+  tag : (a : A) (b : B a) → Fam A B a b
+claim : (L : Path (Type 1) (One {1}) (Type 0))
+  (R : (i : 𝕀) → (L @ i) → Type 1)
+  (a b : One {1}) (p : R 0 a) (x y : Fam {1} (One {1}) (R 0) a p) →
+  Path (Fam {1} (Type 0) (R 1) (coe 0 1 (i. L @ i) a)
+                    (coe 0 1 (i. R i (coe 0 i (j. L @ j) a)) p))
+    (tcoe 0 1 (i. Fam {1} (L @ i) (R i)) ⟨a, p⟩ x)
+    (tcoe 0 1 (i. Fam {1} (L @ i) (R i)) ⟨b, p⟩ $1)
+claim = λ L R a b p x y. ⟨_⟩ tcoe 0 1 (i. Fam {1} (L @ i) (R i)) ⟨a, p⟩ x
+EOF
+}
+tcoe_dependent_level x | ./cedar
+rc=0
+msg=$(tcoe_dependent_level y | ./cedar 2>&1) || rc=$?
+test "$rc" = 1
+[[ $msg == *': path boundary mismatch [claim]' ]]
