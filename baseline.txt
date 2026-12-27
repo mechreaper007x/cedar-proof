@@ -115,6 +115,7 @@ positive-verdict-only	upstream/antt/fixtures/accept/theory/G8AtTheIndexedSortOfA
 positive-verdict-only	upstream/antt/fixtures/accept/theory/J9CongruenceAtFcoeToItsEnd.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/L2TheSplitIsItsComponentWhereAFaceHolds.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/J8AnElementPassesThroughAnExtentOfItsOwnBase.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/M4TheThirdIndexGoesAtTheSecondsFiller.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/S8AnInnerNodeFitsItsPosition.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/J9CongruenceAtAPathConstructor.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/P6AnEquivalenceWrittenOut.core.antt
@@ -216,6 +217,7 @@ positive-verdict-only	upstream/antt/fixtures/accept/cubical/DeadUnderHypothesesT
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtBoundDimensionAgainstAnAmbientOneTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ALineAppliedAtTwoDimensionsTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtensionTypesDifferInADisjunctiveFacesTermTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/SigmaPaths.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/PartialTypesDifferInTheirCodomainsWhereTheFaceHoldsTwin.core.antt
 conditional-positive	upstream/antt/fixtures/accept/cubical/InSTwiceAtABaseUnderALet.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/StuckApplicationFiresOnALaterClauseOfItsFace.core.antt
@@ -228,7 +230,9 @@ positive-verdict-only	upstream/antt/fixtures/accept/cubical/SystemOfTypesFirstAn
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtensionTypesWhoseFacesCoverDifferentRegionsTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/StuckCompositionsFromTwoDifferentStartsTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ANumberOverOneWhereADimensionIsWantedTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/SubtypeBaseIsAPartialElementsType.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/FaceLambdaBodyFitsOnlyTheFirstClauseTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/VarHeadReplayExtFaceTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/PartialElementsDifferOnlyUnderTheLaterClauseTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtensionTypesDifferInTheirFamilyTwin.core.antt
 conditional-positive	upstream/antt/fixtures/accept/cubical/ALineInsideALineAtTheSixteenthDimension.core.antt
@@ -247,6 +251,7 @@ positive-verdict-only	upstream/antt/fixtures/accept/cubical/SplitComponentsDisag
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/DeadAfterALiveTubeWithTheSameFirstClauseTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/BinderEta.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/OutSMadeBeforeTheDiagonalMetUnderIt.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/SubtypeBaseIsASubtype.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/SubstitutionReachesKanClosuresAtPi.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/StuckCoercionsOfTwoDifferentArgumentsTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtSecondFaceAgainstAnAmbientDimensionTwin.core.antt
@@ -263,6 +268,7 @@ positive-verdict-only	upstream/antt/fixtures/accept/cubical/TypeArgumentIsALineT
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/FunctionsOnCofibrationsDifferInTheirCodomainsTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtensionTypesDifferOnTheFaceAfterADisjunctiveOneTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/TubeUnderAnAssumedCofibrationVariable.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/PiOverCofNotInUniverseTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/PartialElementUsedUnderAThirdDisjunctTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ALineThatIsATypeAtItsEndsAloneTwin.core.antt
 conditional-positive	upstream/antt/fixtures/accept/cubical/AFarTermForADimensionBesideItsTwinTwin.core.antt
@@ -296,7 +302,9 @@ positive-verdict-only	upstream/antt/fixtures/accept/cubical/RecordFieldIsALineTw
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/PremiseTypeIsTakenClauseByClause.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/PartialElementsEqualUnderTheirFace.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/HcomSecondAndThirdTubesDisagreeTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/GluedExtFaces.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/SubtypesDifferInTheirBaseTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/ReplayExtFace.core.antt
 conditional-positive	upstream/antt/fixtures/accept/cubical/OutSOfAComputedCallOnItsFaceTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/HcomAtALineTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtInnerFaceOverTheOuterDimensionTwin.core.antt
@@ -319,6 +327,7 @@ positive-verdict-only	upstream/antt/fixtures/accept/cubical/LambdaAgainstAFuncti
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/AscriptionToAUniverseOfALineTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/CoeRecordThreeDependent.core.antt
 conditional-positive	upstream/antt/fixtures/accept/cubical/ATermTypedOnOneFaceOfASystemAloneTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/LateEquations.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/OneExtensionTypeTextInTwoEnvironmentsTwin.core.antt
 conditional-positive	upstream/antt/fixtures/accept/cubical/AnEndAndADiagonalAreConsistentTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/TubesDisagreeOnALaterClauseOfTheirOverlapTwin.core.antt
@@ -348,6 +357,7 @@ positive-verdict-only	upstream/antt/fixtures/accept/cubical/SubtypeOfSomethingTh
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ProofSortOfSomethingThatIsNoCofibrationTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ACofibrationWhereATermIsWantedTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/CoePi.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/AtOfSeveralDimensionsTakesItsTypesBoundary.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/DiagonalTubeCap.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ReadBackSplitsADisjunctiveHypothesis.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtensionTypeFirstAndThirdFacesDisagreeTwin.core.antt
@@ -567,6 +577,7 @@ conditional-positive	upstream/antt/fixtures/accept/core/ProjectionsIntoUnitSayNo
 positive-verdict-only	upstream/antt/fixtures/accept/core/RecordLiteralAgainstAUniverseTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/HiddenCharacterInCommentEndTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/BlockCommentsNest.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/core/ReplaySpines.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/SortAtItsOwnLevelsByValue.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/ANamedProductBeforeAnArrowTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/core/InPlacePushedArgumentsThenAnotherProjectionTwin.core.antt
@@ -772,6 +783,7 @@ positive-verdict-only	upstream/antt/fixtures/accept/universe/CompositesTubeIsALi
 positive-verdict-only	upstream/antt/fixtures/accept/universe/OpenBoxAndCapAtALevelInstance.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/universe/VTypesAtTwoDimensionsTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/universe/BoxUnderAnAscriptionIsEliminated.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/universe/VAtHigherUniverse.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/universe/TwoVprojsOfOnePrincipalUnderTheirOwnFaceTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/universe/SubstitutionReachesWhatAStuckCapCarries.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/universe/AVprojMadeStuckMeetsItsVinUnderALaterFaceTwin.core.antt
@@ -1094,6 +1106,7 @@ matched-boundary-error	upstream/antt/fixtures/reject/cubical/WrongEndpoint.core.
 matched-boundary-error	upstream/antt/fixtures/reject/cubical/ExtensionTypeDisjunctiveFacesDisagreeWhereTheyMeet.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/cubical/ReplayExtFaceOpen.core.antt
 matched-type-error	upstream/antt/fixtures/reject/cubical/ExtensionTypesOfWhichTheFirstHasAFaceMore.core.antt
+matched-boundary-error	upstream/antt/fixtures/reject/cubical/GluedExtFacesLaterFrame.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/cubical/ExtensionTypeSecondAndThirdFacesDisagree.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/cubical/VarHeadReplayExtFace.core.antt
 matched-path-error	upstream/antt/fixtures/reject/cubical/SomethingThatIsNoCubeAppliedAtADimension.core.antt
