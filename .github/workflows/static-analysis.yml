@@ -28,7 +28,7 @@ jobs:
           clang --version
           mkdir -p analysis
           for unit in cedar.c finite.c; do
-            timeout 5m clang --analyze -std=c17 --analyzer-output=plist "$unit" -o "analysis/${unit%.c}.plist"
+            timeout 5m clang --analyze -std=c17 --analyzer-output plist "$unit" -o "analysis/${unit%.c}.plist"
           done
           python3 - <<'PY'
           import pathlib, plistlib, sys
