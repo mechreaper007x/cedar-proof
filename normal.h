@@ -1,6 +1,32 @@
 /* Normalize on demand while rendering. Refuse unsupported forms instead
    of substituting a placeholder that could be mistaken for a result. */
 static Name scope[DEPTH];
+/* Invert decode_name for binders and occurrences. Unquoted -- would
+   consume the rest of the line as a comment. */
+static void fprint_name(const char *s) {
+    bool quote=!*s || isdigit((unsigned char)*s) || *s=='-' || strstr(s,"--") ||
+        !strcmp(s,"Type") || !strcmp(s,"in") || !strcmp(s,"let") ||
+        !strcmp(s,"the") || !strcmp(s,"elim");
+    for(const unsigned char *p=(const unsigned char *)s; *p; ++p)
+        if(*p<=32 || *p==127 || strchr(".\"\\():=;{}[]|@,+*",*p)) quote=true;
+    if(!quote) { fputs(s,stdout); return; }
+    putchar('"');
+    for(const unsigned char *p=(const unsigned char *)s; *p; ++p) {
+        unsigned c=*p;
+        if(c==1) {
+            if(p[1]=='E' && !p[2]) break;
+            if(p[1]!='0' && p[1]!='1') fail("invalid encoded name");
+            c=*++p-'0';
+        }
+        if(c<32 || c==127) printf("\\u{%x}",c);
+        else {
+            if(c=='"' || c=='\\') putchar('\\');
+            putchar((int)c);
+        }
+    }
+    putchar('"');
+}
+
 static void pick_named(Id node_id,unsigned env,const char *fallback,Name out) {
     uint16_t h=node_hint[node_id];
     const char *base=h==0xFFFFu ? "x" : h==0xFFFEu ? "w" : h==0xFFFDu ? "y" : h==0xFFFCu ? "j" : h ? labels[h-1] : fallback;
@@ -112,7 +138,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         if(e.a>=env) fail("unbound normal form");
         Id rep=cof_dim_rep(id,env);
         if(t[rep].k==POINT) { printf("%u",t[rep].a); return; }
-        fputs(scope[env-1-t[rep].a],stdout);
+        fprint_name(scope[env-1-t[rep].a]);
         return;
     }
     case LAM:
@@ -192,7 +218,8 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             saved_ctx[env-base_env]=ctx[env];
             (void)cof_push_env(env);
             ctx[env]=nondim_id;
-            printf(" %s",scope[env++]);
+            putchar(' ');
+            fprint_name(scope[env++]);
             id=head(e.b,0);
             e=t[id];
         }
