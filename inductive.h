@@ -228,8 +228,8 @@ static Id bdry_dep(Id m,Data *c,MutualGroup *g,unsigned nparam,unsigned nterm,un
                         res=node(AT,res,lift_ctor_under(args[off+c2term],c,g,nterm,previous,2,env_under));
                     } else if(c2->ndim>1) {
                         Id coords=0;
-                        for(unsigned k=c2->ndim;k;k--)
-                            coords=node(ENDS,lift_ctor_under(args[off+c2term+k-1],c,g,nterm,previous,2,env_under),coords);
+                        for(unsigned k=0;k<c2->ndim;k++)
+                            coords=node(ENDS,lift_ctor_under(args[off+c2term+k],c,g,nterm,previous,2,env_under),coords);
                         res=node(AT,res,coords);
                     }
                     return res;
@@ -584,7 +584,7 @@ static Id reduce_case(Id x,unsigned d) {
     if(c->ndim==1) result=node(AT,result,fargs[nterm]);
     else if(c->ndim>1) {
         Id coords=0;
-        for(unsigned k=c->ndim;k;k--) coords=node(ENDS,fargs[nterm+k-1],coords);
+        for(unsigned k=0;k<c->ndim;k++) coords=node(ENDS,fargs[nterm+k],coords);
         result=node(AT,result,coords);
     }
     return result;

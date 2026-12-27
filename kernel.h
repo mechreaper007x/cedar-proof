@@ -1787,6 +1787,25 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         if(!equal_type(infer(x,env,d+1),expected,env,d+1)) fail("type mismatch");
     }
 }
+static void check_ext_cof(Id phi,unsigned arity,unsigned d) {
+    step(d);
+    Term e=t[phi];
+    switch(e.k) {
+    case COF_TOP: case COF_BOT: return;
+    case COF_AND: case COF_OR:
+        check_ext_cof(e.a,arity,d+1);
+        check_ext_cof(e.b,arity,d+1);
+        return;
+    case COF_EQ: {
+        Id a=e.a, b=e.b;
+        bool ok_a=(t[a].k==POINT && t[a].a<=1) || (t[a].k==VAR && a && t[a].a<arity);
+        bool ok_b=(t[b].k==POINT && t[b].a<=1) || (t[b].k==VAR && b && t[b].a<arity);
+        if(!ok_a || !ok_b) fail("extension face mentions ambient dimension");
+        return;
+    }
+    default: fail("extension face mentions non-dimension");
+    }
+}
 static Id infer(Id x,unsigned env,unsigned d) {
     step(d);
     if(env>=DEPTH) fail("context limit");
@@ -1973,7 +1992,15 @@ static Id infer(Id x,unsigned env,unsigned d) {
         unsigned nprev=0;
         for(Id cur=csys;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
             Term pb=t[t[cur].a];
+            check_ext_cof(pb.a,e.a+1,d+1);
             check_cof(pb.a,nenv,d+1);
+            unsigned emark=cof_used;
+            CofCtx empty_c;
+            cof_init(&empty_c,nenv);
+            CofCtx *ecl=cof_alloc(MAX_DNF);
+            unsigned enc=cof_dnf(&empty_c,pb.a,nenv,ecl,MAX_DNF,d+1);
+            cof_used=emark;
+            if(!enc) fail("unsatisfiable extension face");
             unsigned cmark=cof_used;
             CofCtx *clauses=cof_alloc(MAX_DNF);
             unsigned nc=cof_dnf(&base_cof,pb.a,nenv,clauses,MAX_DNF,d+1);
