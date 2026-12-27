@@ -362,6 +362,21 @@ nf_check quotedPath 'quotedPath : (A : 𝕀 → Type 0) → A 0 → A 1 → Type
     'λ A a b. PathP ("_". A "_") a b' 'λ A a b. PathP ("_". A "_") a b'
 nf_check quotedOp 'quotedOp : (A : Type 0) (P : A → Type 0) → Type 0' \
     'λ A P. ("→" : A) → P "→"' 'λ A P. ("→" : A) → P "→"'
+# Quoting a global is not optional when the lexer recognizes it as syntax.
+quoted_globals='data "Path" : Type 0 where
+  "V" : "Path"
+data "PathP" : Type 0 where
+  "V" : "PathP"'
+global_nf_check() {
+    local name=$1 declaration=$2 body=$3 actual replay
+    actual=$(printf '%s\n' "$quoted_globals" "$declaration" "$name = $body" | ./cedar --nf "$name")
+    test "$actual" = "$body"
+    replay=$(printf '%s\n' "$quoted_globals" "$declaration" "$name = $actual" | ./cedar --nf "$name")
+    test "$replay" = "$body"
+}
+global_nf_check quotedGlobal 'quotedGlobal : (P : "Path" → Type 0) → Type 0' \
+    'λ P. (x : "Path") → P x'
+global_nf_check quotedCtor 'quotedCtor : "Path"' '"Path"."V"'
 reject 'data Bit : Type 0 where
   low : Bit
   high : Bit' 'bad : PathP (i. Bit) low high

@@ -179,7 +179,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         fputs("elim ",stdout);
         for(unsigned i=0;i<env;i++)
             if(!strcmp(names[e.b],scope[i])) fail("captured name while rendering");
-        fputs(names[e.b],stdout);
+        fprint_name(names[e.b]);
         Data *sd=&data[e.b];
         Id mt=e.a;
         for(unsigned j=0;j<sd->nparam && t[mt].k==PI;j++) mt=t[mt].b;
@@ -197,18 +197,23 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             if(i!=e.b && t[globals[i]].k==CTOR && !strcmp(names[i],names[e.b])) { dup=true; break; }
         if(dup) {
             Id owner=data[e.b].owner;
-            printf("%s.%s",names[t[owner].b],names[e.b]);
+            const char *owner_name=names[t[owner].b];
+            for(unsigned i=0;i<env;i++)
+                if(!strcmp(owner_name,scope[i])) fail("captured name while rendering");
+            fprint_name(owner_name);
+            putchar('.');
+            fprint_name(names[e.b]);
             return;
         }
         for(unsigned i=0;i<env;i++)
             if(!strcmp(names[e.b],scope[i])) fail("captured name while rendering");
-        fputs(names[e.b],stdout);
+        fprint_name(names[e.b]);
         return;
     }
     case SORT: case PARAM: case SEALED:
         for(unsigned i=0;i<env;i++)
             if(!strcmp(names[e.b],scope[i])) fail("captured name while rendering");
-        fputs(names[e.b],stdout);
+        fprint_name(names[e.b]);
         return;
     case VAR: {
         if(e.a>=env) fail("unbound normal form");
