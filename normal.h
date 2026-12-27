@@ -1,8 +1,8 @@
 /* Normalize on demand while rendering. Refuse unsupported forms instead
    of substituting a placeholder that could be mistaken for a result. */
 static Name scope[DEPTH];
-static void pick_dim_name(Id node_id,unsigned env,Name out) {
-    const char *base=node_hint[node_id] ? labels[node_hint[node_id]-1] : "z";
+static void pick_named(Id node_id,unsigned env,const char *fallback,Name out) {
+    const char *base=node_hint[node_id] ? labels[node_hint[node_id]-1] : fallback;
     snprintf(out,sizeof(Name),"%s",base);
     for(unsigned primes=0;primes<8;primes++) {
         bool taken=false;
@@ -12,6 +12,9 @@ static void pick_dim_name(Id node_id,unsigned env,Name out) {
         if(len+1<sizeof(Name)) { out[len]='\''; out[len+1]=0; }
     }
     snprintf(out,sizeof(Name),"i%u",env);
+}
+static void pick_dim_name(Id node_id,unsigned env,Name out) {
+    pick_named(node_id,env,"z",out);
 }
 static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
     step(d);
@@ -161,6 +164,51 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
     case LAPPLY:
         render(e.a,env,precedence,d+1);
         return;
+    case COF_TOP: fputs("⊤",stdout); return;
+    case COF_BOT: fputs("⊥",stdout); return;
+    case COF_EQ:
+        render(e.a,env,2,d+1);
+        fputs(" = ",stdout);
+        render(e.b,env,2,d+1);
+        return;
+    case COF_AND:
+        render(e.a,env,1,d+1);
+        fputs(" ∧ ",stdout);
+        render(e.b,env,1,d+1);
+        return;
+    case COF_OR:
+        render(e.a,env,0,d+1);
+        fputs(" ∨ ",stdout);
+        render(e.b,env,0,d+1);
+        return;
+    case HCOM: {
+        if(precedence>1) putchar('(');
+        fputs("hcom ",stdout);
+        Term rs=t[e.a], a_sc=t[e.b], sc=t[a_sc.b];
+        render(rs.a,env,2,d+1);
+        putchar(' ');
+        render(rs.b,env,2,d+1);
+        putchar(' ');
+        render(a_sc.a,env,2,d+1);
+        fputs(" [",stdout);
+        bool first=true;
+        for(Id cur=sc.a;cur;cur=t[cur].b) {
+            if(!first) fputs(" | ",stdout);
+            Term pb=t[t[cur].a];
+            render(pb.a,env,0,d+1);
+            fputs(" ↦ ",stdout);
+            step(d);
+            if(env>=DEPTH) fail("normal binder limit");
+            pick_named(cur,env,"w",scope[env]);
+            printf("%s. ",scope[env]);
+            render(pb.b,env+1,0,d+1);
+            first=false;
+        }
+        fputs("] ",stdout);
+        render(sc.b,env,2,d+1);
+        if(precedence>1) putchar(')');
+        return;
+    }
     case COE: case FCOE: {
         if(precedence>1) putchar('(');
         fputs(e.k==COE ? "coe " : "fcoe ",stdout);
