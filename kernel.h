@@ -469,7 +469,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         check(t[x].b,p.b,env+1,d+1);
     } else if(!equal(infer(x,env,d+1),expected,0)) {
         Id inf=infer(x,env,d+1);
-        fprintf(stderr,"debug generic: x-kind=%d inf-kind=%d inf-head=%d exp-kind=%d exp-head=%d\n",t[x].k,t[inf].k,t[head(inf,0)].k,t[expected].k,t[head(expected,0)].k);
+        fprintf(stderr,"debug generic: x-kind=%d x-a=%u inf=%u(k%d,a%u,b%u) infa=(k%d,a%u,b%u) exp=%u(k%d,a%u,b%u) expa=(k%d,a%u,b%u) infb=(k%d,a%u,b%u) expb=(k%d,a%u,b%u)\n",t[x].k,t[x].a,inf,t[inf].k,t[inf].a,t[inf].b,t[t[inf].a].k,t[t[inf].a].a,t[t[inf].a].b,expected,t[expected].k,t[expected].a,t[expected].b,t[t[expected].a].k,t[t[expected].a].a,t[t[expected].a].b,t[t[inf].b].k,t[t[inf].b].a,t[t[inf].b].b,t[t[expected].b].k,t[t[expected].b].a,t[t[expected].b].b);
         fail("type mismatch generic");
     }
 }
