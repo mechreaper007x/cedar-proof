@@ -158,7 +158,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
                 saved_ctx[env-base_env]=ctx[env];
                 (void)cof_push_env(env);
                 ctx[env]=0;
-                printf(" (%s : 𝕀)",scope[env++]);
+                { fputs(" (",stdout); fprint_name(scope[env++]); fputs(" : 𝕀)",stdout); }
                 id=head(e.b,0);
                 e=t[id];
             }
@@ -267,7 +267,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
                     saved_ctx[env-base_env]=ctx[env];
                     (void)cof_push_env(env);
                     ctx[env]=0;
-                    fputs(scope[env++],stdout);
+                    fprint_name(scope[env++]);
                     ++cur_idx;
                 }
                 body=head(pe.b,0);
@@ -290,7 +290,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             saved_ctx[env-base_env]=ctx[env];
             (void)cof_push_env(env);
             ctx[env]=0;
-            fputs(scope[env++],stdout);
+            fprint_name(scope[env++]);
         }
         fputs(". ",stdout);
         render(t[e.b].a,env,0,d+1);
@@ -670,8 +670,8 @@ static void print_nf(const char *key) {
                 }
                 ctx[env]=dom;
                 (void)cof_push_env(env);
-                if(is_dim) printf(" (%s : 𝕀)",scope[env++]);
-                else printf(" %s",scope[env++]);
+                if(is_dim) { fputs(" (",stdout); fprint_name(scope[env++]); fputs(" : 𝕀)",stdout); }
+                else { putchar(' '); fprint_name(scope[env++]); }
                 id=head(e.b,0);
                 e=t[id];
             }

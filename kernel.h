@@ -1728,7 +1728,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         }
     }
     if(t[x].k==PLAM) {
-        Id h_exp=head(expected,0);
+        Id h_exp=head_ep(expected,env,d+1);
         if(t[h_exp].k==SYS) {
             if(!sys_covered(h_exp,env,d+1)) fail("uncovered system");
             unsigned cmark=cof_used;
@@ -1786,7 +1786,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         return;
     }
     if(t[x].k==REC) {
-        Id row=head(expected,0);
+        Id row=head_ep(expected,env,d+1);
         if(t[row].k==APP || t[row].k==RSORT || t[row].k==LAPPLY) row=instantiate_record(row);
         if(!row || t[row].k!=ROW) fail("expected record type");
         for(;t[x].a;x=t[x].b) {
@@ -1934,7 +1934,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         return;
     }
     if(t[x].k==LAM) {
-        Term p=t[head(expected,0)];
+        Term p=t[head_ep(expected,env,d+1)];
         if(p.k!=PI) fail("expected function type");
         enum DomSort ds=dom_sort(p.a);
         unsigned tag=t[x].a&3u;

@@ -92,18 +92,6 @@ static void check_b_ext(Id x,MutualGroup *g,Id *bad_rec,unsigned nbad_rec,unsign
     if(nbad_rec && scan_vars_set(x,env_under+ndim,bad_rec,nbad_rec,0))
         fail("boundary external term mentions recursive field");
 }
-static bool check_tube_face_or(Id phi,unsigned ndim,Id *prev,unsigned *nprev) {
-    if(t[phi].k==COF_OR)
-        return check_tube_face_or(t[phi].a,ndim,prev,nprev) && check_tube_face_or(t[phi].b,ndim,prev,nprev);
-    unsigned ca=0, cb=0;
-    if(!face_eq_canon(phi,ndim,&ca,&cb)) return false;
-    for(unsigned j=0;j<*nprev;j++) {
-        unsigned pa=0, pb2=0;
-        if(face_eq_canon(prev[j],ndim,&pa,&pb2) && pa==ca && pb2==cb) return false;
-    }
-    if(*nprev<MAX_DNF) prev[(*nprev)++]=phi;
-    return true;
-}
 static void check_b_dim(Id x,unsigned ndim,unsigned env_under,uint64_t term_mask) {
     if(t[x].k==POINT && t[x].a<=1) return;
     if(t[x].k==VAR) {
@@ -114,6 +102,24 @@ static void check_b_dim(Id x,unsigned ndim,unsigned env_under,uint64_t term_mask
         if(t[x].a<env_under+ndim) return;
     }
     fail("expected dimension in boundary");
+}
+/* B5 permits compound tube faces. The ordinary HCOM checker still
+   checks each tube against the cap and against overlapping tubes. */
+static void check_tube_face(Id phi,unsigned ndim,unsigned under,uint64_t mask,unsigned d) {
+    step(d);
+    Term f=t[phi];
+    switch(f.k) {
+    case COF_AND: case COF_OR:
+        check_tube_face(f.a,ndim,under,mask,d+1);
+        check_tube_face(f.b,ndim,under,mask,d+1);
+        return;
+    case COF_EQ:
+        check_b_dim(f.a,ndim,under,mask);
+        check_b_dim(f.b,ndim,under,mask);
+        return;
+    case COF_TOP: case COF_BOT: return;
+    default: fail("invalid boundary tube face");
+    }
 }
 static bool is_exact_param_var(Id x,unsigned param_idx,unsigned nparam,unsigned nterm,unsigned ndim,unsigned env_under) {
     return t[x].k==VAR && t[x].a==env_under+ndim+nterm+(nparam-1-param_idx);
@@ -152,11 +158,9 @@ static void check_boundary_term(Id m,Id expected_ty,Data *c,MutualGroup *g,unsig
                 fail("boundary hcom parameter mismatch");
         for(unsigned k=0;k<hs->nindex;k++)
             check_b_ext(hargs[nparam+k],g,bad_rec,nbad_rec,env_under,ndim,term_mask);
-        Id prev_t[MAX_DNF];
-        unsigned nt=0;
         for(Id cur=sc.a;cur;cur=t[cur].b) {
             Term pb=t[t[cur].a];
-            if(!check_tube_face_or(pb.a,ndim,prev_t,&nt)) fail("invalid boundary tube face");
+            check_tube_face(pb.a,ndim,env_under,term_mask,d+1);
             check_boundary_term(pb.b,expected_ty,c,g,nparam,nterm,ndim,bad_rec,nbad_rec,env_under+1,term_mask<<1,d+1);
         }
         check_boundary_term(sc.b,expected_ty,c,g,nparam,nterm,ndim,bad_rec,nbad_rec,env_under,term_mask,d+1);
@@ -326,7 +330,17 @@ static bool datatype(void) {
         }
         unsigned ni=0;
         for(;;) {
-            if(is("Type")) break;
+            if(is("Type")) {
+                char *tsaved=pos;
+                Name ttok;
+                strcpy(ttok,tok);
+                next();
+                (void)level_expr();
+                bool is_idx=is("→");
+                pos=tsaved;
+                strcpy(tok,ttok);
+                if(!is_idx) break;
+            }
             unsigned env=nparam+ni;
             if(ni>=FIELDS || env>=DEPTH) fail("index limit");
             char *saved=pos;

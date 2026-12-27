@@ -21,7 +21,8 @@ static unsigned sup_len(const char *s) {
     return 0;
 }
 static unsigned extra_letter_len(const char *s) {
-    if(!strncmp(s,"ℵ",3) || !strncmp(s,"ℶ",3)) return 3;
+    if(!strncmp(s,"ℵ",3) || !strncmp(s,"ℶ",3) || !strncmp(s,"ℕ",3) || !strncmp(s,"ℤ",3) || !strncmp(s,"ℓ",3)) return 3;
+    if(!strncmp(s,"𝔹",4)) return 4;
     return 0;
 }
 static bool greek_at(const char *s) {
@@ -371,7 +372,7 @@ static Id simple(unsigned env,unsigned d) {
                 if(!take("=")) { simple_path=false; break; }
                 if(!is("0") && !is("1")) { simple_path=false; break; }
                 unsigned side=number();
-                if(side>1 || ends[side]) fail("invalid extension face");
+                if(side>1 || ends[side]) { simple_path=false; break; }
                 if(!take("↦")) { simple_path=false; break; }
                 Id value=expr(env+1,d+1);
                 ends[side]=instantiate(value,node(POINT,side,0));
@@ -580,7 +581,7 @@ static Id simple(unsigned env,unsigned d) {
     }
     if(take("the")) {
         Id type=atom(env,d+1);
-        return node(ASC,type,atom(env,d+1));
+        return node(ASC,type,v_arg(env,d+1));
     }
     if(take("elim")) {
         bool saved_elim=in_elim_sort;
@@ -755,7 +756,7 @@ static Id spine(unsigned env,unsigned d) {
         Data *rc=&data[t[root].b];
         if(args!=rc->fields) fail("constructor arity");
     }
-    if(take("@")) {
+    while(take("@")) {
         Id coords=0;
         unsigned n=0;
         do {
