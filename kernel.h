@@ -1068,7 +1068,7 @@ static void walk_raw(Id x,unsigned env,bool is_type,unsigned d) {
         ctx[env]=sc;
         return;
     }
-    if(e.k==COE) {
+    if(e.k==COE || e.k==FCOE) {
         Term rs=t[e.a], ba=t[e.b];
         dimension(rs.a,env);
         dimension(rs.b,env);
@@ -1077,6 +1077,18 @@ static void walk_raw(Id x,unsigned env,bool is_type,unsigned d) {
         walk_raw(ba.a,env+1,true,d+1);
         ctx[env]=sc;
         walk_raw(ba.b,env,false,d+1);
+        return;
+    }
+    if(e.k==TCOE) {
+        Term rs=t[e.a], sa=t[e.b], si=t[sa.a];
+        dimension(rs.a,env);
+        dimension(rs.b,env);
+        Id sc=ctx[env];
+        ctx[env]=0;
+        walk_raw(si.a,env+1,true,d+1);
+        ctx[env]=sc;
+        for(Id cur=si.b;cur;cur=t[cur].b) walk_raw(t[cur].a,env,false,d+1);
+        walk_raw(sa.b,env,false,d+1);
         return;
     }
     if(e.k==HCOM) {
@@ -1432,7 +1444,75 @@ static Id infer(Id x,unsigned env,unsigned d) {
         fail("unexpected level arguments");
     }
     case INTERVAL: case PRETYPE: case COF_TYPE: case PROOF_SORT: case STAR: fail("pretype used as a term");
-    case FCOE: case TCOE: fail("invalid internal coercion");
+    case FCOE: {
+        Term rs=t[e.a], ba=t[e.b];
+        dimension(rs.a,env);
+        dimension(rs.b,env);
+        ctx[env]=0;
+        CofCtx saved_cof=cof_push_env(env);
+        universe(ba.a,env+1,d+1);
+        Id hl=head(ba.a,d+1);
+        Id largs[2*FIELDS], lhead=0, lvlchain=0;
+        unsigned ln=appl_args(hl,largs,2*FIELDS,&lhead,&lvlchain);
+        if(t[lhead].k!=SORT) fail("expected data type");
+        Data *sd=&data[t[lhead].b];
+        if(!sd->nindex || ln!=sd->nparam+sd->nindex) fail("expected indexed data type");
+        unsigned lvls[FIELDS];
+        unsigned nl=lvlchain ? collect_levels(lvlchain,lvls,FIELDS) : 0;
+        if(nl!=sd->nlevel) fail("level argument arity");
+        for(unsigned j=0;j<sd->nparam;j++) {
+            Id pty=sd->paramtype[j];
+            for(unsigned k=0;k<j;k++) pty=walk(pty,j-1-k,true,largs[k],d+1);
+            if(nl) pty=subst_levels(pty,sd->levelatom,lvls,nl,d+1);
+            Id pr=walk(instantiate(largs[j],rs.a),0,false,1,d+1);
+            if(!equal_at(largs[j],pr,pty,env+1,d+1)) fail("type mismatch");
+        }
+        cur_cof=saved_cof;
+        check(ba.b,instantiate(ba.a,rs.a),env,d+1);
+        return instantiate(ba.a,rs.b);
+    }
+    case TCOE: {
+        Term rs=t[e.a], sa=t[e.b], si=t[sa.a];
+        dimension(rs.a,env);
+        dimension(rs.b,env);
+        ctx[env]=0;
+        CofCtx saved_cof=cof_push_env(env);
+        Id hl=head(si.a,d+1);
+        Id pargs[FIELDS], lhead=0, lvlchain=0;
+        unsigned np=appl_args(hl,pargs,FIELDS,&lhead,&lvlchain);
+        if(t[lhead].k!=SORT) fail("expected data type");
+        Data *sd=&data[t[lhead].b];
+        if(!sd->nindex || np!=sd->nparam) fail("expected data type");
+        unsigned lvls[FIELDS];
+        unsigned nl=lvlchain ? collect_levels(lvlchain,lvls,FIELDS) : 0;
+        if(nl!=sd->nlevel) fail("level argument arity");
+        for(unsigned j=0;j<sd->nparam;j++) {
+            Id pty=sd->paramtype[j];
+            for(unsigned k=0;k<j;k++) pty=walk(pty,j-1-k,true,pargs[k],d+1);
+            if(nl) pty=subst_levels(pty,sd->levelatom,lvls,nl,d+1);
+            check(pargs[j],pty,env+1,d+1);
+        }
+        cur_cof=saved_cof;
+        Id e_in[FIELDS], e_out[FIELDS], ps_r[FIELDS], ps_s[FIELDS];
+        unsigned ni=0;
+        for(Id cur=si.b;cur;cur=t[cur].b) {
+            if(t[cur].k!=ENDS || ni>=FIELDS) fail("index limit");
+            e_in[ni++]=t[cur].a;
+        }
+        if(ni!=sd->nindex) fail("index mismatch");
+        for(unsigned j=0;j<sd->nparam;j++) {
+            ps_r[j]=instantiate(pargs[j],rs.a);
+            ps_s[j]=instantiate(pargs[j],rs.b);
+        }
+        for(unsigned m=0;m<sd->nindex;m++) {
+            Id ity=subst_params_fields(sd->indextype[m],m,ps_r,sd->nparam,e_in);
+            if(nl) ity=subst_levels(ity,sd->levelatom,lvls,nl,d+1);
+            check(e_in[m],ity,env,d+1);
+        }
+        check(sa.b,build_sort_app(lhead,sd,lvlchain,ps_r,e_in),env,d+1);
+        mcoe_indices(rs.a,rs.b,sd,pargs,e_in,e_out,d+1,node_hint[x]);
+        return build_sort_app(lhead,sd,lvlchain,ps_s,e_out);
+    }
     case ENDS: case POINT: case PLAM: case LEVEL: case HCOM_SYS: fail("invalid interval term");
     case COF_TOP: case COF_BOT: case COF_EQ: case COF_AND: case COF_OR: case SYM:
         check_cof(x,env,d+1);

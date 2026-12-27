@@ -276,7 +276,9 @@ static Id simple(unsigned env,unsigned d) {
         Id right=atom(env,d+1);
         return node(PATH,family,node(ENDS,left,right));
     }
-    if(take("coe")) {
+    if(take("coe") || is("fcoe")) {
+        bool is_fcoe=is("fcoe");
+        if(is_fcoe) next();
         Id r=atom(env,d+1);
         Id s=atom(env,d+1);
         if(env>=DEPTH) fail("coe depth");
@@ -288,7 +290,35 @@ static Id simple(unsigned env,unsigned d) {
         Id line=expr(env+1,d+1);
         need(")");
         Id arg=atom(env,d+1);
-        Id res=make_coe(r,s,line,arg);
+        Id res=is_fcoe ? make_fcoe(r,s,line,arg) : make_coe(r,s,line,arg);
+        if(local[env][0]) { Id lid=intern_label(local[env])+1; if(lid<65536) node_hint[res]=(uint16_t)lid; }
+        return res;
+    }
+    if(take("tcoe")) {
+        Id r=atom(env,d+1);
+        Id s=atom(env,d+1);
+        if(env>=DEPTH) fail("tcoe depth");
+        need("(");
+        if(take("_")) local[env][0]=0;
+        else name(local[env]);
+        if(!is(".") || *pos!=' ') fail("bad tcoe binder");
+        next();
+        Id sort_line=expr(env+1,d+1);
+        need(")");
+        need("⟨");
+        Id e_arr[FIELDS];
+        unsigned ne=0;
+        if(!take("⟩")) {
+            do {
+                if(ne>=FIELDS) fail("index limit");
+                e_arr[ne++]=expr(env,d+1);
+            } while(take(","));
+            need("⟩");
+        }
+        Id idx_chain=0;
+        for(unsigned m=ne;m;m--) idx_chain=node(ENDS,e_arr[m-1],idx_chain);
+        Id arg=atom(env,d+1);
+        Id res=make_tcoe(r,s,sort_line,idx_chain,arg);
         if(local[env][0]) { Id lid=intern_label(local[env])+1; if(lid<65536) node_hint[res]=(uint16_t)lid; }
         return res;
     }
