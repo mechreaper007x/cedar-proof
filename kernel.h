@@ -467,7 +467,11 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         if(dim!=((t[x].a&1u)!=0)) fail("wrong binder sort");
         ctx[env]=dim ? 0 : p.a;
         check(t[x].b,p.b,env+1,d+1);
-    } else if(!equal(infer(x,env,d+1),expected,0)) fail("type mismatch generic");
+    } else if(!equal(infer(x,env,d+1),expected,0)) {
+        Id inf=infer(x,env,d+1);
+        fprintf(stderr,"debug generic: x-kind=%d inf-kind=%d inf-head=%d exp-kind=%d exp-head=%d\n",t[x].k,t[inf].k,t[head(inf,0)].k,t[expected].k,t[head(expected,0)].k);
+        fail("type mismatch generic");
+    }
 }
 static Id infer(Id x,unsigned env,unsigned d) {
     step(d);
