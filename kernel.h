@@ -1477,9 +1477,8 @@ static Id infer(Id x,unsigned env,unsigned d) {
         dimension(rs.b,env);
         ctx[env]=0;
         CofCtx saved_cof=cof_push_env(env);
-        Id hl=head(si.a,d+1);
         Id pargs[FIELDS], lhead=0, lvlchain=0;
-        unsigned np=appl_args(hl,pargs,FIELDS,&lhead,&lvlchain);
+        unsigned np=appl_args(si.a,pargs,FIELDS,&lhead,&lvlchain);
         if(t[lhead].k!=SORT) fail("expected data type");
         Data *sd=&data[t[lhead].b];
         if(!sd->nindex || np!=sd->nparam) fail("expected data type");
