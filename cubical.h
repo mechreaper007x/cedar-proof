@@ -365,11 +365,11 @@ static Id reduce_coe(Id x,unsigned d) {
                     Id out_ty=build_sort_app(lhead,sd,lvlchain,ps_s,NULL);
                     Id line_1=walk(line,1,false,1,d+1);
                     Id r1=walk(r,0,false,1,d+1), s1=walk(s,0,false,1,d+1);
-                    Id ncap=make_coe(r,s,line,hsc.b);
+                    Id ncap=copy_hint(make_coe(r,s,line,hsc.b),x);
                     Id nsys=0, *ntail=&nsys;
                     for(Id cur=hsc.a;cur;cur=t[cur].b) {
                         Term pb=t[t[cur].a];
-                        Id tb=make_coe(r1,s1,line_1,pb.b);
+                        Id tb=copy_hint(make_coe(r1,s1,line_1,pb.b),x);
                         *ntail=copy_hint(node(HCOM_SYS,node(ENDS,pb.a,tb),0),cur);
                         ntail=&t[*ntail].b;
                     }
