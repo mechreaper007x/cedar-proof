@@ -345,7 +345,9 @@ static Id reduce_case(Id x,unsigned d) {
         Id base_call=fn;
         for(unsigned m=0;m<s->nindex;m++) base_call=app(base_call,instantiate(largs[s->nparam+m],r));
         base_call=app(base_call,inner);
-        return node(COE,node(ENDS,r,s_dim),node(ENDS,mot_line,base_call));
+        Id c=node(COE,node(ENDS,r,s_dim),node(ENDS,mot_line,base_call));
+        node_hint[c]=0xFFFEu;
+        return c;
     }
     unsigned arity=0;
     while(t[v].k==APP) {

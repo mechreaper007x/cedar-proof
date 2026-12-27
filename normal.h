@@ -2,7 +2,8 @@
    of substituting a placeholder that could be mistaken for a result. */
 static Name scope[DEPTH];
 static void pick_named(Id node_id,unsigned env,const char *fallback,Name out) {
-    const char *base=node_hint[node_id] ? labels[node_hint[node_id]-1] : fallback;
+    uint16_t h=node_hint[node_id];
+    const char *base=h==0xFFFFu ? "x" : h==0xFFFEu ? "w" : h ? labels[h-1] : fallback;
     snprintf(out,sizeof(Name),"%s",base);
     for(unsigned primes=0;primes<8;primes++) {
         bool taken=false;
