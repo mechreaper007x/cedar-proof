@@ -837,7 +837,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
         fail("unexpected level arguments");
     }
     case INTERVAL: case PRETYPE: fail("pretype used as a term");
-    case ENDS: case POINT: case PLAM: case LEVEL: fail("invalid interval term");
+    case ENDS: case POINT: case PLAM: case LEVEL: case COF_TOP: case COF_BOT: case COF_EQ: case COF_AND: case COF_OR: case HCOM_SYS: fail("invalid interval term");
     case CUBE: {
         if(e.a+1>=DEPTH-env) fail("cube depth");
         for(unsigned i=0;i<=e.a;i++) ctx[env+i]=0;
