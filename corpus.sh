@@ -12,10 +12,17 @@ while IFS= read -r -d '' path; do
         1:*/accept/*) result=positive-failed ;;
         1:*/reject/*) result=rejection-unconfirmed
             header=$(head -n1 "$path")
-            if [[ $header == '-- expect: reject [TypeMismatch] '* ]]; then
-                target=${header#*] }
-                if [[ $message == *": type mismatch [$target]" ]]; then result=matched-type-error; fi
-            fi ;;
+            target=${header#*] }
+            case "$header" in
+                '-- expect: reject [TypeMismatch] '*)
+                    if [[ $message == *": type mismatch [$target]" ]]; then result=matched-type-error; fi ;;
+                '-- expect: reject [BoundaryMismatch] '*)
+                    if [[ $message == *": path boundary mismatch [$target]" ]]; then result=matched-boundary-error; fi ;;
+                '-- expect: reject [ExpectedPath] '*)
+                    if [[ $message == *": expected path [$target]" ]]; then result=matched-path-error; fi ;;
+                '-- expect: reject [UnboundName] '*)
+                    if [[ $message == *": unknown name [$target]" ]]; then result=matched-name-error; fi ;;
+            esac ;;
         *) result=execution-error ;;
     esac
     printf '%s\t%s\t%s\n' "$path" "$result" "$message" >> compatibility.tsv
@@ -27,3 +34,12 @@ awk '$1=="data"{print $3,$4,$5,$6}' first-failures.txt | sort | uniq -c | sort -
 awk '$1!="data"{print $1,$2,$3}' first-failures.txt | sort | uniq -c | sort -rn | head -12 || true
 grep -E 'unexpected-accept|execution-error' compatibility.tsv || true
 awk -F '\t' 'NR>1{n[$2]++} END{for(k in n)print k,n[k]; if(NR!=2292 || n["positive-verdict-only"]<15 || n["unexpected-accept"] || n["execution-error"])exit 1}' compatibility.tsv
+awk -F '\t' '$2 ~ /^(positive-verdict-only|conditional-positive|matched-)/ {print "CASE " $2 " " $1}' compatibility.tsv | sort
+awk -F '\t' '$2 ~ /^(positive-verdict-only|conditional-positive)$/ {print $1}' compatibility.tsv |
+while read -r path; do
+    if test -f "${path%.antt}.nf"; then
+        echo "Sidecar $path"
+        head -c 150 "${path%.antt}.nf"
+        echo
+    fi
+done
