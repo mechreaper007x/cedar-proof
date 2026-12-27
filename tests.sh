@@ -92,10 +92,10 @@ reject 'record Bad : Type 0 where' '  T : Type 1'
 reject 'record Bad (A : Type 0) : Type 0 where' '  A : Type 0'
 reject 'record Bad : Type 0 where' $'  x : Type 0\n  x : Type 0'
 reject 'record Bad (A : Type 0) : Type 0 where' '  f : (i : 𝕀) → A'
-reject 'record P : Type 0 where
+reject 'record P : Type 1 where
   fst : Type 0
   snd : Type 0
-record Q : Type 0 where
+record Q : Type 1 where
   fst : Type 0
   snd : Type 0
 bad : P → Q

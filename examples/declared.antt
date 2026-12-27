@@ -9,7 +9,7 @@ record P : Type 0 where
 record Wrap (A : Type 0) : Type 0 where
   item : A
 
-record Box : Type 0 where
+record Box : Type 1 where
   A : Type 0
   x : A
 
