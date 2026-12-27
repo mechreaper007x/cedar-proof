@@ -370,6 +370,39 @@ static bool equal(Id x,Id y,unsigned d) {
     return (a.k==LAM || a.k==PLAM || equal(a.a,b.a,d+1)) && equal(a.b,b.b,d+1);
 }
 static Id infer(Id x,unsigned env,unsigned d);
+/* Type-directed definitional equality: falls back to unit/record/function
+   eta only when the expected type determines it. Data types, universes
+   and neutral types keep structural equality. */
+static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
+    step(d);
+    if(equal(x,y,d+1)) return true;
+    if(!ty || env>=DEPTH) return false;
+    Id r=head(ty,0);
+    Term e=t[r];
+    if(e.k==APP || e.k==RSORT || e.k==LAPPLY) {
+        Id named=instantiate_record(r);
+        if(named) { r=named; e=t[r]; }
+    }
+    if(e.k==ROW) {
+        while(t[r].a) {
+            Term field=t[t[r].a];
+            Id px=node(PROJ,x,field.b), py=node(PROJ,y,field.b);
+            if(!equal_at(px,py,field.a,env,d+1)) return false;
+            r=t[r].b;
+            if(!t[r].a) break;
+            r=instantiate(r,px);
+        }
+        return true;
+    }
+    if(e.k==PI) {
+        if(t[e.a].k==INTERVAL) return false;
+        ctx[env]=e.a;
+        Id lx=app(walk(x,0,false,1,0),var(0));
+        Id ly=app(walk(y,0,false,1,0),var(0));
+        return equal_at(lx,ly,e.b,env+1,d+1);
+    }
+    return false;
+}
 /* A dimension function can appear in a signature but is never itself
    an element of a universe. This sentinel is above all input levels. */
 static unsigned formation(Id x,unsigned env,unsigned d) {
@@ -434,7 +467,9 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 for(unsigned k=0;k<o->nindex;k++) {
                     Id idx=subst_params_fields(rargs[o->nparam+k],c->fields,wargs,o->nparam,args);
                     if(useLv) idx=subst_levels(idx,o->levelatom,useLv,nUse,0);
-                    if(!equal(idx,wargs[o->nparam+k],0)) fail("type mismatch");
+                    Id idxTy=subst_params_fields(o->indextype[k],k,wargs,o->nparam,wargs+o->nparam);
+                    if(useLv) idxTy=subst_levels(idxTy,o->levelatom,useLv,nUse,0);
+                    if(!equal_at(idx,wargs[o->nparam+k],idxTy,env,0)) fail("type mismatch");
                 }
                 for(unsigned f=0;f<c->fields;f++) {
                     Id ty=subst_params_fields(c->domain[f],f,wargs,o->nparam,args);
@@ -461,7 +496,8 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         for(unsigned side=0;side<2;side++) {
             if(!(side ? ends.b : ends.a)) continue;
             Id face=instantiate(body,node(POINT,side,0));
-            if(!equal(face,side ? ends.b : ends.a,0)) fail("path boundary mismatch");
+            Id endTy=instantiate(path.a,node(POINT,side,0));
+            if(!equal_at(face,side ? ends.b : ends.a,endTy,env,0)) fail("path boundary mismatch");
         }
         return;
     }

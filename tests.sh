@@ -146,3 +146,5 @@ printf '%s\n' 'data List {α} (A : Type α) : Type α where' '  nil : List A' ' 
 printf '%s\n' 'data W (S : Type 0) (P : S → Type 0) : Type 0 where' '  sup : (s : S) → (P s → W S P) → W S P' 'iota : (S : Type 0) (P : S → Type 0) (M : W S P → Type 0) (m : (s : S) (f : P s → W S P) → ((p : P s) → M (f p)) → M (sup s f)) (s : S) (f : P s → W S P) (Q : M (sup s f) → Type 0) → Q (elim W {0} S P M m (sup s f)) → Q (m s f (λ p. elim W {0} S P M m (f p)))' 'iota = λ S P M m s f Q q. q' | ./cedar
 reject 'data Bad (A : Type 1) : Type 0 where' '  node : (A → Bad A) → Bad A'
 reject 'data Bad : Type 0 where' $'  mk : (xs : Bad) → (xs → Bad) → Bad'
+printf '%s\n' 'data D : (C : Type 0) → C → Type 1 where' '  mk : (C : Type 0) → (x : C) → D C x' 'good : (x y : {}) → D {} y' 'good = λ x y. mk {} x' | ./cedar
+reject 'data D : (C : Type 0) → C → Type 1 where' $'  mk : (C : Type 0) → (x : C) → D C x\ndata B : Type 0 where\n  t : B\n  f : B\nbad : (x y : B) → D B y\nbad = λ x y. mk B x'
