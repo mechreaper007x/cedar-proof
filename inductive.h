@@ -490,7 +490,7 @@ static Id reduce_case(Id x,unsigned d) {
         for(unsigned m=0;m<s->nindex;m++) ecap=app(ecap,eargs[s->nparam+M+B+m]);
         ecap=app(ecap,hcap);
         Id cap_out=node(COE,node(ENDS,r,s_dim),node(ENDS,mot_1,ecap));
-        node_hint[cap_out]=0xFFFEu;
+        node_hint[cap_out]=0xFFFCu;
         Id osys=0, *otail=&osys;
         for(Id cur=hsys;cur;cur=t[cur].b) {
             Term pb=t[t[cur].a];
@@ -503,7 +503,7 @@ static Id reduce_case(Id x,unsigned d) {
             for(unsigned m=0;m<s->nindex;m++) eu=app(eu,walk(eargs[s->nparam+M+B+m],0,false,1,d+1));
             eu=app(eu,pb.b);
             Id tb=node(COE,node(ENDS,var(0),walk(s_dim,0,false,1,d+1)),node(ENDS,mot_2,eu));
-            node_hint[tb]=0xFFFEu;
+            node_hint[tb]=0xFFFCu;
             *otail=copy_hint(node(HCOM_SYS,node(ENDS,pb.a,tb),0),cur);
             otail=&t[*otail].b;
         }
