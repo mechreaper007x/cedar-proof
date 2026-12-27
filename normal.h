@@ -89,7 +89,21 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         }
         return;
     }
-    case CTOR: case SORT: case PARAM: case SEALED:
+    case CTOR: {
+        bool dup=false;
+        for(unsigned i=0;i<count;i++)
+            if(i!=e.b && t[globals[i]].k==CTOR && !strcmp(names[i],names[e.b])) { dup=true; break; }
+        if(dup) {
+            Id owner=data[e.b].owner;
+            printf("%s.%s",names[t[owner].b],names[e.b]);
+            return;
+        }
+        for(unsigned i=0;i<env;i++)
+            if(!strcmp(names[e.b],scope[i])) fail("captured name while rendering");
+        fputs(names[e.b],stdout);
+        return;
+    }
+    case SORT: case PARAM: case SEALED:
         for(unsigned i=0;i<env;i++)
             if(!strcmp(names[e.b],scope[i])) fail("captured name while rendering");
         fputs(names[e.b],stdout);
