@@ -109,6 +109,7 @@ bad = λ p. p.zzz'
 reject "$(head -n14 examples/declared.antt)" 'bad : Box
 bad = record {A = Bool; x = record {A = Bool; x = true}}'
 ./cedar < examples/indexed.antt
+./cedar --nf onRefl < upstream/antt/fixtures/accept/indexed-families/IdToPath.core.antt
 printf '%s\n' 'data Pair (A B : Type 0) : Type 0 where' '  mk : A → B → Pair A B' 'useMk : (A B : Type 0) → A → B → Pair A B' 'useMk = λ A B a b. mk a b' 'getFst : (A B : Type 0) → Pair A B → A' 'getFst = λ A B p. elim Pair {0} A B (λ q. A) (λ a b. a) p' | ./cedar
 reject "$(head -n7 examples/indexed.antt)" 'bad : Vec ℕ (suc zero)
 bad = vnil'

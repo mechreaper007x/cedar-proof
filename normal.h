@@ -45,6 +45,81 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         render(e.a,env,2,d+1);
         printf(".%s",labels[e.b]);
         return;
+    case INTERVAL: fputs("𝕀",stdout); return;
+    case POINT: printf("%u",e.a); return;
+    case PLAM: case CUBE: {
+        if(precedence) putchar('(');
+        if(e.k==PLAM) fputs("⟨",stdout);
+        else fputs("Ext (",stdout);
+        for(unsigned i=0;i<=e.a;i++) {
+            step(d);
+            if(env>=DEPTH) fail("normal binder limit");
+            if(i<18) snprintf(scope[env],sizeof(Name),"%c",'i'+(int)i);
+            else snprintf(scope[env],sizeof(Name),"i%u",i);
+            for(unsigned j=0;j<env;j++)
+                if(!strcmp(scope[j],scope[env])) fail("shadowing in normal form");
+            if(i) putchar(' ');
+            fputs(scope[env++],stdout);
+        }
+        if(e.k==PLAM) fputs("⟩ ",stdout);
+        else fputs(". ",stdout);
+        render(e.b,env,0,d+1);
+        if(e.k==CUBE) fputs(") []",stdout);
+        if(precedence) putchar(')');
+        return;
+    }
+    case PATH: {
+        Term ends=t[e.b];
+        if(!ends.a && !ends.b) {
+            if(precedence) putchar('(');
+            fputs("Ext (",stdout);
+            step(d);
+            if(env>=DEPTH) fail("normal binder limit");
+            for(unsigned j=0;j<env;j++)
+                if(!strcmp(scope[j],"i")) fail("shadowing in normal form");
+            fputs("i. ",stdout);
+            strcpy(scope[env],"i");
+            render(e.a,env+1,0,d+1);
+            fputs(") []",stdout);
+            if(precedence) putchar(')');
+            return;
+        }
+        if(precedence) putchar('(');
+        fputs("Path ",stdout);
+        {
+            step(d);
+            if(env>=DEPTH) fail("normal binder limit");
+            for(unsigned j=0;j<env;j++)
+                if(!strcmp(scope[j],"i")) fail("shadowing in normal form");
+            strcpy(scope[env],"i");
+            render(e.a,env+1,2,d+1);
+        }
+        putchar(' ');
+        render(ends.a,env,2,d+1);
+        putchar(' ');
+        render(ends.b,env,2,d+1);
+        if(precedence) putchar(')');
+        return;
+    }
+    case AT: {
+        if(precedence>1) putchar('(');
+        render(e.a,env,1,d+1);
+        fputs(" @ ",stdout);
+        Id coords[DEPTH];
+        unsigned n=0;
+        if(t[e.b].k==ENDS) {
+            for(Id c=e.b;t[c].k==ENDS;c=t[c].b) {
+                if(n>=DEPTH) fail("coordinate limit");
+                coords[n++]=t[c].a;
+            }
+            for(unsigned i=n;i--;) {
+                if(i!=n-1) putchar(' ');
+                render(coords[i],env,2,d+1);
+            }
+        } else render(e.b,env,2,d+1);
+        if(precedence>1) putchar(')');
+        return;
+    }
     case REC:
         fputs("record {",stdout);
         for(Id r=id;t[r].a;r=t[r].b) {
