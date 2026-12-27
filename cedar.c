@@ -259,12 +259,10 @@ static Id spine(unsigned env,unsigned d) {
     while(is("(") || is("{") || is("0") || is("1") || (identifier() && !is("in"))) {
         Id arg=atom(env,d+1);
         if(t[arg].k==CTOR && data[t[arg].b].fields) fail("constructor arity");
-        if(t[arg].k==ELIM) fail("eliminator arity");
         x=app(x,arg);
         args++;
     }
     if(t[root].k==CTOR && args!=data[t[root].b].fields) fail("constructor arity");
-    if(t[root].k==ELIM && args!=data[t[root].b].cases+2+data[t[root].b].nparam+data[t[root].b].nindex) fail("eliminator arity");
     if(take("@")) {
         Id coords=0;
         unsigned n=0;

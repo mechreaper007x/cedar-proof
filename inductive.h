@@ -231,9 +231,9 @@ static Id reduce_case(Id x,unsigned d) {
     Data *s=&data[t[base].b];
     unsigned total=s->nparam+1+s->cases+s->nindex+1;
     if(n!=total) return x;
-    Id eargs[2*FIELDS+2];
+    Id eargs[CASES+2*FIELDS+2];
     Id ehead;
-    appl_args(x,eargs,2*FIELDS+2,&ehead,NULL);
+    appl_args(x,eargs,CASES+2*FIELDS+2,&ehead,NULL);
     /* elim applied through the branches, before indices and scrutinee. */
     Id fn=x;
     for(unsigned i=0;i<s->nindex+1;i++) fn=t[fn].a;
