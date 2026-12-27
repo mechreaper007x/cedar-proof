@@ -158,9 +158,9 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         fputs(" (",stdout);
         step(d);
         if(env>=DEPTH) fail("normal binder limit");
-        const char *cands[]={"z","z'","i","i'","j","k","l"};
+        const char *cands[]={"z","z'","z''","z'''","z''''","i","i'","j","k","l"};
         const char *pick="z";
-        for(unsigned ci=0;ci<7;ci++) {
+        for(unsigned ci=0;ci<10;ci++) {
             bool used_n=false;
             for(unsigned j=0;j<env;j++) if(!strcmp(scope[j],cands[ci])) used_n=true;
             if(!used_n) { pick=cands[ci]; break; }
@@ -183,9 +183,9 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         fputs(" (",stdout);
         step(d);
         if(env>=DEPTH) fail("normal binder limit");
-        const char *cands[]={"z","z'","i","i'","j","k","l"};
+        const char *cands[]={"z","z'","z''","z'''","z''''","i","i'","j","k","l"};
         const char *pick="z";
-        for(unsigned ci=0;ci<7;ci++) {
+        for(unsigned ci=0;ci<10;ci++) {
             bool used_n=false;
             for(unsigned j=0;j<env;j++) if(!strcmp(scope[j],cands[ci])) used_n=true;
             if(!used_n) { pick=cands[ci]; break; }
