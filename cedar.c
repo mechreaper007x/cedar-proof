@@ -285,13 +285,15 @@ static Id simple(unsigned env,unsigned d) {
         need("(");
         if(take("_")) local[env][0]=0;
         else name(local[env]);
+        Name hname;
+        strcpy(hname,local[env]);
         if(!is(".") || *pos!=' ') fail("bad coe binder");
         next();
         Id line=expr(env+1,d+1);
         need(")");
         Id arg=atom(env,d+1);
         Id res=is_fcoe ? make_fcoe(r,s,line,arg) : make_coe(r,s,line,arg);
-        if(local[env][0]) { Id lid=intern_label(local[env])+1; if(lid<65536) node_hint[res]=(uint16_t)lid; }
+        if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) node_hint[res]=(uint16_t)lid; }
         return res;
     }
     if(take("tcoe")) {
@@ -301,6 +303,8 @@ static Id simple(unsigned env,unsigned d) {
         need("(");
         if(take("_")) local[env][0]=0;
         else name(local[env]);
+        Name hname;
+        strcpy(hname,local[env]);
         if(!is(".") || *pos!=' ') fail("bad tcoe binder");
         next();
         Id sort_line=expr(env+1,d+1);
@@ -319,7 +323,7 @@ static Id simple(unsigned env,unsigned d) {
         for(unsigned m=ne;m;m--) idx_chain=node(ENDS,e_arr[m-1],idx_chain);
         Id arg=atom(env,d+1);
         Id res=make_tcoe(r,s,sort_line,idx_chain,arg);
-        if(local[env][0]) { Id lid=intern_label(local[env])+1; if(lid<65536) node_hint[res]=(uint16_t)lid; }
+        if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) node_hint[res]=(uint16_t)lid; }
         return res;
     }
     if(take("hcom")) {
