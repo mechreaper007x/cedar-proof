@@ -577,7 +577,10 @@ static Id infer(Id x,unsigned env,unsigned d) {
     }
     case APP: {
         Term p=t[head(infer(e.a,env,d+1),0)];
-        if(p.k!=PI) fail("application of nonfunction");
+        if(p.k!=PI) {
+            fprintf(stderr,"debug app: pi-kind=%d fn-head-kind=%d fn-node=%u\n",p.k,t[head(e.a,0)].k,head(e.a,0));
+            fail("application of nonfunction");
+        }
         if(t[p.a].k==INTERVAL) dimension(e.b,env);
         else check(e.b,p.a,env,d+1);
         return instantiate(p.b,e.b);
