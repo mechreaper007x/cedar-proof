@@ -11,4 +11,4 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          sudo systemd-run --wait --collect --pipe --uid="$(id -u)" --working-directory="$PWD" -p MemoryMax=4000000000 -p MemorySwapMax=0 /bin/bash ci.sh
+          sudo systemd-run --wait --collect --pipe --uid="$(id -u)" --working-directory="$PWD" -p MemoryMax=3984588800 -p MemorySwapMax=0 /bin/bash ci.sh

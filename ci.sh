@@ -1,6 +1,6 @@
-set -eu
+set -eux
 group=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
-test "$(cat "$group/memory.max")" = 4000000000
+test "$(cat "$group/memory.max")" = 3984588800
 test "$(cat "$group/memory.swap.max")" = 0
 for cc in gcc clang; do
   "$cc" -std=c17 -Wall -Wextra -Werror -pedantic -O2 cedar.c -o cedar
