@@ -933,6 +933,7 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
 }
 /* A dimension function can appear in a signature but is never itself
    an element of a universe. This sentinel is above all input levels. */
+static void dimension(Id r,unsigned env);
 static void check_cof(Id x,unsigned env,unsigned d) {
     step(d);
     x=head(x,d+1);
@@ -1311,12 +1312,6 @@ static Id infer(Id x,unsigned env,unsigned d) {
         cur_cof=saved_cof;
         check(ba.b,instantiate(ba.a,rs.a),env,d+1);
         return instantiate(ba.a,rs.b);
-    }
-    case OUT_S: {
-        Id sty=synth_neutral(e.a,env,d+1);
-        if(!sty) return 0;
-        sty=head(sty,d+1);
-        return t[sty].k==SUB ? t[sty].a : 0;
     }
     case HCOM: {
         Term rs=t[e.a], a_sc=t[e.b], sc=t[a_sc.b];
