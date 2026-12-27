@@ -22,9 +22,10 @@ static bool read_line(void) {
     if(!pending[0] && !read_source()) return false;
     start=physical;
     strcpy(buf,pending);
+    size_t lead=strspn(buf," ");
     bool join=buf[0]!=' ' && strncmp(buf,"data ",5) && strncmp(buf,"record ",7) && buf[0]!='|';
     size_t n=strlen(buf);
-    while(read_source() && join && pending[0]==' ') {
+    while(read_source() && ((join && pending[0]==' ') || (lead>0 && strspn(pending," ")>lead))) {
         size_t len=strlen(pending);
         if(n+len>=LINE) fail("declaration limit");
         memcpy(buf+n,pending,len+1);

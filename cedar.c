@@ -14,7 +14,10 @@ static const char *greek[] = {
 static unsigned sup_len(const char *s) {
     if(!strncmp(s,"¹",2) || !strncmp(s,"²",2) || !strncmp(s,"³",2)) return 2;
     if(!strncmp(s,"⁰",3) || !strncmp(s,"⁴",3) || !strncmp(s,"⁵",3) || !strncmp(s,"⁶",3) ||
-       !strncmp(s,"⁷",3) || !strncmp(s,"⁸",3) || !strncmp(s,"⁹",3) || !strncmp(s,"⁻",3)) return 3;
+       !strncmp(s,"⁷",3) || !strncmp(s,"⁸",3) || !strncmp(s,"⁹",3) || !strncmp(s,"⁻",3) ||
+       !strncmp(s,"ᴰ",3) || !strncmp(s,"₀",3) || !strncmp(s,"₁",3) || !strncmp(s,"₂",3) ||
+       !strncmp(s,"₃",3) || !strncmp(s,"₄",3) || !strncmp(s,"₅",3) || !strncmp(s,"₆",3) ||
+       !strncmp(s,"₇",3) || !strncmp(s,"₈",3) || !strncmp(s,"₉",3)) return 3;
     return 0;
 }
 static bool greek_at(const char *s) {
