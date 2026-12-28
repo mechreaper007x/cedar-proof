@@ -1316,7 +1316,6 @@ int main(int argc,char **argv) {
         surface_infix_lhs=infix_lhs;
         Id body;
         if(surface) body=surface_clause(type);
-        surface_infix_lhs=false;
         else {
             unsigned n=0;
             while(!is("=")) {
@@ -1328,6 +1327,7 @@ int main(int argc,char **argv) {
             if(tok[0]) fail("extra body input");
             while(n) { --n; body=node(LAM,4*(intern_label(local[n])+1),body); }
         }
+        surface_infix_lhs=false;
         mark=used;
         check(body,type,0,0);
         used=mark;
