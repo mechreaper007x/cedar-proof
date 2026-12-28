@@ -1445,6 +1445,16 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
         /* Eta at extension types. Use the body's expected type under
            fresh coordinates so path endpoints and record eta still fire. */
         if(e.k==PATH || e.k==CUBE) {
+            /* Compare the checked lines before eta expands one split
+               boundary and two separate faces into different syntax.
+               A failed congruence test still permits pointwise equality. */
+            Id before=used;
+            if((t[x].k==COE && t[y].k==COE && equal_coercions_at(x,y,env,d+1))
+               || (t[x].k==HCOM && t[y].k==HCOM && equal_hcom(x,y,env,d+1))) {
+                used=mark;
+                return true;
+            }
+            used=before;
             unsigned n=e.k==PATH ? 1 : e.a+1;
             if(n>=DEPTH-env) fail("context limit");
             Id coords=n==1 ? var(0) : 0;

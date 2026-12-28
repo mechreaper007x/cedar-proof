@@ -1880,3 +1880,7 @@ positive-verdict-only	upstream/antt/fixtures/accept/evaluation/LayerUnderPiledUp
 positive-verdict-only	upstream/antt/fixtures/accept/evaluation/RememberedCallOffTheCofibrationTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/universe/CoeAtACompositeWrittenOut.core.antt
 conditional-positive	upstream/antt/fixtures/accept/universe/CoeAlongCompositesOfACoercedPathOfTypes.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/universe/BoxesDifferUnderTheSecondClauseOfASideTwin.core.antt
+matched-type-error	upstream/antt/fixtures/reject/universe/BoxesDifferUnderTheSecondClauseOfASide.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/universe/CompositeDiagonalsUnderHypotheses.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/universe/AnEquationOutlivesItsDimensionAtACoercionTwin.core.antt

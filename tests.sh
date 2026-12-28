@@ -1,5 +1,13 @@
 set -euo pipefail
 ./cedar < examples/basic.antt
+# Run both sides of the face-sensitive examples under each compiler and sanitizers.
+for stem in BoxesDifferUnderTheSecondClauseOfASide AnEquationOutlivesItsDimensionAtACoercion; do
+  ./cedar < "upstream/antt/fixtures/accept/universe/${stem}Twin.core.antt"
+  rc=0
+  ./cedar < "upstream/antt/fixtures/reject/universe/${stem}.core.antt" || rc=$?
+  test "$rc" = 1
+done
+./cedar < upstream/antt/fixtures/accept/universe/CompositeDiagonalsUnderHypotheses.core.antt
 reject() {
   test "$#" -ge 1
   rc=0
