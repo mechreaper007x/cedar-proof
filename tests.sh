@@ -22,6 +22,20 @@ for bytes in '\x7f' '\xc2\xa0' '\xe2\x80\xae' '\xf0\x9d\x85\xb3' '\xd7\x90'; do
     [[ $rc == 1 && $diag == $'@cedar\tParse\t1\tvalidate_source\t\nline 1: forbidden source character'* ]]
 done
 { printf '%s\n' '-- café ∧ 中文 𝔹'; cat examples/basic.antt; } | ./cedar
+# Check adjacent errors that arise from the same grammar productions.
+typed_failure() {
+    local rc=0 diag
+    diag=$(./cedar --diagnostic-tsv --allow-axioms < "upstream/antt/fixtures/reject/$1.core.antt" 2>&1) || rc=$?
+    [[ $rc == 1 && $diag == "@cedar"$'\t'"$2"$'\t'*$'\t'"$3"$'\nline '* ]]
+}
+typed_failure hits/PathConstructorInFaceAtNoDimension ConstructorArity D
+typed_failure hits/AConstructorAppliedFurtherInAFace InvalidSignature W
+typed_failure hits/DimensionInTargetIndex NotStrictlyPositive T
+typed_failure hits/DeadFaceTubeTermAsDimension IllSorted W
+typed_failure hits/FaceCoercedFromAFieldAsDimension InvalidSignature Ix
+typed_failure sealed/ADefinitionHasNoSymbol ExpectedCofibration claim
+typed_failure cubical/HcomAtATermThatIsNoType NotKan claim
+typed_failure cubical/ALineThatIsATypeAtItsEndsAlone NotKan t
 # Equal transparent bodies may shortcut evaluation, but unequal
 # arguments still need the ordinary path boundary judgment.
 transparent_pair() {

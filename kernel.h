@@ -2053,7 +2053,11 @@ static unsigned formation_mode(Id x,unsigned env,unsigned d,enum FormationGoal g
         cur_cof=saved_cof;
         return has_sort ? sort : LARGE;
     }
-    Term ty=t[head(infer(x,env,d+1),0)];
+    /* A neutral path of universes can expose a universe at an
+       endpoint without doing so at a fresh transport dimension. */
+    Id inferred=head(infer(x,env,d+1),0);
+    if(t[inferred].k==AT) inferred=head_ep(inferred,env,d+1);
+    Term ty=t[inferred];
     if(ty.k==PRETYPE) {
         if(!allow_pretype) fail("expected a type");
         return LARGE;

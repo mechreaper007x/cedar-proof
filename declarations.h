@@ -297,6 +297,26 @@ static const char *signature_owner(Id type,const MutualGroup *group) {
         if(type==globals[group->sorts[i]]) return names[group->sorts[i]];
     return names[count];
 }
+/* A constructor's result indices may not depend on any of its final
+   dimension binders. Check scope before field formation and boundary
+   checking, which can otherwise obscure this signature error. */
+static void check_result_scope(Id type,const MutualGroup *g,unsigned nparam) {
+    unsigned ndim=0;
+    while(t[type].k==PI) {
+        ndim=t[t[type].a].k==INTERVAL ? ndim+1 : 0;
+        type=t[type].b;
+    }
+    if(!ndim || ndim>FIELDS) return;
+    Id args[2*FIELDS],hd,dimensions[FIELDS];
+    unsigned n=appl_args(type,args,2*FIELDS,&hd,NULL);
+    unsigned i=0;
+    while(i<g->nsorts && globals[g->sorts[i]]!=hd) ++i;
+    if(i==g->nsorts || n!=nparam+data[g->sorts[i]].nindex) return;
+    for(unsigned j=0;j<ndim;j++) dimensions[j]=j;
+    for(unsigned j=nparam;j<n;j++)
+        if(scan_vars_set(args[j],0,dimensions,ndim,0))
+            fail_at("NotStrictlyPositive",__func__,line,checking,"result index mentions dimension");
+}
 /* One or more mutual sorts sharing level binders, uniform parameters
    and one declared universe level, with per-sort index telescopes.
    Both `data A | B (ps) : T where` and `data A (ps) : T1 | B : T2 where`
@@ -503,6 +523,7 @@ static bool datatype(void) {
         Id type=expr(nparam,0);
         const char *owner=signature_owner(type,g);
         checking=owner;
+        check_result_scope(type,g,nparam);
         Id boundary=0;
         Id result=type;
         bool seen_dim=false;
