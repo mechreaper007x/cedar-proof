@@ -1,4 +1,4 @@
-/* An experimental finite-domain frontend. No imported specs or axioms.
+/* An experimental finite-domain frontend. No trusted external specs or axioms.
    Inputs are scalars or slots. Shared arguments may alias for the duration of a call. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,7 +82,7 @@ static void next(void) {
         p+=strcspn(p,"\n");
     }
     char *start=p;
-    const char *ops[]={"::","->","==","<=",">=","+=","-=","&&","||","≡","≤","≥","→","×","λ","⊤","⊥",NULL};
+    const char *ops[]={"\"Rattle\"","::","->","==","<=",">=","+=","-=","&&","||","≡","≤","≥","→","×","λ","⊤","⊥",NULL};
     if(!*p) { tok[0]=0; return; }
     if(isalnum((unsigned char)*p)||*p=='_') {
         do ++p; while(isalnum((unsigned char)*p)||*p=='_');
@@ -424,7 +424,29 @@ static void explicit_spec(Function *fn) {
     need("}");
 }
 static bool safety_only,module_safety;
-static void parse_function(void) {
+/* An extern declaration becomes a checked forwarding function. Only
+   the declaration stays visible. All implementations have real bodies. */
+static int bind_body(Function *decl,int start) {
+    for(int j=start;j<first_local;j++) {
+        Function *impl=&functions[j];
+        if(!impl->exported || strcmp(impl->name,decl->name)) continue;
+        if(impl->arity!=nargs || impl->output!=result) invalid("binding signature");
+        int args[PARAMS]={0};
+        for(int i=0;i<nargs;i++) {
+            Param a=params[i], b=impl->args[i];
+            if(a.type!=b.type || a.mut!=b.mut || a.shared!=b.shared)
+                invalid("binding signature");
+            args[i]=make(CUR,a.type,i,0,0);
+        }
+        decl->calls|=UINT32_C(1)<<j;
+        impl->last_caller=nfunctions;
+        int call=make(CALL,result,j,0,0);
+        memcpy(call_args[call],args,sizeof args);
+        return call;
+    }
+    invalid("missing public implementation");
+}
+static void parse_function(int binding_start) {
     if(nfunctions==MAX_FUNCTIONS) exhausted("function limit");
     Function *fn=&functions[nfunctions];
     select_function(nfunctions);
@@ -438,6 +460,8 @@ static void parse_function(void) {
     }
     fn->module=current_module;
     fn->exported=take("pub");
+    if(binding_start>=0 && (!fn->exported || !take("safe")))
+        unsupported("binding requires pub safe fn");
     if(is("use") || is("trait") || is("mod") || is("const") || is("struct") ||
        is("macro_rules") || is("ghost") || is("unsafe") || is("asm") ||
        is("enum") || is("impl") || is("type") || is("extern"))
@@ -482,7 +506,10 @@ static void parse_function(void) {
         safety_only=true;
         post=make(NUM,PROP,1,0,0);
     }
-    body=block();
+    if(binding_start>=0) {
+        need(";");
+        body=bind_body(fn,binding_start);
+    } else body=block();
     expect(body,result);
     fn->states=states;
     fn->arity=nargs;
@@ -492,7 +519,7 @@ static void parse_function(void) {
     fn->code=body;
     ++nfunctions;
 }
-static void parse_file(FILE *src) {
+static void parse_file(FILE *src,int binding_start) {
     size_t n=fread(input,1,sizeof input,src);
     if(ferror(src)||n==sizeof input||memchr(input,0,n)) die("invalid input length");
     /* Reads share this buffer. A shorter module must never inherit
@@ -503,6 +530,13 @@ static void parse_file(FILE *src) {
     module_safety=false;
     p=input;
     next();
+    if(binding_start>=0) {
+        need("unsafe"); need("extern"); need("\"Rattle\""); need("{");
+        do parse_function(binding_start); while(!is("}"));
+        need("}");
+        if(tok[0]) unsupported("trailing interface items");
+        return;
+    }
     /* File attributes apply to this file alone, including when imports
        precede its first function. Leave outer attributes for that item. */
     while(is("#")) {
@@ -526,9 +560,9 @@ static void parse_file(FILE *src) {
         next();
         need(";");
     }
-    do parse_function(); while(tok[0]);
+    do parse_function(-1); while(tok[0]);
 }
-static void link_module(const char *name,const char *path) {
+static void link_module(const char *name,const char *path,const char *interface_path) {
     if(current_module>=MAX_FUNCTIONS-1) exhausted("module limit");
     if(!isalpha((unsigned char)*name) || strlen(name)>=sizeof tok) invalid("module name");
     for(const char *s=name;*s;s++)
@@ -538,8 +572,18 @@ static void link_module(const char *name,const char *path) {
     module_names[++current_module]=name;
     FILE *src=fopen(path,"rb");
     if(!src) die("cannot open module");
-    parse_file(src);
+    int start=nfunctions;
+    parse_file(src,-1);
     if(fclose(src)) die("cannot close module");
+    if(interface_path) {
+        /* No module name resolves to zero. Even extra public helpers
+           in the implementation cannot bypass the interface. */
+        for(int i=start;i<nfunctions;i++) functions[i].module=0;
+        src=fopen(interface_path,"rb");
+        if(!src) die("cannot open interface");
+        parse_file(src,start);
+        if(fclose(src)) die("cannot close interface");
+    }
 }
 static _Noreturn void panic_case(const char *why) {
     /* The table requires a return value on every admissible input.
@@ -655,12 +699,15 @@ int main(int argc,char **argv) {
     for(int i=1;i<argc;i++) {
         if(!strcmp(argv[i],"--emit-c") && !emit_c) emit_c=true;
         else if(!strcmp(argv[i],"--link") && i+2<argc) {
-            link_module(argv[i+1],argv[i+2]);
+            link_module(argv[i+1],argv[i+2],NULL);
             i+=2;
-        } else die("usage: finite [--emit-c] [--link NAME FILE]...");
+        } else if(!strcmp(argv[i],"--bind") && i+3<argc) {
+            link_module(argv[i+1],argv[i+3],argv[i+2]);
+            i+=3;
+        } else die("usage: finite [--emit-c] [--link NAME FILE | --bind NAME DECL IMPL]...");
     }
     ++current_module;
-    parse_file(stdin);
+    parse_file(stdin,-1);
     for(int i=0;i<nfunctions;i++) {
         verify(i);
         /* Source-order calls form a DAG. Only direct callers use the

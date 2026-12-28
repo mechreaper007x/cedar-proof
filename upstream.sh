@@ -31,6 +31,19 @@ for cc in gcc clang; do
     ./finite --link helps "$base/linked/helps/src/lib.rt" --link bridge bridge.rt --emit-c < linked.rt > linked.c
     "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic linked.c upstream_oracle.c -o compare
     ./compare minimum
+    for value in 0 7 20 21; do
+        printf 'pub fn small() -> u8 ensures { result ≡ %d } { %d }\n' "$value" "$value" > provider.rt
+        rc=0
+        message=$(./finite --bind declares "$base/linked/declares/src/lib.rt" provider.rt \
+            --emit-c < "$base/linked/calls/src/lib.rt" 2>&1 > twice.c) || rc=$?
+        if [[ $value == 21 ]]; then
+            [[ $rc == 2 && ! -s twice.c && $message == *"postcondition in small"* ]]
+        else
+            [[ $rc == 0 ]]
+            "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic twice.c upstream_oracle.c -o compare
+            ./compare twice "$((2*value))"
+        fi
+    done
 done
 rc=0
 printf '%s\n' '#![never_panics]' 'fn main() -> u8 { 255 + 1 }' | ./finite || rc=$?

@@ -218,7 +218,34 @@ int main(void) {
     }
 }
 C
+cat > interface.rt <<'RT'
+unsafe extern "Rattle" {
+    pub safe fn inc(x: &mut u8) -> u8
+        requires { x.old < 255 }
+        ensures { (x.new ≡ x.old + 1) × (result ≡ x.new) };
+}
+RT
+cat > concrete.rt <<'RT'
+#![total]
+pub fn extra() -> u8 { 1 }
+pub fn inc(slot: &mut u8) -> u8 requires { slot.old < 255 } { *slot += extra(); *slot }
+RT
+test_binding() {
+    local src='fn run(x: &mut u8) -> u8 requires { x.old < 255 } ensures { (result ≡ x.old + 1) × (result ≡ x.new) } { api::inc(x) }'
+    printf '%s\n' "$src" | ./finite --bind api interface.rt concrete.rt --emit-c > bound.c
+    "$@" -c bound.c -o bound.o
+    link_failure 'unknown module function' 1 '#[total] fn run() -> u8 { api::extra() }' --bind api interface.rt concrete.rt
+    sed 's/< 255/< 254/' concrete.rt > narrow.rt
+    link_failure 'callee precondition' 2 "$src" --bind api interface.rt narrow.rt
+    sed 's/slot += extra()/slot += 0/' concrete.rt > stale.rt
+    link_failure 'postcondition in inc' 2 "$src" --bind api interface.rt stale.rt
+    printf '%s\n' '#[total] pub fn inc(x: &u8) -> u8 { *x }' > signature.rt
+    link_failure 'binding signature' 1 "$src" --bind api interface.rt signature.rt
+    sed 's/pub fn inc/fn inc/' concrete.rt > private.rt
+    link_failure 'missing public implementation' 1 "$src" --bind api interface.rt private.rt
+}
 test_exchange() {
+    test_binding "$@"
     ./finite --emit-c < quotient.rt > quotient.c
     "$@" quotient.c quotient_oracle.c -o quotient_test
     ./quotient_test

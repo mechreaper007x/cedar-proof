@@ -65,7 +65,7 @@ A function can pass scalar values, shared references and independent mutable par
 
 Contracts read a shared input as `x.now` in both `requires` and `ensures`. Mutable inputs use `x.old` for the initial value and `x.new` for the final value in `ensures`. A caller must satisfy the helper's precondition at the point of the call.
 
-Escaping references, general ownership analysis, recursion, forward calls, external declarations and automatic crate discovery remain unsupported. The verifier checks every function, including unused ones. For a called helper it caches the result of each admissible input tuple. A caller reaching an excluded tuple produces a counterexample. Each table uses two bytes per tuple for the encoded result plus one byte per mutable parameter for its final value. A successful call copies these values back to the corresponding caller slots. Tables are released after their last caller. The compiler emits direct calls in C.
+Escaping references, general ownership analysis, recursion, forward calls, unbound external declarations and automatic crate discovery remain unsupported. The verifier checks every function, including unused ones. For a called helper it caches the result of each admissible input tuple. A caller reaching an excluded tuple produces a counterexample. Each table uses two bytes per tuple for the encoded result plus one byte per mutable parameter for its final value. A successful call copies these values back to the corresponding caller slots. Tables are released after their last caller. The compiler emits direct calls in C.
 
     ./finite --emit-c < examples/calls.rt > calls.c
     cc -std=c17 -c calls.c
@@ -80,6 +80,16 @@ RT
 ```
 
 The root can also call `helps::at_most(x,10)` directly. Only public functions in previously supplied modules are visible across files. Verification includes unused functions. Only reachable dependency helpers enter the generated C, with internal linkage. CI exercises a three-file chain against all 65,536 pairs of byte inputs.
+
+To check a supplied implementation of an external interface, use the following command with the pinned upstream checkout.
+
+```sh
+printf '%s\n' 'pub fn small() -> u8 ensures { result ≡ 7 } { 7 }' > provider.rt
+base=upstream/rattle/tests/prover/linked
+./finite --bind declares "$base/declares/src/lib.rt" provider.rt --emit-c < "$base/calls/src/lib.rt" > twice.c
+```
+
+The interface must be a single `unsafe extern "Rattle"` block of `pub safe fn` declarations. Cedar generates a forwarding function per declaration and checks every admitted tuple against the supplied public implementation, including its precondition and any writes. Extra implementation exports are hidden. The resulting claim covers that concrete implementation only. Each forwarding function counts against the function budget.
 
 The last root declaration provides `cedar_call`. Earlier root declarations use `cedar_fn_N`, where N is the zero-based function index across all files. A function without an `ensures` or `spec` clause needs an explicit safety attribute and is counted separately.
 
