@@ -644,6 +644,8 @@ static Id reduce_coe(Id x,unsigned d) {
     if(zenv<DEPTH) ctx[zenv]=0;
     CofCtx saved=cof_push_env(zenv);
     Id A=head(line,d+1);
+    /* Restrict extension lines while the fresh coordinate is in scope. */
+    if(t[A].k==AT) A=head_ep(A,zenv+1,d+1);
     cur_cof=saved;
     if(zenv<DEPTH) ctx[zenv]=saved_ctx_z;
     Term e=t[A];

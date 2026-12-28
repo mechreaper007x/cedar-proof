@@ -415,6 +415,7 @@ static Id apply_equiv(unsigned lvl,Id A,Id B) {
     return node(APP,node(APP,h,A),B);
 }
 #include "inductive.h"
+static Id head_ep(Id x,unsigned env,unsigned d);
 #include "cubical.h"
 static Id head(Id x,unsigned d) {
     while(t[x].k==APP || t[x].k==GLOBAL || t[x].k==SEALED || t[x].k==ASC || t[x].k==LET || t[x].k==PROJ || t[x].k==AT || t[x].k==LAPPLY || t[x].k==COE || t[x].k==FCOE || t[x].k==TCOE || t[x].k==HCOM || t[x].k==BOX || t[x].k==CAP || t[x].k==VTYPE || t[x].k==VIN || t[x].k==VPROJ || t[x].k==OUT_S || t[x].k==SYS) {
@@ -847,7 +848,7 @@ static bool equal(Id x,Id y,unsigned d) {
     return equal(a.a,b.a,d+1) && equal(a.b,b.b,d+1);
 }
 static Id infer(Id x,unsigned env,unsigned d);
-static Id head_ep(Id x,unsigned env,unsigned d);
+
 /* Non-rechecking type synthesis for neutral terms. Never calls check()
    on arguments and returns 0 when the head type cannot be determined
    without an expected type (e.g. parameterized constructors or bare
@@ -1129,6 +1130,20 @@ static bool equal_spine(Id a,Id b,unsigned env,unsigned d) {
    Decomposes matching neutral spines before falling back to untyped
    equality so unit/record eta short-circuits before evaluating unused
    arguments. */
+static bool equal_type(Id a,Id b,unsigned env,unsigned d);
+/* Compare checked compositions, including compositions in a universe.
+   A cap may be a path application that only reduces on the current face. */
+static bool equal_hcom(Id x,Id y,unsigned env,unsigned d) {
+    if(equal(x,y,d+1)) return true;
+    Term a=t[t[x].a],b=t[t[y].a];
+    Term l=t[t[x].b],r=t[t[y].b],ls=t[l.b],rs=t[r.b];
+    return cof_dims_equal(&cur_cof,a.a,b.a,env)
+        && cof_dims_equal(&cur_cof,a.b,b.b,env)
+        && equal_type(l.a,r.a,env,d+1)
+        && equal_at(ls.b,rs.b,l.a,env,d+1)
+        && tubes_included(ls.a,rs.a,l.a,d+1)
+        && tubes_included(rs.a,ls.a,l.a,d+1);
+}
 static bool equal_type(Id a,Id b,unsigned env,unsigned d) {
     if(a==b) return true;
     step(d);
@@ -1300,7 +1315,8 @@ static bool equal_type(Id a,Id b,unsigned env,unsigned d) {
         used=mark;
         return ok;
     }
-    ok=equal(a,b,d+1);
+    ok=(t[a].k==HCOM && t[b].k==HCOM)
+        ? equal_hcom(a,b,env,d) : equal(a,b,d+1);
     used=mark;
     return ok;
 }
@@ -1583,16 +1599,7 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
     if(ey!=y) { ok=equal_at(x,ey,ty,env,d+1); used=mark; return ok; }
     if(x==y) { used=mark; return true; }
     if(t[x].k==HCOM && t[y].k==HCOM) {
-        Term l=t[t[x].b],r=t[t[y].b],ls=t[l.b],rs=t[r.b];
-        /* Avoid duplicating a large type under every tube binder when
-           the original structural comparison already proves equality. */
-        if(equal(x,y,d+1)) { used=mark; return true; }
-        /* Only checked compositions justify typed comparison. The tube
-           coordinate weakens the type by one under each live clause. */
-        ok=equal(t[x].a,t[y].a,d+1) && equal_type(l.a,r.a,env,d+1)
-            && equal_at(ls.b,rs.b,l.a,env,d+1)
-            && tubes_included(ls.a,rs.a,l.a,d+1)
-            && tubes_included(rs.a,ls.a,l.a,d+1);
+        ok=equal_hcom(x,y,env,d);
         used=mark;
         return ok;
     }
