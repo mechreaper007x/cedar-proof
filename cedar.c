@@ -172,14 +172,17 @@ static unsigned number(void) {
 /* Level expressions: numerals, level variables in scope, successors
    with +, and joins with ⊔, parenthesized as needed. */
 static unsigned level_expr(void) {
-    unsigned r=0;
-    bool first=true;
+    /* Each open group saves just the join to its left. LARGE is not
+       a level id. Consume postfix shifts before resuming that join. */
+    unsigned left[TRAVERSAL_LIMIT], depth=0, acc=LARGE;
     for(;;) {
         unsigned id;
-        if(take("(")) {
-            id=level_expr();
-            need(")");
-        } else if(tok[0] && isdigit((unsigned char)tok[0])) {
+        while(take("(")) {
+            if(depth==TRAVERSAL_LIMIT) fail("level nesting limit");
+            left[depth++]=acc;
+            acc=LARGE;
+        }
+        if(tok[0] && isdigit((unsigned char)tok[0])) {
             id=level_const(number());
         } else {
             Name lname;
@@ -191,12 +194,16 @@ static unsigned level_expr(void) {
             next();
             id=level_var(atom);
         }
-        while(take("+")) id=level_shift(id,number());
-        r=first?id:level_join(r,id);
-        first=false;
-        if(!take("⊔")) break;
+        for(;;) {
+            while(take("+")) id=level_shift(id,number());
+            acc=acc==LARGE ? id : level_join(acc,id);
+            if(take("⊔")) break;
+            if(!depth) return acc;
+            need(")");
+            id=acc;
+            acc=left[--depth];
+        }
     }
-    return r;
 }
 static Name labels[DEFINITIONS];
 static unsigned label_count;

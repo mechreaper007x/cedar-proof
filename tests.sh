@@ -223,6 +223,23 @@ printf '%s\n' 'U : Type 0' 'U = {}' 'data D : (C : Type 0) → C → Type 1 wher
 reject 'data D : (C : Type 0) → C → Type 1 where' $'  mk : (C : Type 0) → (x : C) → D C x\ndata B : Type 0 where\n  t : B\n  f : B\nbad : (x y : B) → D B y\nbad = λ x y. mk B x'
 printf '%s\n' 'up {α} : Type (α + 1)' 'up = Type α' 'atMax : Type 16777216' 'atMax = up {16777215}' 'use-β'"'"' : (A : Type 0) → A → A' 'use-β'"'"' = λ A x. x' | ./cedar
 reject 'over : Type 16777217 → Type 0' 'over = λ A. (B : Type 0) → B'
+# A postfix successor applies to the entire parenthesized join.
+printf '%s\n' 'nestedLevel : Type (0 ⊔ ((0 + 1) ⊔ 0) + 1)' 'nestedLevel = Type 1' | ./cedar
+reject 'nestedLevel : Type (0 ⊔ ((0 + 1) ⊔ 0) + 1)' 'nestedLevel = Type 2'
+nested_level() {
+    awk -v n="$1" 'BEGIN {
+        printf "tower : Type "
+        for(i=0;i<n;i++) printf "("
+        printf "1"
+        for(i=0;i<n;i++) printf ")"
+        print "\ntower = Type 0"
+    }'
+}
+nested_level 640 | ./cedar
+rc=0
+msg=$(nested_level 641 | ./cedar 2>&1) || rc=$?
+[[ $rc == 1 && $msg == *'level nesting limit [tower]' ]]
+reject 'missing : Type (0 ⊔ 1' 'missing = Type 0'
 # The two presentations of the same large level must convert.
 # Keeping the low bits and dropping 2^32 must fail at the final claim.
 wide_input=upstream/antt/fixtures/reject/core/LevelsThatDifferBy32Bits.core.antt
