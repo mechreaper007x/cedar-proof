@@ -59,7 +59,14 @@ bash programs.sh
 bash corpus.sh
 bash normal.sh
 awk -F '\t' '
-  NR==FNR {expected[$2]=$1; next}
+  NR==FNR {
+    if (NF!=2 || $2 in expected) {
+      print "Malformed or duplicate baseline entry", FNR
+      failed=1
+    }
+    expected[$2]=$1
+    next
+  }
   $1 in expected {
     if ($2!=expected[$1]) {
       print "Regression", $1, expected[$1], "became", $2

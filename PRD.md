@@ -2,7 +2,15 @@
 
 **Working branch** [agent/cedar-handoff](https://github.com/mechreaper007x/cedar-proof/tree/agent/cedar-handoff)
 
-**Implementation snapshot** [ed91b43](https://github.com/mechreaper007x/cedar-proof/commit/ed91b438877ef7035ea220c5369ee5f061cc49a5)
+## Kernel checkpoint at ec94888
+
+[Bounded verification](https://github.com/mechreaper007x/cedar-proof/actions/runs/52240889170) recorded 1,997 confirmed core outcomes and 91 exact normal forms. See README.md for counts and memory. The fixture totals measure the textual core only.
+
+- The evaluator can use a checked global path or extension boundary before unfolding the definition on a face. Formation checks explicit systems clause by clause and infers the sort of applications without forcing their bodies. Keep PremisesReadOnAFaceAreMadeThere in the sanitizer sweep.
+- The remaining eight valid gaps comprise five traversal-depth failures, two binder or parameter limits and a path boundary mismatch in G8AtAnIndexedFamilyWithTwoFacesThatAreFields. Investigate the two independently transported recursive fields first. Compare them under their own face assumptions and preserve the existing negative controls.
+- For the 286 unresolved diagnostics, compare both the reason and the responsible declaration. A rejected fixture alone does not establish the expected error. Use compatibility.tsv from the linked run to reproduce the breakdown.
+
+**Earlier implementation snapshot** [ed91b43](https://github.com/mechreaper007x/cedar-proof/commit/ed91b438877ef7035ea220c5369ee5f061cc49a5)
 
 **State** P0, focused P1 HU2 and focused source-typed indexed-transport congruence are verified on [956c789](https://github.com/mechreaper007x/cedar-proof/commit/956c789d781ea95620e964b9fc48506fc5eb227a). Original handoff and failing snapshots below remain historical. Draft [PR #3](https://github.com/mechreaper007x/cedar-proof/pull/3) is review-only; main was not merged.
 
