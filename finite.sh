@@ -92,7 +92,54 @@ int main(void) {
     }
 }
 C
+cat > shared.rt <<'RT'
+#![total]
+pub fn same(a: &u8, b: &u8) -> bool { *a == *b }
+pub fn read(x: &u8) -> u8 { *x }
+pub fn pass(a: &u8, b: u8) -> u8 { if *a == b { b } else { *a } }
+pub fn clear(x: &mut u8) -> u8 { *x = 0; *x }
+RT
+cat > shared_main.rt <<'RT'
+use lib::same;
+use lib::read;
+fn snapshot(x: &mut u8, y: &u8) -> u8
+    ensures { (result ≡ x.old) }
+{
+    let old = lib::pass(&*x, read(x));
+    let ok = same(x, &*x) && same(y, y) && same(&old, x);
+    let zero = lib::clear(x);
+    *x = read(y);
+    if ok && same(&zero, &0) { old } else { 0 }
+}
+RT
+cat > shared_oracle.c <<'C'
+#include <assert.h>
+#include <stdint.h>
+#include <stddef.h>
+int cedar_call(uint8_t *,size_t,uint8_t *);
+int main(void) {
+    for(unsigned x=0;x<256;x++) for(unsigned y=0;y<256;y++) {
+        uint8_t slots[]={(uint8_t)x,(uint8_t)y}, out=0;
+        assert(cedar_call(slots,2,&out));
+        assert(out==x && slots[0]==y && slots[1]==y);
+    }
+}
+C
+test_shared() {
+    ./finite --emit-c --link lib shared.rt < shared_main.rt > shared.c
+    "$@" shared.c shared_oracle.c -o shared_test
+    ./shared_test
+    local run='#[total] fn run(x: &mut u8) -> u8'
+    link_failure 'conflicting shared borrow' 1 "$run { lib::pass(x, lib::clear(x)) }" --link lib shared.rt
+    link_failure 'conflicting shared borrow' 1 "$run { lib::pass(x, if true { *x = 0; 0 } else { 0 }) }" --link lib shared.rt
+    link_failure 'expected exclusive reference' 1 '#[total] fn bad(x: &u8) -> u8 { *x = 1; *x }'
+    link_failure 'expected mutable reference' 1 '#[total] fn bad(x: &u8) -> u8 { lib::clear(x) }' --link lib shared.rt
+    link_failure 'expected shared reference' 1 '#[total] fn bad(x: u8) -> u8 { lib::read(x) }' --link lib shared.rt
+    link_failure 'type mismatch' 1 '#[total] fn bad(x: &bool) -> u8 { lib::read(x) }' --link lib shared.rt
+    link_failure 'shared reference in contract' 1 'fn bad(x: &u8) -> u8 ensures { result ≡ x } { *x }'
+}
 test_exchange() {
+    test_shared "$@"
     ./finite --emit-c < guarded.rt > guarded.c
     "$@" guarded.c guarded_oracle.c -o guarded_test
     ./guarded_test

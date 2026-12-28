@@ -1,5 +1,5 @@
 /* An experimental finite-domain frontend. No imported specs or axioms.
-   Each input is a value or a unique mutable slot. Calls can reborrow distinct mutable parameters. */
+   Inputs are scalars or slots. Shared arguments may alias for the duration of a call. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -16,7 +16,7 @@ typedef struct { Op op; Type type; int a,b,c,depth; } Node;
 static Node ast[MAX_TERMS];
 static int size,nargs,depth,current,body,pre,post;
 static Type result;
-typedef struct { char name[64]; Type type; bool mut; int before,now; } Param;
+typedef struct { char name[64]; Type type; bool mut,shared; int before,now; } Param;
 typedef struct {
     char name[64];
     Param args[PARAMS];
@@ -117,11 +117,12 @@ static int local_init(void) {
 }
 /* During argument parsing a slot passed exclusively to an earlier
    argument cannot be read, assigned or passed to another call. */
-static unsigned borrowed;
+static unsigned borrowed,readers;
 /* Compound assignment reads its target before the RHS. Permit reads
    but reject a second write until the update is complete. */
 static unsigned updating;
 static void check_write(int slot) {
+    if(readers & (1u<<slot)) invalid("conflicting shared borrow");
     if(updating & (1u<<slot)) invalid("conflicting compound update");
 }
 static int lookup(void) {
@@ -183,10 +184,25 @@ static bool qualified_name(void) {
     strcpy(tok,name);
     return qualified;
 }
+static int primary(enum Mode m);
+/* The finite language cannot store or return references. A read-only
+   argument is a scalar snapshot protected until this call completes. */
+static int shared_arg(void) {
+    bool address=take("&");
+    bool deref=address && take("*");
+    if(address && !deref && (local_init() || isdigit((unsigned char)*tok) ||
+                              is("true") || is("false")))
+        return primary(CODE);
+    int slot=lookup();
+    bool ref=params[slot].shared || params[slot].mut;
+    if(ref!=(!address || deref)) invalid("expected shared reference");
+    if(params[slot].mut) readers|=1u<<slot;
+    return make(CUR,params[slot].type,slot,0,0);
+}
 static int call_expr(int index) {
     Function *fn=&functions[index];
     int args[PARAMS]={0}, height=1;
-    unsigned outer=borrowed;
+    unsigned outer=borrowed,outer_readers=readers;
     next();
     need("(");
     for(int i=0;i<fn->arity;i++) {
@@ -201,12 +217,14 @@ static int call_expr(int index) {
             check_write(slot);
             borrowed|=1u<<slot;
             args[i]=make(CUR,params[slot].type,slot,0,0);
-        } else args[i]=expr(CODE,1);
+        } else if(fn->args[i].shared) args[i]=shared_arg();
+        else args[i]=expr(CODE,1);
         expect(args[i],fn->args[i].type);
         if(ast[args[i]].depth>=height) height=ast[args[i]].depth+1;
     }
     need(")");
     borrowed=outer;
+    readers=outer_readers;
     if(height>MAX_DEPTH) exhausted("call expression depth");
     functions[nfunctions].calls |= UINT32_C(1)<<index;
     fn->last_caller=nfunctions;
@@ -255,7 +273,9 @@ static int primary(enum Mode m) {
     int i=lookup();
     Op op=CUR;
     if(m==CODE) {
-        if(deref!=params[i].mut) invalid("reference mismatch");
+        if(deref!=(params[i].mut || params[i].shared)) invalid("reference mismatch");
+    } else if(params[i].shared) {
+        unsupported("shared reference in contract");
     } else if(params[i].mut) {
         need(".");
         if(take("old")) op=OLD;
@@ -311,8 +331,8 @@ static int statements(void) {
         char *save=p;
         next();
         int i=lookup();
-        if(!params[i].mut) invalid("expected exclusive reference");
         if(is("=")||is("+=")||is("-=")) {
+            if(!params[i].mut) invalid("expected exclusive reference");
             Op op=is("=") ? SET : is("+=") ? ADD : SUB;
             next();
             check_write(i);
@@ -382,7 +402,10 @@ static void parse_function(void) {
         strcpy(params[nargs].name,tok);
         next();
         need(":");
-        if(take("&")) { need("mut"); params[nargs].mut=true; }
+        if(take("&")) {
+            params[nargs].mut=take("mut");
+            params[nargs].shared=!params[nargs].mut;
+        }
         params[nargs].type=scalar();
         states*=params[nargs].type==BYTE ? 256u : 2u;
         if(states>MAX_STATES) exhausted("state space too large");
