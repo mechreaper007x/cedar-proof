@@ -61,6 +61,30 @@ kernel_diagnostic cubical/UniverseHoldsALine 'pretype used as a term'
 kernel_diagnostic cubical/DeadTubeHoldsSubtypeLive 'pretype used as a term' t
 kernel_diagnostic cubical/DeadTubeHoldsPartialTypeLive 'pretype used as a term' t
 kernel_diagnostic sealed/ASymbolUsedAsATerm 'cofibration symbol used as a term' claim
+kernel_diagnostic evaluation/ALongComparisonDiffersAtItsEnd 'path boundary mismatch'
+# The global may itself reduce to a constructor with a different field.
+# Both orientations must fall through to ordinary conversion.
+cat > unary.antt <<'ANTT'
+data Count : Type 0 where
+  start : Count
+  next : Count → Count
+a : Count
+a = start
+b : Count
+b = next start
+forward : Path Count b (next a)
+forward = ⟨_⟩ b
+reverse : Path Count (next a) b
+reverse = ⟨_⟩ next a
+ANTT
+./cedar < unary.antt
+rc=0
+msg=$(cat unary.antt - <<'ANTT' | ./cedar 2>&1
+wrong : Path Count (next b) b
+wrong = ⟨_⟩ next b
+ANTT
+) || rc=$?
+[[ $rc == 1 && $msg == *'path boundary mismatch [wrong]' ]]
 kernel_diagnostic universe/BoxExtraSide 'box annotation mismatch'
 kernel_diagnostic universe/VinAnnotationOtherEquiv 'vin annotation mismatch'
 # Run both sides of the face-sensitive examples under each compiler and sanitizers.

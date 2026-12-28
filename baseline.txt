@@ -2174,3 +2174,4 @@ matched-sort-error	upstream/antt/fixtures/reject/universe/CompositesCapIsAFuncti
 matched-sort-error	upstream/antt/fixtures/reject/universe/VsAIsALine.core.antt
 matched-sort-error	upstream/antt/fixtures/reject/universe/VsAIsAFunctionIntoALine.core.antt
 matched-sort-error	upstream/antt/fixtures/reject/universe/CompositesCapIsAFunctionFromALine.core.antt
+matched-boundary-error	upstream/antt/fixtures/reject/evaluation/ALongComparisonDiffersAtItsEnd.core.antt

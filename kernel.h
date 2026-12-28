@@ -1448,6 +1448,23 @@ static bool same_unfolding(Id x,Id y,unsigned *remaining,unsigned d) {
     default: return false;
     }
 }
+/* A finite value of an ordinary inductive sort cannot equal a unary
+   constructor applied to itself. Only use this negative test when a
+   transparent closed definition is visibly the same as the field.
+   Indices, parameters, path constructors and open terms fall through. */
+static bool proper_extension(Id value,Id wrapped,Id sort,unsigned d) {
+    if(t[value].k!=GLOBAL || data[t[value].b].nlevel || t[wrapped].k!=APP)
+        return false;
+    Id fn=t[wrapped].a, field=t[wrapped].b;
+    if(t[fn].k!=CTOR || t[field].k!=GLOBAL || data[t[field].b].nlevel) return false;
+    Data *ctor=&data[t[fn].b], *owner=&data[t[sort].b];
+    if(ctor->owner!=sort || ctor->fields!=1 || ctor->domain[0]!=sort ||
+       owner->nlevel || owner->nparam || owner->nindex || !owner->group_id) return false;
+    MutualGroup *group=&groups[owner->group_id-1];
+    if(!group->complete || group->nsorts!=1 || !is_plain_group(group)) return false;
+    unsigned remaining=2048;
+    return same_unfolding(value,field,&remaining,d+1);
+}
 /* Type-directed definitional equality: both x and y must inhabit ty at
    (env, ctx). Checks unit/record/function eta BEFORE normalizing x or y,
    then decomposes matching neutral spines before untyped fallback. */
@@ -1522,6 +1539,10 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
         if(t[base].k==SORT) {
             Data *sd=&data[t[base].b];
             if(nargs==sd->nparam+sd->nindex) {
+                if(r==base && (proper_extension(x,y,base,d) || proper_extension(y,x,base,d))) {
+                    used=mark;
+                    return false;
+                }
                 enum FieldComparison cmp=equal_point_fields(x,y,r,base,env,d+1);
                 /* A known constructor mismatch is final. Retrying via
                    equal_spine duplicates the same recursive comparison. */
