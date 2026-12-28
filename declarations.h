@@ -280,8 +280,8 @@ static void parse_data_params(Id *paramtype,unsigned *nparam) {
         }
     }
 }
-/* Signature restrictions belong to the declared sort. Keep the
-   constructor as the diagnostic target for ordinary term checking. */
+/* A constructor signature belongs to its result sort. If the result
+   is malformed, retain the constructor name for diagnosis. */
 static const char *signature_owner(Id type,const MutualGroup *group) {
     while(t[type].k==PI) type=t[type].b;
     while(t[type].k==APP) type=t[type].a;

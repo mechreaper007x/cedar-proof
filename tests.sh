@@ -1,5 +1,29 @@
 set -euo pipefail
 ./cedar < examples/basic.antt
+# Equal transparent bodies may shortcut evaluation, but unequal
+# arguments still need the ordinary path boundary judgment.
+transparent_pair() {
+  cat <<EOF
+data Bit : Type 0 where
+  low : Bit
+  high : Bit
+left : Bit → Bit
+left = λ x. x
+right : Bit → Bit
+right = λ y. y
+a : Bit
+a = left (left low)
+b : Bit
+b = right (right $1)
+same : Path Bit a b
+same = ⟨_⟩ a
+EOF
+}
+transparent_pair low | ./cedar
+rc=0
+diagnostic=$(transparent_pair high | ./cedar 2>&1) || rc=$?
+test "$rc" = 1
+[[ "$diagnostic" == *'path boundary mismatch [same]' ]]
 # Exercise the deepest accepted terms under GCC, Clang and sanitizers.
 ./cedar --allow-axioms < upstream/antt/fixtures/accept/core/ACodomainThatNamesManyArgumentsTwin.core.antt
 ./cedar --allow-axioms < upstream/antt/fixtures/accept/cubical/ADiagonalDoesNotCaptureALaterEquationTwin.core.antt

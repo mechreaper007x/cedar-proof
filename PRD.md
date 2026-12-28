@@ -2,14 +2,14 @@
 
 **Working branch** [agent/cedar-handoff](https://github.com/mechreaper007x/cedar-proof/tree/agent/cedar-handoff)
 
-## Kernel checkpoint at 83cfb2c
+## Kernel checkpoint at 53887a0
 
-[Bounded verification](https://github.com/mechreaper007x/cedar-proof/actions/runs/52241307740) recorded 1,998 confirmed core outcomes and 91 exact normal forms. See README.md for counts and memory. The fixture totals measure the textual core only.
+[Bounded verification](https://github.com/mechreaper007x/cedar-proof/actions/runs/52245535299) recorded 2,099 confirmed core outcomes, including all 1,114 valid fixtures and 985 matching rejection diagnostics. All 92 checked normal forms matched. The current program compiler remains limited to a small finite fragment.
 
-- The evaluator can use a checked global path or extension boundary before unfolding the definition on a face. Formation checks explicit systems clause by clause and infers the sort of applications without forcing their bodies. Keep PremisesReadOnAFaceAreMadeThere in the sanitizer sweep.
-- Transported path constructors retain their explicit universe arguments before uniform parameters. G8AtAnIndexedFamilyWithTwoFacesThatAreFields exercises the two recursive fields of a level-polymorphic family.
-- Five valid cases reach the traversal-depth limit and two reach binder or parameter limits. Separate explicit traversal stacks from binder storage before increasing capacity. Retain fail-closed behavior on resource exhaustion.
-- For the 286 unresolved diagnostics, compare both the reason and the responsible declaration. A rejected fixture alone does not establish the expected error. Use compatibility.tsv from the linked run to reproduce the breakdown.
+- Product formation, lambda checking and application inference use loops for long telescopes and spines. A proof binder still checks each live clause. Keep the paired context and field limit controls when changing stack usage.
+- The equality shortcut unfolds only transparent monomorphic definitions and compares syntax with a bounded budget. A miss returns to typed comparison. Keep both the long comparison and the small differing-argument control.
+- Use unresolved.tsv to investigate the 192 unconfirmed rejections. Keep timeouts, resource failures and generic refusals separate from matching diagnostics. Compare the declaration name as well as the judgment.
+- The next compiler milestone needs a distinction between unsupported syntax and invalid programs in programs.tsv. The current sweep recorded two verified fragments, one safety-only result and 1,242 unsupported or invalid inputs.
 
 **Earlier implementation snapshot** [ed91b43](https://github.com/mechreaper007x/cedar-proof/commit/ed91b438877ef7035ea220c5369ee5f061cc49a5)
 
