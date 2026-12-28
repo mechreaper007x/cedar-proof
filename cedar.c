@@ -531,7 +531,7 @@ static Id simple(unsigned env,unsigned d) {
                 next();
                 Id B_line=expr(env+1,d+1);
                 need(")");
-                Id u=atom(env,d+1);
+                Id u=v_arg(env,d+1);
                 Id sn=node(BOX_SYS,node(ENDS,phi,node(ENDS,B_line,u)),0);
                 if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) node_hint[sn]=(uint16_t)lid; }
                 *tail=sn;
