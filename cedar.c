@@ -624,10 +624,12 @@ static Id simple(unsigned env,unsigned d) {
             if(take("}")) break;
             need(",");
         }
-        if(nl!=sd->nlevel+1) fail("eliminator level arity");
-        Id elim=eliminator(sort,lvls[nl-1]);
-        if(sd->nlevel) {
-            Id ty=subst_levels(t[elim].a,sd->levelatom,lvls,sd->nlevel,0);
+        /* Only the parsed prefix precedes the motive level. */
+        unsigned supplied=nl-1;
+        if(supplied!=sd->nlevel) fail("eliminator level arity");
+        Id elim=eliminator(sort,lvls[supplied]);
+        if(supplied) {
+            Id ty=subst_levels(t[elim].a,sd->levelatom,lvls,supplied,0);
             elim=node(ELIM,ty,t[elim].b);
         }
         return elim;

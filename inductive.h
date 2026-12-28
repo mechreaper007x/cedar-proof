@@ -254,21 +254,24 @@ static Id bdry_dep(Id m,Data *c,MutualGroup *g,unsigned nparam,unsigned nterm,un
             for(unsigned j=0;j<previous;j++) if(g->ctors[j]==t[hd].b) { cj=j; break; }
             if(cj<previous) {
                 Data *c2=&data[g->ctors[cj]];
-                unsigned c2term=c2->fields-c2->ndim;
                 unsigned off=c2->ndim ? nparam : 0;
-                if(n==off+c2->fields) {
+                if(off<=n && n-off==c2->fields) {
+                    /* The initialized prefix consists of parameters,
+                       ordinary fields, then dimension arguments. */
+                    if(c2->ndim>n-off) fail("boundary constructor arity");
+                    unsigned first_dim=n-c2->ndim;
                     Id res=var(env_under+slots+(previous-1-cj));
-                    for(unsigned f2=0;f2<c2term;f2++) {
-                        res=app(res,lift_ctor_under(args[off+f2],c,g,nterm,previous,2,env_under));
-                        if(recursive_field_group(c2,g,f2))
-                            res=app(res,bdry_dep(args[off+f2],c,g,nparam,nterm,previous,env_under,d+1));
+                    for(unsigned j=off;j<first_dim;j++) {
+                        res=app(res,lift_ctor_under(args[j],c,g,nterm,previous,2,env_under));
+                        if(recursive_field_group(c2,g,j-off))
+                            res=app(res,bdry_dep(args[j],c,g,nparam,nterm,previous,env_under,d+1));
                     }
-                    if(c2->ndim==1) {
-                        res=node(AT,res,lift_ctor_under(args[off+c2term],c,g,nterm,previous,2,env_under));
-                    } else if(c2->ndim>1) {
+                    if(first_dim<n && n-first_dim==1) {
+                        res=node(AT,res,lift_ctor_under(args[first_dim],c,g,nterm,previous,2,env_under));
+                    } else if(first_dim<n) {
                         Id coords=0;
-                        for(unsigned k=0;k<c2->ndim;k++)
-                            coords=node(ENDS,lift_ctor_under(args[off+c2term+k],c,g,nterm,previous,2,env_under),coords);
+                        for(unsigned j=first_dim;j<n;j++)
+                            coords=node(ENDS,lift_ctor_under(args[j],c,g,nterm,previous,2,env_under),coords);
                         res=node(AT,res,coords);
                     }
                     return res;

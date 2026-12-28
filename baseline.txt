@@ -2175,3 +2175,8 @@ matched-sort-error	upstream/antt/fixtures/reject/universe/VsAIsALine.core.antt
 matched-sort-error	upstream/antt/fixtures/reject/universe/VsAIsAFunctionIntoALine.core.antt
 matched-sort-error	upstream/antt/fixtures/reject/universe/CompositesCapIsAFunctionFromALine.core.antt
 matched-boundary-error	upstream/antt/fixtures/reject/evaluation/ALongComparisonDiffersAtItsEnd.core.antt
+matched-type-error	upstream/antt/fixtures/reject/core/TwoFieldsOfTwoTypes.core.antt
+matched-type-error	upstream/antt/fixtures/reject/core/TwoFieldsThatNameADimension.core.antt
+matched-type-error	upstream/antt/fixtures/reject/core/TwoEqualFieldsAtOtherArguments.core.antt
+matched-type-error	upstream/antt/fixtures/reject/core/TwoFieldsDifferAtTheSecondArgument.core.antt
+matched-type-error	upstream/antt/fixtures/reject/evaluation/ALongComputationThatAnIgnoredArgumentBegan.core.antt
