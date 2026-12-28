@@ -37,6 +37,54 @@ test_links() {
     link_failure 'postcondition' 2 '#[total] fn run() -> u8 { 0 }' --link bad broken.rt
 }
 printf '%s\n' 'pub fn bad() -> u8 ensures { result ≡ 1 } { 0 }' > broken.rt
+# A helper swaps two independent slots. Reverse argument order at
+# the call site to catch writeback indexed by parameter position.
+cat > exchange.rt <<'RT'
+pub fn swap(a: &mut u8, b: &mut u8) -> u8
+    ensures { (a.new ≡ b.old) × (b.new ≡ a.old) × (result ≡ a.old) }
+{
+    let old = *a;
+    *a = *b;
+    *b = old;
+    old
+}
+RT
+cat > exchange_main.rt <<'RT'
+use exchange::swap;
+fn reverse(x: &mut u8, y: &mut u8) -> u8
+    ensures { (x.new ≡ y.old) × (y.new ≡ x.old) × (result ≡ y.old) }
+{ swap(&mut *y, x) }
+RT
+cat > exchange_oracle.c <<'C'
+#include <assert.h>
+#include <stdint.h>
+#include <stddef.h>
+int cedar_call(uint8_t *,size_t,uint8_t *);
+int main(void) {
+    for(unsigned x=0;x<256;x++) for(unsigned y=0;y<256;y++) {
+        uint8_t s[]={(uint8_t)x,(uint8_t)y}, out=0;
+        assert(!cedar_call(s,2,s+1) && s[0]==x && s[1]==y);
+        assert(cedar_call(s,2,&out) && s[0]==y && s[1]==x && out==y);
+        assert(cedar_call(s,2,&out) && s[0]==x && s[1]==y && out==x);
+    }
+}
+C
+test_exchange() {
+    local usage
+    usage=$(./finite --emit-c --link exchange exchange.rt < exchange_main.rt 2>&1 > exchange.c) ||
+        { echo "$usage" >&2; exit 1; }
+    [[ "$usage" == *'peak call table bytes: 262144'* ]]
+    "$@" exchange.c exchange_oracle.c -o exchange_test
+    ./exchange_test
+    local prefix='#![total] fn set(x: &mut u8, v: u8) -> u8 { *x = v; v } fn run(y: &mut u8) -> u8'
+    link_failure 'conflicting mutable borrow' 1 "$prefix { set(y, *y) }"
+    link_failure 'conflicting mutable borrow' 1 "$prefix { set(y, set(y,1)) }"
+    link_failure 'conflicting mutable borrow' 1 "$prefix { set(y, if true { *y = 1; 1 } else { 0 }) }"
+    link_failure 'conflicting mutable borrow' 1 '#[total] fn bad(x: &mut u8) -> u8 { exchange::swap(x,x) }' --link exchange exchange.rt
+    link_failure 'expected mutable reference' 1 '#[total] fn bad(x: u8) -> u8 { exchange::swap(x,x) }' --link exchange exchange.rt
+    link_failure 'postcondition' 2 'fn bad(x: &mut u8,y: &mut u8) -> u8 ensures { x.new ≡ x.old } { exchange::swap(x,y) }' --link exchange exchange.rt
+    printf '%s\n' "$prefix { let a = set(y,1); set(y,a) }" | ./finite
+}
 # Mixed input radices, nested calls and a partial helper returning 255.
 cp examples/calls.rt calls.rt
 # Three consecutive tables, with two needed simultaneously. The first
@@ -91,6 +139,7 @@ C
 for cc in gcc clang; do
     "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic finite.c -o finite
     test_links
+    test_exchange "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic
     usage=$(./finite < chain.rt 2>&1) || { echo "$usage" >&2; exit 1; }
     [[ "$usage" == *'peak call table bytes: 262144'* ]]
     ./finite --emit-c < calls.rt > calls.c
@@ -101,7 +150,7 @@ for cc in gcc clang; do
     ./snapshot_test
     expect_refusal invalid-fragment '#![total] fn f() -> u8 { 0 } fn f() -> u8 { 1 }'
     expect_refusal invalid-fragment '#![total] fn f(x: u8) -> u8 { x } fn g() -> u8 { f(false) }'
-    expect_refusal unsupported '#![total] fn f(x: &mut u8) -> u8 { *x } fn g() -> u8 { f(1) }'
+    expect_refusal invalid-fragment '#![total] fn f(x: &mut u8) -> u8 { *x } fn g() -> u8 { f(1) }'
     expect_refusal unclassified '#![total] fn f() -> u8 { f() }'
     expect_refusal invalid-fragment '#[total] fn f() -> u8 { let x: bool = 1; x }'
     expect_refusal invalid-fragment '#[total] fn f(x: &mut u8) -> u8 { let x = *x; *x = 0; x }'
@@ -135,6 +184,7 @@ test "$rc" = 2
 printf '%s\n' 'fn inc(x: u8) -> u8 requires { x < 255 } ensures { result ≡ x + 1 } { x + 1 }' | ./finite
 clang -std=c17 -fsanitize=address,undefined -fno-sanitize-recover=all finite.c -o finite
 test_links
+test_exchange clang -std=c17 -fsanitize=address,undefined -fno-sanitize-recover=all
 ./finite < chain.rt
 for sample in calls snapshot; do
     ./finite --emit-c < "$sample.rt" > "$sample.c"

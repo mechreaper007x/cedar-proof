@@ -1,5 +1,5 @@
 /* An experimental finite-domain frontend. No imported specs or axioms.
-   Each input is a value or a unique mutable slot. Calls use earlier checked scalar functions. */
+   Each input is a value or a unique mutable slot. Calls can reborrow distinct mutable parameters. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -29,6 +29,7 @@ typedef struct {
     unsigned states;
     /* Zero means excluded by the precondition, otherwise value + 1. */
     uint16_t *values;
+    uint8_t *writes[PARAMS];
 } Function;
 static Function functions[MAX_FUNCTIONS];
 static int nfunctions,active;
@@ -114,9 +115,16 @@ static int local_init(void) {
     for(int i=nlocals;i;i--) if(is(locals[i-1].name)) return locals[i-1].init;
     return 0;
 }
+/* During argument parsing a slot passed exclusively to an earlier
+   argument cannot be read, assigned or passed to another call. */
+static unsigned borrowed;
 static int lookup(void) {
     if(local_init()) invalid("immutable local is not a reference");
-    for(int i=0;i<nargs;i++) if(is(params[i].name)) { next(); return i; }
+    for(int i=0;i<nargs;i++) if(is(params[i].name)) {
+        if(borrowed & (1u<<i)) invalid("conflicting mutable borrow");
+        next();
+        return i;
+    }
     die("unknown parameter");
 }
 static int make(Op op,Type type,int a,int b,int c) {
@@ -172,16 +180,26 @@ static bool qualified_name(void) {
 static int call_expr(int index) {
     Function *fn=&functions[index];
     int args[PARAMS]={0}, height=1;
+    unsigned outer=borrowed;
     next();
     need("(");
     for(int i=0;i<fn->arity;i++) {
-        if(fn->args[i].mut) unsupported("reference argument in call");
         if(i) need(",");
-        args[i]=expr(CODE,1);
+        if(fn->args[i].mut) {
+            /* Accept a forwarded reference or an explicit &mut *slot.
+               The CUR node also records the caller slot for writeback. */
+            if(take("&")) { need("mut"); need("*"); }
+            if(!isalpha((unsigned char)*tok)) invalid("expected mutable reference");
+            int slot=lookup();
+            if(!params[slot].mut) invalid("expected mutable reference");
+            borrowed|=1u<<slot;
+            args[i]=make(CUR,params[slot].type,slot,0,0);
+        } else args[i]=expr(CODE,1);
         expect(args[i],fn->args[i].type);
         if(ast[args[i]].depth>=height) height=ast[args[i]].depth+1;
     }
     need(")");
+    borrowed=outer;
     if(height>MAX_DEPTH) exhausted("call expression depth");
     functions[nfunctions].calls |= UINT32_C(1)<<index;
     fn->last_caller=nfunctions;
@@ -452,6 +470,10 @@ static int eval(int id,bool spec) {
         }
         if(!fn->values || key>=fn->states) die("invalid call state");
         if(!fn->values[key]) witness("callee precondition");
+        for(int i=0;i<fn->arity;i++) if(fn->args[i].mut) {
+            int slot=ast[call_args[id][i]].a;
+            params[slot].now=fn->writes[i][key];
+        }
         return (int)fn->values[key]-1;
     }
     case SET:
@@ -488,6 +510,11 @@ static void verify(int index) {
         fn->values=calloc(states,sizeof *fn->values);
         if(!fn->values) exhausted("call table allocation");
         live_bytes+=states*sizeof *fn->values;
+        for(int i=0;i<nargs;i++) if(params[i].mut) {
+            fn->writes[i]=calloc(states,sizeof *fn->writes[i]);
+            if(!fn->writes[i]) exhausted("writeback table allocation");
+            live_bytes+=states;
+        }
         if(live_bytes>peak_bytes) peak_bytes=live_bytes;
     }
     unsigned valid=0;
@@ -501,7 +528,11 @@ static void verify(int index) {
         if(pre && !eval(pre,true)) continue;
         current=eval(body,false);
         if(!eval(post,true)) witness("postcondition");
-        if(fn->values) fn->values[k]=(uint16_t)(current+1);
+        if(fn->values) {
+            fn->values[k]=(uint16_t)(current+1);
+            for(int i=0;i<nargs;i++) if(params[i].mut)
+                fn->writes[i][k]=(uint8_t)params[i].now;
+        }
         ++valid;
     }
     if(!valid) die("unsatisfiable precondition");
@@ -527,6 +558,11 @@ int main(int argc,char **argv) {
             Function *fn=&functions[j];
             if(fn->last_caller!=i) continue;
             live_bytes-=fn->states*sizeof *fn->values;
+            for(int a=0;a<fn->arity;a++) if(fn->writes[a]) {
+                live_bytes-=fn->states;
+                free(fn->writes[a]);
+                fn->writes[a]=NULL;
+            }
             free(fn->values);
             fn->values=NULL;
         }

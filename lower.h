@@ -24,6 +24,8 @@ static void lower(int id) {
         for(int i=0;i<fn->arity;i++)
             printf(" args[%d]=(uint8_t)v[%d];\n",i,call_args[id][i]);
         printf(" if(!cedar_fn_%d(args,%d,&out)) return 0;\n",e.a,fn->arity);
+        for(int i=0;i<fn->arity;i++) if(fn->args[i].mut)
+            printf(" state[%d]=args[%d];\n",ast[call_args[id][i]].a,i);
         printf(" v[%d]=out;\n }\n",id);
         return;
     }
