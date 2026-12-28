@@ -619,7 +619,8 @@ static bool equal(Id x,Id y,unsigned d);
 /* Each live clause must be covered by a tube on the other side.
    A system was already checked for agreement on overlaps. Checking
    both inclusions also rules out extra live faces on either side. */
-static bool tubes_included(Id left,Id right,unsigned d) {
+static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d);
+static bool tubes_included(Id left,Id right,Id ty,unsigned d) {
     unsigned env=cur_cof.env;
     if(env>=DEPTH) fail("context limit");
     CofCtx original=cur_cof;
@@ -638,7 +639,8 @@ static bool tubes_included(Id left,Id right,unsigned d) {
                 Id old=ctx[env];
                 ctx[env]=0;
                 (void)cof_push_env(env);
-                covered=equal(pb.b,other.b,d+1);
+                covered=ty ? equal_at(pb.b,other.b,walk(ty,0,false,1,d+1),env+1,d+1)
+                           : equal(pb.b,other.b,d+1);
                 ctx[env]=old;
                 break;
             }
@@ -810,7 +812,7 @@ static bool equal(Id x,Id y,unsigned d) {
         if(!cof_dims_equal(&cur_cof,ars.b,brs.b,cur_cof.env) && !equal(ars.b,brs.b,d+1)) return false;
         if(!equal(aa_sc.a,ba_sc.a,d+1) || !equal(asc.b,bsc.b,d+1)) return false;
         if(a.k==BOX || asc.a==bsc.a) return equal(asc.a,bsc.a,d+1);
-        return tubes_included(asc.a,bsc.a,d+1) && tubes_included(bsc.a,asc.a,d+1);
+        return tubes_included(asc.a,bsc.a,0,d+1) && tubes_included(bsc.a,asc.a,0,d+1);
     }
     if(a.k==BOX_SYS) {
         Term apbu=t[a.a], bpbu=t[b.a], abu=t[apbu.b], bbu=t[bpbu.b];
@@ -1562,6 +1564,17 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
     Id ey=endpoint_step(y,env,d+1);
     if(ey!=y) { ok=equal_at(x,ey,ty,env,d+1); used=mark; return ok; }
     if(x==y) { used=mark; return true; }
+    if(t[x].k==HCOM && t[y].k==HCOM) {
+        Term l=t[t[x].b],r=t[t[y].b],ls=t[l.b],rs=t[r.b];
+        /* Only checked compositions justify typed comparison. The tube
+           coordinate weakens the type by one under each live clause. */
+        ok=equal(t[x].a,t[y].a,d+1) && equal_type(l.a,r.a,env,d+1)
+            && equal_at(ls.b,rs.b,l.a,env,d+1)
+            && tubes_included(ls.a,rs.a,l.a,d+1)
+            && tubes_included(rs.a,ls.a,l.a,d+1);
+        used=mark;
+        return ok;
+    }
     if(t[x].k==t[y].k && (t[x].k==COE || t[x].k==FCOE)) {
         ok=equal_coercions_at(x,y,env,d+1);
         used=mark;

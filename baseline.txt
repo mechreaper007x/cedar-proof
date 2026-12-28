@@ -1860,3 +1860,8 @@ positive-verdict-only	upstream/antt/fixtures/accept/universe/VArgumentsUnderFace
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/TypeOfAStuckCoeMetAsAHypothesisTwin.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/TypeOfAStuckCoercionAndComposition.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/cubical/TypeOfAStuckVariableFollowsTheContext.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/CompositeFaceAtAnotherDeclarationsSortTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/EliminatorOnAPathConstructorAtALevelInstance.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/PathConstructorInFaceAtOtherLevelsTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/hits/PathConstructorInFaceWithoutLevelsTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/indexed-families/HypothesisIndexAtALevelInstance.core.antt

@@ -601,3 +601,7 @@ level_face 'u, v' | ./cedar
 rc=0
 level_face 'v, u' | ./cedar || rc=$?
 test "$rc" = 1
+
+# Identical cap and extent cannot make distinct live tube bodies equal.
+reject 'different : (A : Type 0) (a b : A) (p q : Path A a b) (i : 𝕀) →
+  Path A (hcom 0 1 A [i = 0 ↦ j. p @ j] a) (hcom 0 1 A [i = 0 ↦ j. q @ j] a)' 'different = λ A a b p q (i : 𝕀). ⟨_⟩ hcom 0 1 A [i = 0 ↦ j. p @ j] a'
