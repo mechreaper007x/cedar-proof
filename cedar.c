@@ -826,7 +826,7 @@ static Id spine(unsigned env,unsigned d) {
     Id x=atom(env,d+1);
     unsigned args=0;
     Id root=x;
-    if(is("{") && (!surface || looks_like_level_args())) {
+    if(is("{") && looks_like_level_args()) {
         if(!allow_levels || t[root].k==PROJ) parse_error("levels require a name");
         x=level_args(x);
     }
