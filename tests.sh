@@ -6,6 +6,16 @@ surface_bool() {
 }
 [[ $(surface_bool | ./cedar --surface --nf answer) == no ]]
 if surface_bool | ./cedar; then exit 1; fi
+./cedar --surface <<'ANTT'
+data Bit : Type 0 where
+  low high : Bit
+abbrev keep : (i : 𝕀) (φ : 𝔽) → [φ] → Bit → Bit
+keep i φ x = x
+abbrev endpoint : (i : 𝕀) → [i = 0] → Bit
+endpoint i = low
+abbrev first : Bit → Bit → Bit → Bit
+first x _ _ = x
+ANTT
 surface_reject() {
     local rc=0
     printf '%s\n' "$@" | ./cedar --surface 2>/dev/null || rc=$?

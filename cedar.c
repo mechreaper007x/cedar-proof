@@ -1015,6 +1015,7 @@ static Id expr(unsigned env,unsigned d) {
 #include "layout.h"
 #include "declarations.h"
 #include "normal.h"
+#include "surface.h"
 static void init_prim(void) {
     prim_label_0=intern_label("0");
     prim_label_1=intern_label("1");
@@ -1146,23 +1147,19 @@ int main(int argc,char **argv) {
         Name defn;
         name(defn);
         if(strcmp(defn,names[count])) fail("unexpected token");
-        unsigned n=0;
-        while(!is("=")) {
-            if(n>=DEPTH) fail("parameter limit");
-            name(local[n]);
-            if(surface) {
-                for(unsigned i=0;i<count;i++)
-                    if(t[globals[i]].k==CTOR && !strcmp(names[i],local[n]))
-                        fail("constructor pattern needs clause elaboration");
-                for(unsigned i=0;i<n;i++)
-                    if(!strcmp(local[i],local[n])) fail("duplicate clause variable");
+        Id body;
+        if(surface) body=surface_clause(type);
+        else {
+            unsigned n=0;
+            while(!is("=")) {
+                if(n>=DEPTH) fail("parameter limit");
+                name(local[n++]);
             }
-            ++n;
+            need("=");
+            body=expr(n,0);
+            if(tok[0]) fail("extra body input");
+            while(n) { --n; body=node(LAM,4*(intern_label(local[n])+1),body); }
         }
-        need("=");
-        Id body=expr(n,0);
-        if(tok[0]) fail("extra body input");
-        while(n) { --n; body=node(LAM,4*(intern_label(local[n])+1),body); }
         mark=used;
         check(body,type,0,0);
         used=mark;

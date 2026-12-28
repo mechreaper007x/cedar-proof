@@ -21,7 +21,16 @@ while IFS= read -r -d '' path; do
     nf=no
     if [[ -f ${path%.antt}.nf ]]; then nf=yes; fi
     probe=unprobed
-    if [[ $suite == accept && ( $expectation == accept || $expectation == accept-with-axioms ) ]]; then
+    if [[ $suite == reject ]]; then
+        rc=0
+        output=$(timeout 3 ./cedar --diagnostic-tsv --surface --allow-axioms < "$path" 2>&1) || rc=$?
+        case $rc in
+            0) probe=negative-accepted ;;
+            1) probe=negative-refusal ;;
+            124) probe=timeout ;;
+            *) echo "Abnormal exit $rc on $path" >&2; exit 1 ;;
+        esac
+    elif [[ $suite == accept && ( $expectation == accept || $expectation == accept-with-axioms ) ]]; then
         opts=()
         if [[ $expectation == accept-with-axioms ]]; then opts+=(--allow-axioms); fi
         rc=0
@@ -37,6 +46,21 @@ while IFS= read -r -d '' path; do
             124) probe=timeout ;;
             *) echo "Abnormal exit $rc in surface probe $path" >&2; exit 1 ;;
         esac
+    fi
+    if [[ $probe == closed-core && $nf == yes ]]; then
+        target=$(sed -n 's/^-- nf: //p' "$path")
+        if [[ -z $target ]]; then nf=missing-target
+        else
+            rc=0
+            timeout 5 ./cedar --surface --nf "$target" < "$path" >actual.nf || rc=$?
+            case $rc in
+                0) if diff -q <(sed 's/[[:space:]]*$//' "${path%.antt}.nf") actual.nf >/dev/null; then nf=match
+                   else nf=mismatch; fi ;;
+                1) nf=unsupported ;;
+                124) nf=timeout ;;
+                *) echo "Abnormal normalization exit $rc on $path" >&2; exit 1 ;;
+            esac
+        fi
     fi
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$path" "$suite" "$expectation" "$nf" "$probe" "$rule" >> surface.tsv
 done < <(find "$root" \( -type f -o -type l \) -name '*.antt' -print0 | LC_ALL=C sort -z)
