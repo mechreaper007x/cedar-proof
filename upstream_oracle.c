@@ -5,7 +5,7 @@
 #include <stdlib.h>
 int cedar_call(uint8_t *,size_t,uint8_t *);
 int main(int argc,char **argv) {
-    assert(argc==2 || (argc==3 && !strcmp(argv[1],"twice")));
+    assert(argc==2 || (argc==3 && (!strcmp(argv[1],"twice") || !strcmp(argv[1],"forwarded"))));
     uint8_t ret=0;
     if(strcmp(argv[1],"minimum")) {
         uint8_t sentinel=42;

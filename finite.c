@@ -39,6 +39,9 @@ static int nfunctions,active;
 static const char *module_names[MAX_FUNCTIONS];
 static int current_module,first_local;
 static bool imported[MAX_FUNCTIONS];
+/* Re-exports point at the original verified functions. The root may
+   follow MAX_FUNCTIONS-1 modules, including import-only modules. */
+static uint32_t reexports[MAX_FUNCTIONS+1];
 static size_t live_bytes,peak_bytes;
 static Param *params;
 static int call_args[MAX_TERMS][PARAMS];
@@ -165,19 +168,51 @@ static int expr(enum Mode m,int min);
 static int block(void);
 /* Leave the function token current so calls and use declarations
    share the same visibility check. */
-static int qualified_function(void) {
+static int module_prefix(void) {
     int module=0;
     for(int i=1;i<current_module;i++) if(is(module_names[i])) module=i;
     if(!module) unsupported("module not linked");
     next();
     need("::");
+    return module;
+}
+static int module_member(int module) {
     ident();
     for(int i=0;i<first_local;i++) {
-        if(functions[i].module!=module || !is(functions[i].name)) continue;
+        if(!is(functions[i].name)) continue;
+        if(reexports[module] & (UINT32_C(1)<<i)) return i;
+        if(functions[i].module!=module) continue;
         if(!functions[i].exported) invalid("private function");
         return i;
     }
     invalid("unknown module function");
+}
+static int qualified_function(void) {
+    return module_member(module_prefix());
+}
+static void imports(void) {
+    while(is("use") || is("pub")) {
+        char *saved=p;
+        bool publish=take("pub");
+        if(!take("use")) {
+            /* Restore pub for the first function declaration. */
+            p=saved;
+            strcpy(tok,"pub");
+            break;
+        }
+        int module=module_prefix();
+        bool group=take("{");
+        do {
+            int target=module_member(module);
+            for(int i=0;i<first_local;i++)
+                if(imported[i] && is(functions[i].name)) invalid("duplicate import");
+            imported[target]=true;
+            if(publish) reexports[current_module]|=UINT32_C(1)<<target;
+            next();
+        } while(group && take(",") && !is("}"));
+        if(group) need("}");
+        need(";");
+    }
 }
 static bool qualified_name(void) {
     if(!isalpha((unsigned char)tok[0])) return false;
@@ -552,14 +587,8 @@ static void parse_file(FILE *src,int binding_start) {
         need("]");
         module_safety=true;
     }
-    while(take("use")) {
-        int target=qualified_function();
-        for(int i=0;i<first_local;i++)
-            if(imported[i] && is(functions[i].name)) invalid("duplicate import");
-        imported[target]=true;
-        next();
-        need(";");
-    }
+    imports();
+    if(!tok[0] && reexports[current_module] && src!=stdin) return;
     do parse_function(-1); while(tok[0]);
 }
 static void link_module(const char *name,const char *path,const char *interface_path) {
@@ -578,6 +607,7 @@ static void link_module(const char *name,const char *path,const char *interface_
     if(interface_path) {
         /* No module name resolves to zero. Even extra public helpers
            in the implementation cannot bypass the interface. */
+        reexports[current_module]=0;
         for(int i=start;i<nfunctions;i++) functions[i].module=0;
         src=fopen(interface_path,"rb");
         if(!src) die("cannot open interface");

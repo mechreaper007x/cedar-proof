@@ -70,7 +70,7 @@ Escaping references, general ownership analysis, recursion, forward calls, unbou
     ./finite --emit-c < examples/calls.rt > calls.c
     cc -std=c17 -c calls.c
 
-To link files, supply each dependency in order with `--link NAME FILE`. The root file comes from standard input. For example, after checking out the pinned upstream fixtures, run
+To link files, supply each dependency in order with `--link NAME FILE`. The root file comes from standard input and must define a function. Linked modules can re-export earlier public functions with `pub use helpers::{first, second};`. Ordinary `use` stays private. Grouped imports and re-exports reuse the original function and its call table. For example, after checking out the pinned upstream fixtures, run
 
 ```sh
 ./finite --link helps upstream/rattle/tests/prover/linked/helps/src/lib.rt --emit-c > linked.c <<'RT'

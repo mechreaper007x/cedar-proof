@@ -178,6 +178,15 @@ test_shared() {
     ./finite --emit-c --link lib shared.rt < shared_main.rt > shared.c
     "$@" shared.c shared_oracle.c -o shared_test
     ./shared_test
+    printf '%s\n' 'pub use lib::{read, same,}; use lib::clear;' > exports.rt
+    printf '%s\n' 'pub use relay::read;' > onward.rt
+    local modules=(--link lib shared.rt --link relay exports.rt --link onward onward.rt)
+    printf '%s\n' 'fn run(x: u8) -> u8 ensures { result ≡ x } { onward::read(&x) }' | ./finite "${modules[@]}"
+    link_failure 'unknown module function' 1 'use relay::clear;' "${modules[@]}"
+    link_failure 'unknown module function' 1 'use onward::same;' "${modules[@]}"
+    link_failure 'duplicate import' 1 'use relay::{same, same};' "${modules[@]}"
+    link_failure 'duplicate import' 1 'use lib::read; use onward::read;' "${modules[@]}"
+    link_failure 'private function' 1 'pub use lib::{plus,hidden};' --link lib partial.rt
     local run='#[total] fn run(x: &mut u8) -> u8'
     link_failure 'conflicting shared borrow' 1 "$run { lib::pass(x, lib::clear(x)) }" --link lib shared.rt
     link_failure 'conflicting shared borrow' 1 "$run { lib::pass(x, if true { *x = 0; 0 } else { 0 }) }" --link lib shared.rt

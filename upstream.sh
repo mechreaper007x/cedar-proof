@@ -11,6 +11,16 @@ cat > linked.rt <<'RT'
 use bridge::bound;
 fn main(a: u8, b: u8) -> u8 ensures { result ≤ a × result ≤ b } { bound(a,b) }
 RT
+# The public import list is upstream source. Its providers here are
+# finite fixtures. This does not assume the upstream IO contract.
+cat > exported.rt <<'RT'
+pub fn quiet() -> u8 ensures { result ≡ 8 } { 8 }
+pub fn halve(x: u8) -> u8 ensures { result ≡ x / 2 } { x / 2 }
+RT
+cat > forwarded.rt <<'RT'
+use passes::{quiet, halve};
+fn run() -> u8 ensures { result ≡ 4 } { halve(quiet()) }
+RT
 for cc in gcc clang; do
     "$cc" -std=c17 -Wall -Wextra -Werror -pedantic -O2 finite.c -o finite
     for kind in total never_panics total_spec partial_spec minimum dev; do
@@ -31,6 +41,10 @@ for cc in gcc clang; do
     ./finite --link helps "$base/linked/helps/src/lib.rt" --link bridge bridge.rt --emit-c < linked.rt > linked.c
     "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic linked.c upstream_oracle.c -o compare
     ./compare minimum
+    ./finite --link declares exported.rt --link passes "$base/linked/clauses/passes/src/lib.rt" \
+        --emit-c < forwarded.rt > forwarded.c
+    "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic forwarded.c upstream_oracle.c -o compare
+    ./compare forwarded 4
     for value in 0 7 20 21; do
         printf 'pub fn small() -> u8 ensures { result ≡ %d } { %d }\n' "$value" "$value" > provider.rt
         rc=0
