@@ -1,5 +1,15 @@
 set -euo pipefail
 ./cedar < examples/basic.antt
+# The opt-in record precedes the ordinary diagnostic and carries a rule.
+rc=0
+diag=$(printf '%s\n' 'T : Type 00' | ./cedar --diagnostic-tsv 2>&1) || rc=$?
+[[ $rc == 1 && $diag == $'@cedar\tParse\t1\tnumber\tT\nline 1: leading zero [T]' ]]
+rc=0
+diag=$(printf '%s\n' 'T : Type 16777217' | ./cedar --diagnostic-tsv 2>&1) || rc=$?
+[[ $rc == 1 && $diag != *$'\tParse\t'* && $diag == *'universe limit [T]' ]]
+rc=0
+diag=$(printf 'T\t: Type 0\n' | ./cedar --diagnostic-tsv 2>&1) || rc=$?
+[[ $rc == 1 && $diag == $'@cedar\tParse\t1\tread_source\t\n'* ]]
 # Equal transparent bodies may shortcut evaluation, but unequal
 # arguments still need the ordinary path boundary judgment.
 transparent_pair() {

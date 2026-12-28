@@ -59,7 +59,7 @@ static void next(void) {
             if(*pos=='\\' && pos[1]) ++pos;
             ++pos;
         }
-        if(*pos!='"') fail("unterminated string");
+        if(*pos!='"') parse_error("unterminated string");
         ++pos;
     } else if(isdigit((unsigned char)*pos)) {
         do { ++pos; } while(isdigit((unsigned char)*pos) || letter(*pos));
@@ -84,7 +84,7 @@ static void decode_name(const char *raw,Name out) {
         return;
     }
     size_t len=strlen(raw);
-    if(len<2 || raw[len-1]!='"') fail("unterminated string");
+    if(len<2 || raw[len-1]!='"') parse_error("unterminated string");
     if(len==2) { strcpy(out,"\x01" "E"); return; }
     size_t o=0;
     for(size_t i=1;i<len-1;) {
@@ -92,20 +92,20 @@ static void decode_name(const char *raw,Name out) {
         if(raw[i]=='\\' && i+1<len-1) {
             if(raw[i+1]=='u' && i+2<len-1 && raw[i+2]=='{') {
                 size_t j=i+3;
-                if(j>=len-1 || raw[j]=='}') fail("invalid escape");
-                if(raw[j]=='0' && j+1<len-1 && raw[j+1]!='}') fail("invalid escape");
+                if(j>=len-1 || raw[j]=='}') parse_error("invalid escape");
+                if(raw[j]=='0' && j+1<len-1 && raw[j+1]!='}') parse_error("invalid escape");
                 while(j<len-1 && raw[j]!='}') {
                     char ch=raw[j++];
                     unsigned d;
                     if(ch>='0' && ch<='9') d=(unsigned)(ch-'0');
                     else if(ch>='a' && ch<='f') d=(unsigned)(ch-'a'+10);
                     else if(ch>='A' && ch<='F') d=(unsigned)(ch-'A'+10);
-                    else fail("invalid escape");
-                    if(cp>0x10FFFFu/16u) fail("invalid escape");
+                    else parse_error("invalid escape");
+                    if(cp>0x10FFFFu/16u) parse_error("invalid escape");
                     cp=cp*16u+d;
                 }
-                if(j>=len-1 || raw[j]!='}' || cp>0x10FFFFu) fail("invalid escape");
-                if(cp>=0x20u && cp<0x7Fu && cp!='"' && cp!='\\') fail("unnecessary escape");
+                if(j>=len-1 || raw[j]!='}' || cp>0x10FFFFu) parse_error("invalid escape");
+                if(cp>=0x20u && cp<0x7Fu && cp!='"' && cp!='\\') parse_error("unnecessary escape");
                 i=j+1;
             } else {
                 cp=(unsigned char)raw[i+1];
@@ -161,9 +161,9 @@ static void name(Name out) {
 static Id expr(unsigned env,unsigned d);
 static Id v_arg(unsigned env,unsigned d);
 static unsigned number(void) {
-        if(tok[0]=='0' && tok[1]) fail("leading zero");
+        if(tok[0]=='0' && tok[1]) parse_error("leading zero");
         if(!tok[0] || strspn(tok,"0123456789")!=strlen(tok) || strlen(tok)>8)
-            fail("bad universe level");
+            parse_error("bad universe level");
         unsigned level=(unsigned)strtoul(tok,NULL,10);
         if(level>16777216u) fail("universe limit");
         next();
@@ -217,9 +217,9 @@ static void field_name(Name out) {
     if(tok[0]=='"') { decode_name(tok,out); next(); return; }
     if(isdigit((unsigned char)*tok)) {
         if(strspn(tok,"0123456789")!=strlen(tok) || (tok[0]=='0' && tok[1]) || strlen(tok)>10)
-            fail("invalid label");
+            parse_error("invalid label");
         if(strlen(tok)==10 && strcmp(tok,"4294967295")>0)
-            fail("invalid label");
+            parse_error("invalid label");
         strcpy(out,tok);
         next();
         return;
@@ -260,12 +260,12 @@ static bool in_let_type, in_elim_sort;
 static unsigned name_mark(void) {
     unsigned skip=0;
     if(is("@") && pos-buf>=2 && pos[-2]!=' ' && isdigit((unsigned char)*pos)) {
-        if(in_elim_sort) fail("mark after elim");
+        if(in_elim_sort) parse_error("mark after elim");
         next();
-        if(tok[0]=='0' && tok[1]) fail("leading zero");
-        if(!tok[0] || strspn(tok,"0123456789")!=strlen(tok) || strlen(tok)>8) fail("invalid mark");
+        if(tok[0]=='0' && tok[1]) parse_error("leading zero");
+        if(!tok[0] || strspn(tok,"0123456789")!=strlen(tok) || strlen(tok)>8) parse_error("invalid mark");
         skip=(unsigned)strtoul(tok,NULL,10);
-        if(!skip) fail("invalid mark");
+        if(!skip) parse_error("invalid mark");
         next();
     }
     return skip;
@@ -727,7 +727,7 @@ static Id v_arg(unsigned env,unsigned d) {
 static Id atom(unsigned env,unsigned d) {
     Id x=simple(env,d);
     while(is(".")) {
-        if(pos-buf<2 || pos[-2]==' ' || *pos==' ') fail("projection whitespace");
+        if(pos-buf<2 || pos[-2]==' ' || *pos==' ') parse_error("projection whitespace");
         next();
         x=node(PROJ,x,label());
     }
@@ -899,7 +899,7 @@ static Id expr(unsigned env,unsigned d) {
                 need(")");
             }
         } while(!is("."));
-        if(*pos!=' ') fail("missing space after binder");
+        if(*pos!=' ') parse_error("missing space after binder");
         next();
         Id body=expr(n,d+1);
         while(n>env) {
@@ -1015,9 +1015,14 @@ static void init_prim(void) {
     globals[PRIM_EQUIV_IDX]=node(GLOBAL,eq_ty,PRIM_EQUIV_IDX);
 }
 int main(int argc,char **argv) {
+    if(argc>1 && !strcmp(argv[1],"--diagnostic-tsv")) {
+        diagnostic_tsv=true;
+        --argc;
+        ++argv;
+    }
     bool open=argc==2 && !strcmp(argv[1],"--allow-axioms");
     bool nf=argc==3 && !strcmp(argv[1],"--nf");
-    if(argc!=1 && !open && !nf) fail("usage: cedar [--allow-axioms | --nf name]");
+    if(argc!=1 && !open && !nf) fail("usage: cedar [--diagnostic-tsv] [--allow-axioms | --nf name]");
     nondim_id=node(PRETYPE,0,0);
     init_prim();
     bool more=read_line();
@@ -1025,7 +1030,7 @@ int main(int argc,char **argv) {
         fuel=STEP_LIMIT;
         cof_used=0;
         cof_init(&cur_cof,0);
-        if(buf[0]==' ') fail("unexpected indentation");
+        if(buf[0]==' ') parse_error("unexpected indentation");
         checking="";
         if(take("data")) { more=datatype(); continue; }
         if(take("record")) { more=record_decl(); continue; }

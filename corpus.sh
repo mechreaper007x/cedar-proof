@@ -1,10 +1,11 @@
 set -euo pipefail
 ulimit -c 0
+printf 'path\tkind\tline\trule\tdeclaration\n' > diagnostics.tsv
 printf 'path\tobservation\tdiagnostic\n' > compatibility.tsv
 printf 'path\texpected\tactual\n' > unresolved.tsv
 while IFS= read -r -d '' path; do
     rc=0
-    output=$(timeout 3 ./cedar --allow-axioms < "$path" 2>&1) || rc=$?
+    output=$(timeout 3 ./cedar --diagnostic-tsv --allow-axioms < "$path" 2>&1) || rc=$?
     message=${output##*$'\n'}
     case "$rc:$path" in
         0:*/reject/*) result=unexpected-accept ;;
@@ -14,7 +15,18 @@ while IFS= read -r -d '' path; do
         1:*/reject/*) result=rejection-unconfirmed
             header=$(head -n1 "$path")
             target=${header#*] }
+            record=
+            while IFS= read -r row; do
+                if [[ $row == $'@cedar\t'* ]]; then record=${row#*$'\t'}; break; fi
+            done <<< "$output"
+            if [[ -z $record ]]; then echo "Missing diagnostic for $path" >&2; exit 1; fi
+            printf '%s\t%s\n' "$path" "$record" >> diagnostics.tsv
+            IFS=$'\t' read -r kind at rule decl <<< "$record"
             case "$header" in
+                '-- expect: reject [Parse]'|'-- expect: reject [Parse] '*)
+                    if [[ $kind == Parse && ( $header == '-- expect: reject [Parse]' || $decl == "$target" ) ]]; then
+                        result=matched-parse-error
+                    fi ;;
                 '-- expect: reject [LevelArity] '*)
                     case "$message" in
                         *": level argument arity [$target]"|*": eliminator level arity [$target]" )

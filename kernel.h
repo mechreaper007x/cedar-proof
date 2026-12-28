@@ -24,12 +24,26 @@ static uint8_t free_bound[NODES];
 static Id used=1,ctx[DEPTH];
 static unsigned line, fuel, assumptions;
 static const char *checking="";
-static _Noreturn void fail(const char *msg) {
-    fprintf(stderr,"line %u: %s [%s]\n",line,msg,checking);
+static bool diagnostic_tsv;
+static void diagnostic(const char *kind,const char *rule,unsigned at,const char *decl) {
+    if(!diagnostic_tsv) return;
+    fprintf(stderr,"@cedar\t%s\t%u\t%s\t",kind,at,rule);
+    for(const unsigned char *p=(const unsigned char *)decl;*p;p++) {
+        if(*p<32 || *p==127 || *p=='%') fprintf(stderr,"%%%02X",(unsigned)*p);
+        else fputc(*p,stderr);
+    }
+    fputc('\n',stderr);
+}
+#define fail(msg) fail_at("Unclassified",__func__,line,checking,(msg))
+#define parse_error(msg) fail_at("Parse",__func__,line,checking,(msg))
+static _Noreturn void fail_at(const char *kind,const char *rule,unsigned at,const char *decl,const char *msg) {
+    diagnostic(kind,rule,at,decl);
+    fprintf(stderr,"line %u: %s [%s]\n",at,msg,decl);
     exit(1);
 }
 static void spend_step(unsigned d,const char *site) {
     if(d>=TRAVERSAL_LIMIT || !fuel) {
+        diagnostic("ResourceLimit",site,line,checking);
         fprintf(stderr,"line %u: %s limit in %s [%s]\n",line,
                 d>=TRAVERSAL_LIMIT ? "depth" : "step",site,checking);
         exit(1);

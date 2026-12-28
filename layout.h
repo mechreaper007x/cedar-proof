@@ -7,12 +7,13 @@ static bool read_source(void) {
         size_t n=0, out=0;
         int c;
         while((c=getchar())!=EOF && c!='\n') {
-            if(c<32 || n>=LINE-1) fail("bad input line");
+            if(c<32) fail_at("Parse",__func__,physical+1,"","bad input line");
+            if(n>=LINE-1) fail("input line limit");
             raw[n++]=(char)c;
         }
         if(ferror(stdin)) fail("input error");
         if(!n && c==EOF) {
-            if(comment_depth) fail("unterminated block comment");
+            if(comment_depth) fail_at("Parse",__func__,physical,"","unterminated block comment");
             pending[0]=0;
             return false;
         }

@@ -12,13 +12,13 @@ static void level_binders(Data *s,unsigned *saved) {
     *saved=lvlcount;
     s->nlevel=0;
     if(!take("{")) return;
-    if(is("}")) fail("empty level parameter list");
+    if(is("}")) parse_error("empty level parameter list");
     for(;;) {
         if(lvlcount>=64 || s->nlevel>=FIELDS) fail("level parameter limit");
         Name nm;
         name(nm);
         for(unsigned i=*saved;i<lvlcount;i++)
-            if(!strcmp(lvlname[i],nm)) fail("duplicate level parameter");
+            if(!strcmp(lvlname[i],nm)) parse_error("duplicate level parameter");
         strcpy(lvlname[lvlcount],nm);
         s->levelatom[s->nlevel]=fresh_level_atom();
         lvlatom[lvlcount]=s->levelatom[s->nlevel];
@@ -415,7 +415,7 @@ static bool datatype(void) {
         need("Type");
         unsigned lv_cur=level_expr();
         if(!has_level) { shared_level=lv_cur; has_level=true; }
-        else if(lv_cur!=shared_level) fail("mutual sort level mismatch");
+        else if(lv_cur!=shared_level) fail_at("Parse",__func__,line,snames[0],"mutual sort level mismatch");
         for(unsigned k=0;k<ni;k++) {
             unsigned lv=formation(sindextype[g->nsorts][k],nparam+k,0);
             if(lv==LARGE) fail("pretype used as index type");
@@ -432,7 +432,7 @@ static bool datatype(void) {
         ++g->nsorts;
         pending_start=g->nsorts;
         if(take("|")) {
-            if(used_shared) fail("mixed mutual declaration forms");
+            if(used_shared) parse_error("mixed mutual declaration forms");
             continue;
         }
         need("where");
@@ -475,7 +475,7 @@ static bool datatype(void) {
     while(read_line()) {
         if(buf[0]!=' ') { g->complete=true; lvlcount=savedLvl; cur_cof=saved_decl_cof; return true; }
         size_t spaces=strspn(buf," ");
-        if(indent && spaces!=indent) fail("inconsistent constructor indentation");
+        if(indent && spaces!=indent) parse_error("inconsistent constructor indentation");
         indent=spaces;
         if(g->nctors>=CASES) fail("constructor limit");
         if(count==DEFINITIONS) fail("definition limit");
@@ -552,7 +552,7 @@ static bool datatype(void) {
                 }
                 for(unsigned j=0;j<nparam;j++)
                     if(t[fargs[j]].k!=VAR || t[fargs[j]].a!=k+f+nparam-1-j)
-                        fail("non-uniform parameter argument");
+                        parse_error("non-uniform parameter argument");
                 for(unsigned m=0;m<ts->nindex;m++) {
                     if(scan_vars_set(fargs[nparam+m],k,bad,nbad,0))
                         fail("index mentions recursive field");
@@ -639,7 +639,7 @@ static bool datatype(void) {
             if(owner_pos>=g->nsorts) fail("wrong constructor result");
             Data *os=&data[g->sorts[owner_pos]];
             unsigned f=c->fields;
-            if(rn!=nparam+os->nindex) fail("wrong constructor result");
+            if(rn!=nparam+os->nindex) parse_error("wrong constructor result");
             {
                 unsigned lvx[FIELDS];
                 unsigned nlvx=0;
@@ -652,7 +652,7 @@ static bool datatype(void) {
             }
             for(unsigned j=0;j<nparam;j++)
                 if(t[rargs[j]].k!=VAR || t[rargs[j]].a!=f+nparam-1-j)
-                    fail("non-uniform parameter argument");
+                    parse_error("non-uniform parameter argument");
             Id bad[FIELDS];
             unsigned nbad=0;
             for(unsigned e=0;e<f;e++)
