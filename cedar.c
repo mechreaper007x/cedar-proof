@@ -65,6 +65,7 @@ static void next(void) {
         do { ++pos; } while(isdigit((unsigned char)*pos) || letter(*pos));
     } else if(strchr("():=.{};@[]|+,*",*pos)) ++pos;
     else if(*pos=='?') fail("metavariable in core");
+    else if(*pos=='\\') parse_error("backslash outside quotes");
     else fail("unsupported token");
     size_t n=(size_t)(pos-start);
     if(n>=sizeof tok) fail("token too long");
@@ -192,6 +193,7 @@ static unsigned level_expr(void) {
             if(i>=lvlcount) fail("unknown level");
             unsigned atom=lvlatom[i];
             next();
+            if(is("@")) parse_error("mark on level");
             id=level_var(atom);
         }
         for(;;) {
@@ -241,6 +243,7 @@ static Id row_expr(unsigned env,unsigned d,bool literal) {
         step(d);
         if(env>=DEPTH) fail("too many fields");
         Id key=label();
+        if(is("@")) parse_error("mark on label");
         for(Id r=root;r!=end;r=t[r].b)
             if(t[t[r].a].b==key) fail("duplicate label");
         need(literal ? "=" : ":");
@@ -280,7 +283,10 @@ static void sym_name(Name out) {
 }
 static Id lookup_sym(void) {
     Name sname;
+    if(!identifier()) parse_error("expected symbol name");
     sym_name(sname);
+    if(is(".") || is("@") || is("{") || (identifier() && !is("in")))
+        parse_error("unexpected argument after symbol");
     for(unsigned i=0;i<sym_count;i++) if(!strcmp(sym_names[i],sname)) return node(SYM,0,i);
     fail("unknown name");
 }
@@ -296,6 +302,7 @@ static void add_sym_bound(unsigned id,Id psi) {
 }
 static Id cof_atom(unsigned env,unsigned d) {
     step(d);
+    if(is("]")) parse_error("missing cofibration");
     if(take("(")) { Id p=cof_expr(env,d+1); need(")"); return p; }
     if(take("⊤")) return node(COF_TOP,0,0);
     if(take("⊥")) return node(COF_BOT,0,0);
@@ -344,6 +351,7 @@ static Id simple(unsigned env,unsigned d) {
     if(take("in_s")) return node(IN_S,atom(env,d+1),0);
     if(take("out_s")) return node(OUT_S,atom(env,d+1),0);
     if(is("0") || is("1")) return node(POINT,number(),0);
+    if(isdigit((unsigned char)*tok)) parse_error("invalid interval literal");
     if(take("Type")) {
         unsigned level=level_expr();
         return node(U,level,0);
@@ -616,6 +624,12 @@ static Id simple(unsigned env,unsigned d) {
         if(t[sort].k!=SORT) fail("expected sort");
         need("{");
         Data *sd=&data[t[sort].b];
+        if(is("}")) parse_error("empty eliminator levels");
+        if(identifier()) {
+            const char *after=pos;
+            while(*after==' ') ++after;
+            if(*after==':') parse_error("record in eliminator levels");
+        }
         unsigned lvls[FIELDS];
         unsigned nl=0;
         for(;;) {
@@ -762,7 +776,10 @@ static Id spine(unsigned env,unsigned d) {
     Id x=atom(env,d+1);
     unsigned args=0;
     Id root=x;
-    if(allow_levels && is("{") && looks_like_level_args()) x=level_args(x);
+    if(is("{") && looks_like_level_args()) {
+        if(!allow_levels || t[root].k==PROJ) parse_error("levels require a name");
+        x=level_args(x);
+    }
     while(is("(") || is("{") || is("0") || is("1") || is("*") || is("⊤") || is("⊥") || (identifier() && !is("in")) || (is("[") && t[root].k!=SORT && t[root].k!=U)) {
         Id arg=is("[") ? v_arg(env,d+1) : atom(env,d+1);
         if(t[arg].k==CTOR && !data[t[arg].b].ndim && data[t[arg].b].fields) fail("constructor arity");
@@ -771,7 +788,7 @@ static Id spine(unsigned env,unsigned d) {
     }
     if(!paren && t[root].k==CTOR && !data[t[root].b].ndim) {
         Data *rc=&data[t[root].b];
-        if(args!=rc->fields) fail("constructor arity");
+        if(args!=rc->fields) parse_error("constructor arity");
     }
     while(take("@")) {
         Id coords=0;
@@ -879,6 +896,7 @@ static Id expr(unsigned env,unsigned d) {
                 continue;
             }
             bool group=take("(");
+            if(group && is(":")) parse_error("empty binder group");
             unsigned start=n;
             do {
                 if(n>=DEPTH) fail("binder limit");
@@ -886,6 +904,7 @@ static Id expr(unsigned env,unsigned d) {
                 pf_phi[n]=0;
                 if(take("_")) local[n++][0]=0;
                 else name(local[n++]);
+                if(is("@")) parse_error("mark on binder");
             } while(group && !is(":"));
             if(group) {
                 need(":");
@@ -1058,6 +1077,12 @@ int main(int argc,char **argv) {
         bool is_sealed=take("sealed");
         bool axiom=!is_sealed && take("axiom");
         if(axiom && !open) fail("assumptions disabled");
+        if(!axiom && !is_sealed && count && is(names[count-1]) &&
+           (t[globals[count-1]].k==PARAM || t[globals[count-1]].k==SEALED)) {
+            const char *after=pos;
+            while(*after==' ') ++after;
+            if(*after=='=') parse_error("equation after bodyless declaration");
+        }
         fresh_name();
         for(unsigned i=0;i<sym_count;i++) if(!strcmp(sym_names[i],names[count])) fail("duplicate definition");
         checking=names[count];
@@ -1090,7 +1115,7 @@ int main(int argc,char **argv) {
             more=read_line();
             continue;
         }
-        if(!read_line() || buf[0]==' ') fail("missing definition");
+        if(!read_line() || buf[0]==' ') parse_error("missing definition");
         Name defn;
         name(defn);
         if(strcmp(defn,names[count])) fail("unexpected token");

@@ -403,6 +403,9 @@ static bool datatype(void) {
             } else {
                 pos=saved;
                 strcpy(tok,savedTok);
+                const char *after=pos;
+                while(*after==' ') ++after;
+                if(!strncmp(after,"where",5) && !after[5+strspn(after+5," ")]) parse_error("sort requires a universe");
                 Id type=spine(env,0);
                 local[env][0]=0;
                 sindextype[g->nsorts][ni]=type;
@@ -482,7 +485,7 @@ static bool datatype(void) {
         name(names[count]);
         checking=g->nsorts==1 ? names[g->sorts[0]] : names[count];
         for(unsigned j=0;j<g->nctors;j++)
-            if(!strcmp(names[g->ctors[j]],names[count])) fail("duplicate definition");
+            if(!strcmp(names[g->ctors[j]],names[count])) fail_at("DuplicateDefinition",__func__,line,snames[0],"duplicate definition");
         need(":");
         Data *c=&data[count];
         c->first=0; c->owner=0; c->fields=0; c->cases=0;
@@ -636,7 +639,7 @@ static bool datatype(void) {
             unsigned owner_pos=g->nsorts;
             for(unsigned si=0;si<g->nsorts;si++)
                 if(rhead==globals[g->sorts[si]]) { owner_pos=si; break; }
-            if(owner_pos>=g->nsorts) fail("wrong constructor result");
+            if(owner_pos>=g->nsorts) fail_at("Parse",__func__,line,snames[0],"wrong constructor result");
             Data *os=&data[g->sorts[owner_pos]];
             unsigned f=c->fields;
             if(rn!=nparam+os->nindex) parse_error("wrong constructor result");
@@ -739,7 +742,7 @@ static bool record_decl(void) {
         }
     }
     need(":");
-    need("Type");
+    if(!take("Type")) parse_error("record requires a universe");
     unsigned level=level_expr();
     s->sortlevel=level;
     need("where");

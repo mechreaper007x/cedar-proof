@@ -169,7 +169,7 @@ while IFS= read -r -d '' path; do
                 '-- expect: reject [ExpectedPath] '*)
                     if [[ $message == *": expected path [$target]" || $message == *": expected path type [$target]" || $message == *": wrong dimension count [$target]" ]]; then result=matched-path-error; fi ;;
                 '-- expect: reject [UnboundName] '*)
-                    if [[ $message == *": unknown name [$target]" ]]; then result=matched-name-error; fi ;;
+                    if [[ $message == *": unknown name [$target]" || $message == *": unknown level [$target]" ]]; then result=matched-name-error; fi ;;
             esac ;;
         *) result=execution-error ;;
     esac

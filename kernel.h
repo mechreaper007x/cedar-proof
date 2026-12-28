@@ -2513,7 +2513,15 @@ static Id infer(Id x,unsigned env,unsigned d) {
     case GLOBAL: case PARAM: case SEALED:
         if(data[e.b].nlevel) fail("level argument arity");
         return e.a;
-    case SORT: case ELIM: case RSORT: return e.a;
+    case SORT:
+        /* Within its declaration a sort inherits the group levels. */
+        if(data[e.b].nlevel && (!data[e.b].group_id || groups[data[e.b].group_id-1].complete))
+            fail("level argument arity");
+        return e.a;
+    case RSORT:
+        if(data[e.b].nlevel) fail("level argument arity");
+        return e.a;
+    case ELIM: return e.a;
     case LAPPLY: {
         if(t[e.a].k==GLOBAL || t[e.a].k==PARAM || t[e.a].k==SEALED) {
             Data *s=&data[t[e.a].b];
