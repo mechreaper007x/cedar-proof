@@ -417,6 +417,13 @@ EOF
 }
 indexed_error hi 'constructor index mismatch'
 indexed_error Bit 'type mismatch'
+# A well-formed constructor at the wrong data sort is distinct from
+# both an ill-typed field and a wrong index of the right sort.
+printf '%s\n' 'data Flag : Type 0 where' '  yes : Flag' 'data Color : Type 0 where' '  red : Color' > sorts.antt
+printf '%s\n' 'ok : Flag' 'ok = yes' | cat sorts.antt - | ./cedar
+rc=0
+msg=$(printf '%s\n' 'bad : Flag' 'bad = red' | cat sorts.antt - | ./cedar 2>&1) || rc=$?
+[[ $rc == 1 && $msg == *': expected data type [bad]' ]]
 
 # Normal forms must render successfully, match expected output, and
 # reparse as the same type and form. A failed command substitution

@@ -2006,6 +2006,7 @@ static unsigned universe(Id x,unsigned env,unsigned d) {
 static void check(Id x,Id expected,unsigned env,unsigned d) {
     step(d);
     if(env>=DEPTH) fail("context limit");
+    bool plain_constructor=false;
     /* Point constructors do not spell their uniform parameters or
        indices. Recover both from the expected sort application and
        verify the constructor's result indices against it. Never
@@ -2021,6 +2022,11 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
             Data *c=&data[t[chead].b];
             Id owner=c->owner;
             Data *o=&data[t[owner].b];
+            /* Ordinary nullary and fully applied constructors infer
+               their closed data sort. Partial applications infer Pi
+               types and retain the ordinary conversion diagnostic. */
+            plain_constructor=!c->ndim && !o->nparam && !o->nindex &&
+                              !o->nlevel && n==c->fields;
             if(c->ndim && n==o->nparam+c->fields) {
                 /* Path constructors spell their uniform parameters ps in the spine. */
                 unsigned clvls[FIELDS];
@@ -2062,7 +2068,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 Id whead;
                 Id wlvl=0;
                 unsigned wn=appl_args(head(expected,0),wargs,2*FIELDS,&whead,&wlvl);
-                if(whead!=owner || wn!=o->nparam+o->nindex) fail("type mismatch");
+                if(whead!=owner || wn!=o->nparam+o->nindex) fail("expected data type");
                 unsigned clvls[FIELDS], elvls[FIELDS];
                 unsigned nclv=0, nelv=0;
                 if(clvl) {
@@ -2390,7 +2396,8 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
             if(!cof_entails(&cur_cof,t[he].a,env)) fail("cofibration not entailed");
             return;
         }
-        if(!equal_type(infer(x,env,d+1),expected,env,d+1)) fail("type mismatch");
+        if(!equal_type(infer(x,env,d+1),expected,env,d+1))
+            fail(plain_constructor ? "expected data type" : "type mismatch");
     }
 }
 static void check_ext_cof(Id phi,unsigned arity,unsigned d) {
