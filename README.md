@@ -59,14 +59,25 @@ Compilation and testing peaked at 311,754,752 bytes with swap disabled and zero 
     cc -std=c17 generated.c dispatch_oracle.c -o compare
     ./compare
 
-A file can contain up to 32 functions. Each takes up to six Boolean or byte values or independent mutable slots, with a maximum of 1,048,576 input tuples per function. Bodies support scalar returns, conditionals, checked arithmetic, assignments and immutable local bindings with lexical shadowing. A local stores the initializer's value once, including when a later statement changes its source.
+The root and its dependencies can contain up to 32 functions in total. Each takes up to six Boolean or byte values or independent mutable slots, with a maximum of 1,048,576 input tuples per function. Bodies support scalar returns, conditionals, checked arithmetic, assignments and immutable local bindings with lexical shadowing. A local stores the initializer's value once, including when a later statement changes its source.
 
-A function can call earlier functions with scalar parameters. Recursion, forward calls, reference arguments to helpers and cross-file imports remain unsupported. The verifier checks every function, including unused ones. For a called helper it caches the result of each admissible input tuple. A caller reaching an excluded tuple produces a counterexample. Each table uses two bytes per tuple and is released after its last caller. The compiler emits direct calls in C.
+A function can call earlier functions with scalar parameters. Recursion, forward calls, reference arguments to helpers, external declarations and automatic crate discovery remain unsupported. The verifier checks every function, including unused ones. For a called helper it caches the result of each admissible input tuple. A caller reaching an excluded tuple produces a counterexample. Each table uses two bytes per tuple and is released after its last caller. The compiler emits direct calls in C.
 
     ./finite --emit-c < examples/calls.rt > calls.c
     cc -std=c17 -c calls.c
 
-The last declaration provides `cedar_call`. Earlier declarations are numbered `cedar_fn_0`, `cedar_fn_1` and so on in source order. A function without an ensures clause needs an explicit safety attribute and is counted separately. The compiler enumerates the full domain and refuses larger functions. Exit 1 means invalid, unsupported or vacuous. Exit 2 reports a counterexample. The evaluator and code generator are separate from the AnTT core checker. They do not establish equivalence to upstream semantics.
+To link files, supply each dependency in order with `--link NAME FILE`. The root file comes from standard input. For example, after checking out the pinned upstream fixtures, run
+
+```sh
+./finite --link helps upstream/rattle/tests/prover/linked/helps/src/lib.rt --emit-c > linked.c <<'RT'
+use helps::at_most;
+fn cap(x: u8) -> u8 ensures { result ≤ 10 } { at_most(x,10) }
+RT
+```
+
+The root can also call `helps::at_most(x,10)` directly. Only public functions in previously supplied modules are visible across files. Verification includes unused functions. Only reachable dependency helpers enter the generated C, with internal linkage. CI exercises a three-file chain against all 65,536 pairs of byte inputs.
+
+The last root declaration provides `cedar_call`. Earlier root declarations use `cedar_fn_N`, where N is the zero-based function index across all files. A function without an ensures clause needs an explicit safety attribute and is counted separately. The compiler enumerates the full domain and refuses larger functions. Exit 1 means invalid, unsupported or vacuous. Exit 2 reports a counterexample. The evaluator and code generator are separate from the AnTT core checker. They do not establish equivalence to upstream semantics.
 
 Generated cedar_call takes a writable byte array of the declared length and a distinct return slot. It returns zero on invalid calls and checks the precondition before committing mutations. CI compiles both implementations, exercises every dispatch input and admissible repeat call, and checks four mutated programs plus byte overflow.
 

@@ -15,9 +15,10 @@ link_failure() {
     local expected=$1 code=$2 source=$3 message rc=0
     shift 3
     message=$(printf '%s\n' "$source" | ./finite --emit-c "$@" 2>&1 > refused.c) || rc=$?
-    test "$rc" = "$code"
-    test ! -s refused.c
-    [[ $message == *"$expected"* ]]
+    if [[ $rc != "$code" || -s refused.c || $message != *"$expected"* ]]; then
+        printf 'Expected %s (exit %s), got %s (exit %s)\n' "$expected" "$code" "$message" "$rc" >&2
+        return 1
+    fi
 }
 test_links() {
     local caller='#[total] fn run(x: u8) -> u8 { lib::plus(x) }'
@@ -86,7 +87,7 @@ C
 for cc in gcc clang; do
     "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic finite.c -o finite
     test_links
-    usage=$(./finite < chain.rt 2>&1)
+    usage=$(./finite < chain.rt 2>&1) || { echo "$usage" >&2; exit 1; }
     [[ "$usage" == *'peak call table bytes: 262144'* ]]
     ./finite --emit-c < calls.rt > calls.c
     "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic calls.c calls_oracle.c -o calls_test

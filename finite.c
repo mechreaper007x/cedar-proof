@@ -325,14 +325,10 @@ static void parse_function(void) {
     select_function(nfunctions);
     bool explicit_safety=module_safety;
     while(take("#")) {
-        bool module=take("!");
+        if(is("!")) invalid("late module attribute");
         need("[");
-        if(module && nfunctions!=first_local) invalid("late module attribute");
-        if(take("total") || take("never_panics")) {
-            explicit_safety=true;
-            if(module) module_safety=true;
-        }
-        else if(module || !take("inline")) unsupported("unsupported attribute");
+        if(take("total") || take("never_panics")) explicit_safety=true;
+        else if(!take("inline")) unsupported("unsupported attribute");
         need("]");
     }
     fn->module=current_module;
@@ -392,6 +388,21 @@ static void parse_file(FILE *src) {
     module_safety=false;
     p=input;
     next();
+    /* File attributes apply to this file alone, including when imports
+       precede its first function. Leave outer attributes for that item. */
+    while(is("#")) {
+        char *after_hash=p;
+        next();
+        if(!take("!")) {
+            strcpy(tok,"#");
+            p=after_hash;
+            break;
+        }
+        need("[");
+        if(!take("total") && !take("never_panics")) unsupported("unsupported attribute");
+        need("]");
+        module_safety=true;
+    }
     while(take("use")) {
         int target=qualified_function();
         for(int i=0;i<first_local;i++)

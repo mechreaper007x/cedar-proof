@@ -7,6 +7,7 @@ fn at_most(x: u8, y: u8) -> u8 ensures { result ≤ y } { helps::at_most(x,y) }
 pub fn bound(x: u8, y: u8) -> u8 ensures { result ≤ y } { at_most(x,y) }
 RT
 cat > linked.rt <<'RT'
+#![total]
 use bridge::bound;
 fn main(a: u8, b: u8) -> u8 ensures { result ≤ a × result ≤ b } { bound(a,b) }
 RT
