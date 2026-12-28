@@ -1,5 +1,22 @@
 set -euo pipefail
 ./cedar < examples/basic.antt
+surface_bool() {
+    printf '%s\n' 'data Bool : Type 0 where' '  yes no : Bool' \
+        'abbrev id : Bool → Bool' 'id x = x' 'abbrev answer : Bool' 'answer = id no'
+}
+[[ $(surface_bool | ./cedar --surface --nf answer) == no ]]
+if surface_bool | ./cedar; then exit 1; fi
+surface_reject() {
+    local rc=0
+    printf '%s\n' "$@" | ./cedar --surface 2>/dev/null || rc=$?
+    [[ $rc == 1 ]]
+}
+surface_reject 'data Bool : Type 0 where' '  yes yes : Bool'
+surface_reject 'data Bool : Type 0 where' '  yes no : Bool' 'abbrev bad : Bool → Bool' 'bad yes = no'
+surface_reject 'axiom postulate : Type 0'
+surface_reject 'data Bool : Type 0 where' '  yes no : Bool' 'abbrev bad : Path Bool yes no' 'bad = ⟨i⟩ yes'
+surface_reject 'abbrev bad : Type 0' 'bad = Type 0'
+surface_reject 'abbrev bad : Type 0' 'bad = _'
 # The opt-in record precedes the ordinary diagnostic and carries a rule.
 rc=0
 diag=$(printf '%s\n' 'T : Type 00' | ./cedar --diagnostic-tsv 2>&1) || rc=$?

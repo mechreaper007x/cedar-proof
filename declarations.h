@@ -509,10 +509,22 @@ static bool datatype(void) {
         indent=spaces;
         if(g->nctors>=CASES) fail("constructor limit");
         if(count==DEFINITIONS) fail("definition limit");
-        name(names[count]);
-        checking=g->nsorts==1 ? names[g->sorts[0]] : names[count];
-        for(unsigned j=0;j<g->nctors;j++)
-            if(!strcmp(names[g->ctors[j]],names[count])) fail_at("DuplicateDefinition",__func__,line,snames[0],"duplicate definition");
+        /* Resolve the shared signature before publishing any sibling.
+           Constructors share a telescope but have distinct global IDs. */
+        unsigned width=0;
+        do {
+            if(width>=CASES-g->nctors) fail("constructor limit");
+            if(width>=DEFINITIONS-count) fail("definition limit");
+            name(names[count+width]);
+            checking=g->nsorts==1 ? names[g->sorts[0]] : names[count+width];
+            for(unsigned j=0;j<g->nctors;j++)
+                if(!strcmp(names[g->ctors[j]],names[count+width]))
+                    fail_at("DuplicateDefinition",__func__,line,snames[0],"duplicate definition");
+            for(unsigned j=0;j<width;j++)
+                if(!strcmp(names[count+j],names[count+width]))
+                    fail_at("DuplicateDefinition",__func__,line,snames[0],"duplicate definition");
+            ++width;
+        } while(surface && identifier());
         need(":");
         Data *c=&data[count];
         c->first=0; c->owner=0; c->fields=0; c->cases=0;
@@ -703,19 +715,24 @@ static bool datatype(void) {
             if(formation(result,nparam+f,0)==LARGE) fail("wrong constructor result");
             c->owner=globals[g->sorts[owner_pos]];
             c->result=wrap_sort_levels_group(result,g,0);
-            unsigned ci=g->nctors++;
-            g->ctors[ci]=count;
-            g->ctor_owner[ci]=owner_pos;
             if(!os->cases) os->first=count;
-            ++os->cases;
+            for(unsigned j=0;j<width;j++) {
+                unsigned ci=g->nctors++;
+                g->ctors[ci]=count+j;
+                g->ctor_owner[ci]=owner_pos;
+            }
+            os->cases+=width;
         }
         Id ctor_ty=type;
         if(c->ndim) {
             Data *os=&data[t[c->owner].b];
             for(unsigned j=os->nparam;j;j--) ctor_ty=pi(os->paramtype[j-1],ctor_ty);
         }
-        globals[count]=node(CTOR,ctor_ty,count);
-        ++count;
+        for(unsigned j=0;j<width;j++) {
+            if(j) data[count+j]=*c;
+            globals[count+j]=node(CTOR,ctor_ty,count+j);
+        }
+        count+=width;
     }
     g->complete=true;
     lvlcount=savedLvl;

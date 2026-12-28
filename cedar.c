@@ -3,6 +3,7 @@ typedef char Name[64];
 static Name local[DEPTH],names[DEFINITIONS],sym_names[MAX_SYMS],tok;
 
 static unsigned count;
+static bool surface;
 static char buf[LINE], *pos;
 static bool is(const char *s) { return !strcmp(tok,s); }
 static bool letter(unsigned char c) { return isalpha(c) || c=='_'; }
@@ -1058,11 +1059,13 @@ int main(int argc,char **argv) {
         --argc;
         ++argv;
     }
+    surface=argc>1 && !strcmp(argv[1],"--surface");
+    if(surface) { --argc; ++argv; }
     bool stats=argc>1 && !strcmp(argv[1],"--stats");
     if(stats) { --argc; ++argv; }
     bool open=argc==2 && !strcmp(argv[1],"--allow-axioms");
     bool nf=argc==3 && !strcmp(argv[1],"--nf");
-    if(argc!=1 && !open && (!nf || stats)) fail("usage: cedar [--diagnostic-tsv] [--stats [--allow-axioms] | --allow-axioms | --nf name]");
+    if(argc!=1 && !open && (!nf || stats)) fail("usage: cedar [--diagnostic-tsv] [--surface] [--stats [--allow-axioms] | --allow-axioms | --nf name]");
     nondim_id=node(PRETYPE,0,0);
     init_prim();
     bool more=read_line();
@@ -1074,7 +1077,10 @@ int main(int argc,char **argv) {
         checking="";
         if(take("data")) { more=datatype(); continue; }
         if(take("record")) { more=record_decl(); continue; }
-        if(take("symbol")) {
+        bool transparent=surface && take("abbrev");
+        if(surface && !transparent && !is("axiom"))
+            fail("unsupported surface declaration");
+        if(!surface && take("symbol")) {
             if(sym_count>=MAX_SYMS) fail("symbol limit");
             unsigned id=sym_count;
             char *sname=sym_names[id];
@@ -1095,8 +1101,8 @@ int main(int argc,char **argv) {
             more=read_line();
             continue;
         }
-        bool is_sealed=take("sealed");
-        bool axiom=!is_sealed && take("axiom");
+        bool is_sealed=!surface && take("sealed");
+        bool axiom=!transparent && !is_sealed && take("axiom");
         if(axiom && !open) fail("assumptions disabled");
         if(!axiom && !is_sealed && count && is(names[count-1]) &&
            (t[globals[count-1]].k==PARAM || t[globals[count-1]].k==SEALED)) {
@@ -1143,7 +1149,15 @@ int main(int argc,char **argv) {
         unsigned n=0;
         while(!is("=")) {
             if(n>=DEPTH) fail("parameter limit");
-            name(local[n++]);
+            name(local[n]);
+            if(surface) {
+                for(unsigned i=0;i<count;i++)
+                    if(t[globals[i]].k==CTOR && !strcmp(names[i],local[n]))
+                        fail("constructor pattern needs clause elaboration");
+                for(unsigned i=0;i<n;i++)
+                    if(!strcmp(local[i],local[n])) fail("duplicate clause variable");
+            }
+            ++n;
         }
         need("=");
         Id body=expr(n,0);

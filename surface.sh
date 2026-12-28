@@ -1,4 +1,4 @@
-# Inventory only. A direct kernel check cannot establish surface semantics.
+# Track the explicit surface fragment separately from the core corpus.
 set -euo pipefail
 ulimit -c 0
 root=upstream/antt/fixtures/surface
@@ -25,7 +25,7 @@ while IFS= read -r -d '' path; do
         opts=()
         if [[ $expectation == accept-with-axioms ]]; then opts+=(--allow-axioms); fi
         rc=0
-        output=$(timeout 3 ./cedar --diagnostic-tsv "${opts[@]}" < "$path" 2>&1) || rc=$?
+        output=$(timeout 3 ./cedar --diagnostic-tsv --surface "${opts[@]}" < "$path" 2>&1) || rc=$?
         case $rc in
             0) if [[ $output == *'Conditional on '* ]]; then probe=conditional-core
                else probe=closed-core; fi ;;
