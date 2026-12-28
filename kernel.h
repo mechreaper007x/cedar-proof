@@ -1414,6 +1414,34 @@ static bool equal_tcoe_at(Id x,Id y,unsigned env,unsigned d) {
     Id source=build_sort_app(ha,sd,la,ps,ia);
     return equal_at(asa.b,bsa.b,source,env,d+1);
 }
+/* Cheap sufficient test for equality of checked terms. Unfold only
+   transparent monomorphic definitions. Compare their syntax under
+   binders without reducing applications, so shared computations never
+   have to be expanded just to establish reflexivity. A miss is unknown. */
+static bool same_unfolding(Id x,Id y,unsigned *remaining,unsigned d) {
+    if(x==y) return true;
+    if(!x || !y || !*remaining || d>=TRAVERSAL_LIMIT) return false;
+    --*remaining;
+    step(d);
+    Term a=t[x], b=t[y];
+    if(a.k==GLOBAL && !data[a.b].nlevel)
+        return same_unfolding(global_body[a.b],y,remaining,d+1);
+    if(b.k==GLOBAL && !data[b.b].nlevel)
+        return same_unfolding(x,global_body[b.b],remaining,d+1);
+    if(a.k!=b.k) return false;
+    switch(a.k) {
+    case VAR: case U: return a.a==b.a;
+    case APP: case PI:
+        return same_unfolding(a.a,b.a,remaining,d+1)
+            && same_unfolding(a.b,b.b,remaining,d+1);
+    case LAM:
+        return (a.a&3u)==(b.a&3u) && (a.a&3u)!=DOM_PROOF
+            && same_unfolding(a.b,b.b,remaining,d+1);
+    case ELIM:
+        return a.b==b.b && same_unfolding(a.a,b.a,remaining,d+1);
+    default: return false;
+    }
+}
 /* Type-directed definitional equality: both x and y must inhabit ty at
    (env, ctx). Checks unit/record/function eta BEFORE normalizing x or y,
    then decomposes matching neutral spines before untyped fallback. */
@@ -1423,6 +1451,10 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
     if(!x || !y) return false;
     Id mark=used;
     bool ok=false;
+    if(t[x].k==GLOBAL || t[y].k==GLOBAL) {
+        unsigned remaining=2048;
+        if(same_unfolding(x,y,&remaining,d+1)) return true;
+    }
     /* Simplify path endpoints before a transport expands into a box.
        Its principal would otherwise be buried in every generated tube. */
     if(t[x].k==COE) {
