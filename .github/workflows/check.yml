@@ -30,6 +30,7 @@ jobs:
             unresolved.tsv
             diagnostics.tsv
             metrics.tsv
+            surface.tsv
             programs.tsv
             normal.tsv
             generated.c

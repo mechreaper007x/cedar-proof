@@ -2,6 +2,10 @@
 
 **Working branch** [agent/cedar-handoff](https://github.com/mechreaper007x/cedar-proof/tree/agent/cedar-handoff)
 
+## Resource and surface work
+
+[Scope-aware traversal](https://github.com/mechreaper007x/cedar-proof/actions/runs/52352382101) took 24,674,582 charged steps across the 1,114 successful inputs, down from 27,850,034 in the [packed arena run](https://github.com/mechreaper007x/cedar-proof/actions/runs/52352033680). This count measures kernel work, not elapsed time. All 2,291 outcomes are pinned. Keep surface.tsv probes separate from those outcomes. A full surface result needs name resolution, elaboration and replay plus the expected declaration, assumptions and normal form where specified.
+
 ## Kernel checkpoint at 50bc79f
 
 [Bounded verification](https://github.com/mechreaper007x/cedar-proof/actions/runs/52351187468) recorded 2,291 confirmed core outcomes, including all 1,114 valid fixtures and 1,177 matching rejection diagnostics. All 92 checked normal forms matched. The current program compiler remains limited to a small finite fragment.

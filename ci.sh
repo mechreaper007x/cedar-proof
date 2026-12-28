@@ -160,6 +160,7 @@ bash upstream.sh
 bash programs.sh
 bash corpus.sh
 bash normal.sh
+bash surface.sh
 awk -F '\t' '
   NR==FNR {
     if (NF!=2 || $2 in expected) {
