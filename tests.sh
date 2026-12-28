@@ -54,14 +54,17 @@ implicit_output=$(implicit_surface | ./cedar --diagnostic-tsv --surface --nf ans
 [[ $implicit_output == *'s z'* ]]
 infix_surface() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
-        'infixl 6 ◌+◌' 'infixr 7 ◌*◌' \
+        'infixl 6 ◌+◌ ◌++◌' 'infixr 7 ◌*◌' \
         'abbrev ◌+◌ : N → N → N' '◌+◌ x y = s x' \
+        'abbrev ◌++◌ : N → N → N' '◌++◌ x y = s x' \
         'abbrev ◌*◌ : N → N → N' '◌*◌ x y = s x' \
         'abbrev left_chain : N' 'left_chain = z + z + z' \
+        'abbrev multi_chain : N' 'multi_chain = z ++ z ++ z' \
         'abbrev right_chain : N' 'right_chain = z * z * z' \
         'abbrev precedence : N' 'precedence = z + z * z'
 }
 [[ $(infix_surface | ./cedar --surface --nf left_chain) == 's (s z)' ]]
+[[ $(infix_surface | ./cedar --surface --nf multi_chain) == 's (s z)' ]]
 [[ $(infix_surface | ./cedar --surface --nf right_chain) == 's z' ]]
 [[ $(infix_surface | ./cedar --surface --nf precedence) == 's z' ]]
 if printf '%s\n' 'infixl 21 ◌+◌' | ./cedar --surface 2>/dev/null; then exit 1; fi
