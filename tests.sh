@@ -1,5 +1,13 @@
 set -euo pipefail
 ./cedar < examples/basic.antt
+# Exercise the deepest accepted terms under GCC, Clang and sanitizers.
+./cedar --allow-axioms < upstream/antt/fixtures/accept/core/ACodomainThatNamesManyArgumentsTwin.core.antt
+./cedar --allow-axioms < upstream/antt/fixtures/accept/cubical/ADiagonalDoesNotCaptureALaterEquationTwin.core.antt
+./cedar --allow-axioms < upstream/antt/fixtures/accept/kan-data/AFieldThatNamesManyParametersIsComposedByHcomTwin.core.antt
+./cedar < upstream/antt/fixtures/accept/core/Church.core.antt
+./cedar < upstream/antt/fixtures/accept/evaluation/AClosureOverHundredsOfVariablesKeepsEachTwin.core.antt
+./cedar < upstream/antt/fixtures/accept/evaluation/ALongComparisonDiffersAtItsEndTwin.core.antt
+./cedar < upstream/antt/fixtures/accept/evaluation/AWideClosureIsMadeWhileItsVariablesAre.core.antt
 # Run both sides of the face-sensitive examples under each compiler and sanitizers.
 for stem in BoxesDifferUnderTheSecondClauseOfASide AnEquationOutlivesItsDimensionAtACoercion; do
   ./cedar < "upstream/antt/fixtures/accept/universe/${stem}Twin.core.antt"

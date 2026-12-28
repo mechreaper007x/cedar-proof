@@ -1996,3 +1996,15 @@ matched-sort-error	upstream/antt/fixtures/reject/signatures/ParameterIsALine.cor
 matched-sort-error	upstream/antt/fixtures/reject/signatures/ParameterIsALineOfTypes.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/evaluation/PremisesReadOnAFaceAreMadeThere.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/theory/G8AtAnIndexedFamilyWithTwoFacesThatAreFields.core.antt
+conditional-positive	upstream/antt/fixtures/accept/core/ACodomainThatNamesManyArgumentsTwin.core.antt
+conditional-positive	upstream/antt/fixtures/accept/cubical/ADiagonalDoesNotCaptureALaterEquationTwin.core.antt
+conditional-positive	upstream/antt/fixtures/accept/kan-data/AFieldThatNamesManyParametersIsComposedByHcomTwin.core.antt
+matched-boundary-error	upstream/antt/fixtures/reject/evaluation/AClosureOverHundredsOfVariablesKeepsEach.core.antt
+matched-type-error	upstream/antt/fixtures/reject/core/ACodomainThatNamesManyArguments.core.antt
+matched-type-error	upstream/antt/fixtures/reject/cubical/ADiagonalDoesNotCaptureALaterEquation.core.antt
+matched-type-error	upstream/antt/fixtures/reject/cubical/ATermTypedUnderOneOuterFaceAlone.core.antt
+matched-type-error	upstream/antt/fixtures/reject/kan-data/AFieldThatNamesManyParametersIsComposedByHcom.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/core/Church.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/evaluation/AClosureOverHundredsOfVariablesKeepsEachTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/evaluation/ALongComparisonDiffersAtItsEndTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/evaluation/AWideClosureIsMadeWhileItsVariablesAre.core.antt

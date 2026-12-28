@@ -22,5 +22,5 @@ while IFS=$'\t' read -r path outcome diagnostic; do
     fi
 done < compatibility.tsv
 echo "Normal forms matched $matches, failed $failures"
-test "$matches" -ge 91
+test "$matches" -ge 92
 test "$failures" -eq 0

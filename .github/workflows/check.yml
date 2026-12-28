@@ -27,6 +27,7 @@ jobs:
           name: compatibility
           path: |
             compatibility.tsv
+            unresolved.tsv
             programs.tsv
             normal.tsv
             generated.c
