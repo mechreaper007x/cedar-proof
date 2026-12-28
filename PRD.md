@@ -9,7 +9,7 @@
 - Product formation, lambda checking and application inference use loops for long telescopes and spines. A proof binder still checks each live clause. Keep the paired context and field limit controls when changing stack usage.
 - The equality shortcut unfolds only transparent monomorphic definitions and compares syntax with a bounded budget. A miss returns to typed comparison. Keep both the long comparison and the small differing-argument control.
 - Use unresolved.tsv to investigate the 192 unconfirmed rejections. Keep timeouts, resource failures and generic refusals separate from matching diagnostics. Compare the declaration name as well as the judgment.
-- The next compiler milestone needs a distinction between unsupported syntax and invalid programs in programs.tsv. The current sweep recorded two verified fragments, one safety-only result and 1,242 unsupported or invalid inputs.
+- The program survey separates unsupported features, invalid fragment inputs, resource limits and unclassified refusals. Investigate the unclassified cases before extending the grammar. Every new construct needs positive and negative controls plus a comparison against an independent oracle for emitted C.
 
 **Earlier implementation snapshot** [ed91b43](https://github.com/mechreaper007x/cedar-proof/commit/ed91b438877ef7035ea220c5369ee5f061cc49a5)
 

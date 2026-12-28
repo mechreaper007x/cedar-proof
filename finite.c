@@ -19,10 +19,16 @@ static Type result;
 static struct { char name[64]; Type type; bool mut; int before,now; } params[PARAMS];
 static char input[65536],tok[64],*p;
 
-static _Noreturn void die(const char *why) {
-    fprintf(stderr,"rejected: %s near '%s'\n",why,tok);
+/* Keep the command-line failure status stable. A parser miss alone
+   cannot establish that a source file is invalid in the full language. */
+static _Noreturn void refuse(const char *kind,const char *why) {
+    fprintf(stderr,"%s: %s near '%s'\n",kind,why,tok);
     exit(1);
 }
+static _Noreturn void die(const char *why) { refuse("unclassified",why); }
+static _Noreturn void unsupported(const char *why) { refuse("unsupported",why); }
+static _Noreturn void exhausted(const char *why) { refuse("limit",why); }
+static _Noreturn void invalid(const char *why) { refuse("invalid-fragment",why); }
 static _Noreturn void witness(const char *why) {
     fprintf(stderr,"counterexample: %s",why);
     for(int i=0;i<nargs;i++) fprintf(stderr," %s=%d",params[i].name,params[i].before);
@@ -49,15 +55,17 @@ static void next(void) {
         if(start==p) p++;
     }
     size_t n=(size_t)(p-start);
-    if(n>=sizeof tok) die("token too long");
+    if(n>=sizeof tok) exhausted("token too long");
     memcpy(tok,start,n);
     tok[n]=0;
 }
 static bool take(const char *s) { if(!is(s)) return false; next(); return true; }
 static void need(const char *s) { if(!take(s)) die(s); }
-static void enter(void) { if(++depth>MAX_DEPTH) die("nested expression limit"); }
+static void enter(void) { if(++depth>MAX_DEPTH) exhausted("nested expression limit"); }
 static Type scalar(void) {
     if(take("bool")) return BOOL;
+    if(is("u16") || is("u32") || is("u64") || is("usize") ||
+       is("i8") || is("i16") || is("i32") || is("i64")) unsupported("scalar type");
     need("u8");
     return BYTE;
 }
@@ -70,23 +78,23 @@ static int lookup(void) {
     die("unknown parameter");
 }
 static int make(Op op,Type type,int a,int b,int c) {
-    if(++size>=MAX_TERMS) die("term limit");
+    if(++size>=MAX_TERMS) exhausted("term limit");
     int d=1;
     if(op>=ADD) {
         if(op!=SET) d=ast[a].depth+1;
         if(ast[b].depth>=d) d=ast[b].depth+1;
         if(ast[c].depth>=d) d=ast[c].depth+1;
     }
-    if(d>MAX_DEPTH) die("expression depth");
+    if(d>MAX_DEPTH) exhausted("expression depth");
     ast[size]=(Node){op,type,a,b,c,d};
     return size;
 }
-static void expect(int id,Type t) { if(ast[id].type!=t) die("type mismatch"); }
+static void expect(int id,Type t) { if(ast[id].type!=t) invalid("type mismatch"); }
 static int binary(Op op,int a,int b,bool spec) {
     Type ty=ast[a].type;
     expect(b,ty);
     if(op==AND || op==OR || op==IMPL) expect(a,spec ? PROP : BOOL);
-    else if(op==EQ) { if(ty==PROP) die("unsupported equality"); }
+    else if(op==EQ) { if(ty==PROP) unsupported("unsupported equality"); }
     else expect(a,BYTE);
     return make(op,op==ADD || op==SUB ? BYTE : (spec ? PROP : BOOL),a,b,0);
 }
@@ -121,7 +129,7 @@ static int primary(enum Mode m) {
     int i=lookup();
     Op op=CUR;
     if(m==CODE) {
-        if(deref!=params[i].mut) die("reference mismatch");
+        if(deref!=params[i].mut) invalid("reference mismatch");
     } else if(params[i].mut) {
         need(".");
         if(take("old")) op=OLD;
@@ -156,7 +164,7 @@ static int statements(void) {
         char *save=p;
         next();
         int i=lookup();
-        if(!params[i].mut) die("expected exclusive reference");
+        if(!params[i].mut) invalid("expected exclusive reference");
         if(is("=")||is("+=")||is("-=")) {
             Op op=is("=") ? SET : is("+=") ? ADD : SUB;
             next();
@@ -199,26 +207,31 @@ static unsigned parse(void) {
         bool module=take("!");
         need("[");
         if(take("total") || take("never_panics")) explicit_safety=true;
-        else if(module || !take("inline")) die("unsupported attribute");
+        else if(module || !take("inline")) unsupported("unsupported attribute");
         need("]");
     }
     take("pub");
+    if(is("use") || is("trait") || is("mod") || is("const") || is("struct") ||
+       is("macro_rules") || is("ghost") || is("unsafe") || is("asm") ||
+       is("enum") || is("impl") || is("type") || is("extern"))
+        unsupported("top-level item");
     need("fn");
     ident();
     next();
+    if(is("<")) unsupported("generic function");
     need("(");
     unsigned states=1;
     if(!is(")")) for(;;) {
-        if(nargs==PARAMS) die("parameter limit");
+        if(nargs==PARAMS) exhausted("parameter limit");
         ident();
-        for(int i=0;i<nargs;i++) if(is(params[i].name)) die("duplicate parameter");
+        for(int i=0;i<nargs;i++) if(is(params[i].name)) invalid("duplicate parameter");
         strcpy(params[nargs].name,tok);
         next();
         need(":");
         if(take("&")) { need("mut"); params[nargs].mut=true; }
         params[nargs].type=scalar();
         states*=params[nargs].type==BYTE ? 256u : 2u;
-        if(states>MAX_STATES) die("state space too large");
+        if(states>MAX_STATES) exhausted("state space too large");
         nargs++;
         if(!take(",")) break;
     }
@@ -228,7 +241,7 @@ static unsigned parse(void) {
     if(take("requires")) pre=clause(PRE);
     if(take("ensures")) post=clause(POST);
     else {
-        if(!explicit_safety) die("no supported specification");
+        if(!explicit_safety) unsupported("no supported specification");
         safety_only=true;
         post=make(NUM,PROP,1,0,0);
     }

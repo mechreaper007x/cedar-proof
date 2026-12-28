@@ -69,4 +69,6 @@ programs.tsv inventories individual upstream test files without linking crates. 
 
 The generated code uses straight-line statements, branches and local state instead of output tables. On success it commits updates to writable slots. It cannot certify the JavaScript service or its concurrency model. The upstream.sh checks build two original main functions and at_most with both native compilers. For at_most, the comparison covers all 65,536 byte pairs. The claims/never_panics example provides a safety claim only.
 
-CI publishes compatibility.tsv, normal.tsv, programs.tsv and generated.c together. Counts in the job summary describe this pinned corpus. There is no automatic waiver for a time limit, an unsupported operation or a mismatched outcome.
+A finite compiler refusal exits with status 1. The survey distinguishes unsupported features, resource limits, errors in the finite fragment and unclassified parser failures. A counterexample exits with status 2. CI checks that refusals and counterexamples leave the generated C file empty.
+
+CI publishes compatibility.tsv, unresolved.tsv, normal.tsv, programs.tsv and generated.c together. Counts in the job summary describe this pinned corpus. There is no automatic waiver for a time limit, an unsupported operation or a mismatched outcome.

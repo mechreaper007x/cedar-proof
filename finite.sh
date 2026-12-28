@@ -1,6 +1,18 @@
 set -euo pipefail
+expect_refusal() {
+    local kind=$1 input=$2 rc=0 message
+    message=$(printf '%s\n' "$input" | ./finite --emit-c 2>&1 > refused.c) || rc=$?
+    test "$rc" = 1
+    test ! -s refused.c
+    [[ $message == "$kind:"* ]]
+}
 for cc in gcc clang; do
     "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic finite.c -o finite
+    expect_refusal unsupported 'use other::claim;'
+    expect_refusal unsupported 'fn id<T>(a: T) -> T { a }'
+    expect_refusal invalid-fragment '#[total] fn f(x: bool, x: u8) -> u8 { x }'
+    expect_refusal limit '#[total] fn f(a: u8, b: u8, c: u8) -> u8 { a }'
+    expect_refusal unclassified 'fn ('
     ./finite --emit-c < examples/dispatch.rt > generated.c
     wc -c generated.c
     test "$(wc -c < generated.c)" -lt 8192

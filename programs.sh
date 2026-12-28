@@ -9,7 +9,13 @@ while IFS= read -r -d '' path; do
     case "$code" in
         0) result=verified-fragment
            if [[ "$message" == *"safety only:"* ]]; then result=safety-only; fi ;;
-        1) result=unsupported-or-invalid ;;
+        1) case "$message" in
+               unsupported:*) result=unsupported ;;
+               limit:*) result=resource-limit ;;
+               invalid-fragment:*) result=invalid-fragment ;;
+               unclassified:*) result=unclassified ;;
+               *) result=execution-failure ;;
+           esac ;;
         2) result=counterexample ;;
         *) result=execution-failure ;;
     esac
