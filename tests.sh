@@ -53,6 +53,9 @@ kernel_diagnostic sealed/ABoundWithADisjunction 'invalid seal' υc
 kernel_diagnostic sealed/ASymbolDeclaredTwice 'duplicate definition' υa
 kernel_diagnostic indexed-families/TcoeIndexArity 'tcoe index arity mismatch'
 kernel_diagnostic indexed-families/TcoeWithAnIndexTooMany 'tcoe index arity mismatch'
+kernel_diagnostic cubical/OutSOfSomethingInNoSubtype 'expected subtype'
+kernel_diagnostic cubical/SubtypeElementAgainstADataType 'expected subtype'
+kernel_diagnostic theory/X1ElemAComponentAtTheOtherFacesForm 'expected subtype' claim
 kernel_diagnostic universe/BoxExtraSide 'box annotation mismatch'
 kernel_diagnostic universe/VinAnnotationOtherEquiv 'vin annotation mismatch'
 # Run both sides of the face-sensitive examples under each compiler and sanitizers.

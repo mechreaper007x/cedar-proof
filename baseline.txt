@@ -2139,3 +2139,8 @@ matched-type-error	upstream/antt/fixtures/reject/core/LevelsThatDifferBy32Bits.c
 matched-type-error	upstream/antt/fixtures/reject/core/LevelsThatDifferBy32BitsOverAParameter.core.antt
 matched-type-error	upstream/antt/fixtures/reject/core/LevelsThatDifferInTheirHighBits.core.antt
 matched-type-error	upstream/antt/fixtures/reject/core/LevelsOf33And32Bits.core.antt
+matched-type-error	upstream/antt/fixtures/reject/theory/X1ElemAComponentAtTheOtherFacesForm.core.antt
+matched-type-error	upstream/antt/fixtures/reject/cubical/OutSOfSomethingInNoSubtype.core.antt
+matched-type-error	upstream/antt/fixtures/reject/cubical/SubtypeElementAgainstADataType.core.antt
+matched-type-error	upstream/antt/fixtures/reject/cubical/OutSOfWhatIsInNoSubtype.core.antt
+matched-type-error	upstream/antt/fixtures/reject/sealed/OutSOfAReferenceToASealedConstant.core.antt

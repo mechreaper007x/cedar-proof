@@ -14,8 +14,8 @@ int main(void) {
        substitution after a shift larger than one 32-bit word. */
     Offset wide=UINT64_C(1)<<32;
     unsigned atom=fresh_level_atom(), value=level_const(7);
-    unsigned base=level_var(atom), high=level_shift(base,wide);
-    if(level_leq(high,base) || !level_leq(base,high)) return 5;
+    unsigned low=level_var(atom), high=level_shift(low,wide);
+    if(level_leq(high,low) || !level_leq(low,high)) return 5;
     if(level_subst(high,&atom,&value,1)!=level_const(wide+7)) return 6;
     if(level_join(high,level_const(wide))!=high) return 7;
     if(level_shift(level_const(wide),1)!=level_const(wide+1)) return 8;

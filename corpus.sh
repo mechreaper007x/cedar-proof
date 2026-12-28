@@ -137,7 +137,8 @@ while IFS= read -r -d '' path; do
                 '-- expect: reject [IndexMismatch] '*)
                     if [[ $message == *": constructor index mismatch [$target]" || $message == *": tcoe index arity mismatch [$target]" ]]; then result=matched-index-error; fi ;;
                 '-- expect: reject [TypeMismatch] '*)
-                    if [[ $message == *": type mismatch [$target]" ]]; then result=matched-type-error; fi ;;
+                    # in_s checks against a subtype and out_s requires one as its argument.
+                    if [[ $message == *": type mismatch [$target]" || $message == *": expected subtype [$target]" ]]; then result=matched-type-error; fi ;;
                 '-- expect: reject [BoundaryMismatch] '*)
                     case "$message" in
                         *": path boundary mismatch [$target]"|*": hcom cap mismatch [$target]"|*": hcom tube mismatch [$target]"|*": system mismatch [$target]"|*": system type mismatch [$target]")
