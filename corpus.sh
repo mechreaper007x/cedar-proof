@@ -55,6 +55,10 @@ while IFS= read -r -d '' path; do
                         *": expected function type [$target]"|*": wrong binder sort [$target]" )
                             result=matched-function-error ;;
                     esac ;;
+                '-- expect: reject [ExpectedVType] '*)
+                    if [[ $message == *": expected V type [$target]" ]]; then result=matched-vtype-error; fi ;;
+                '-- expect: reject [ExpectedComposite] '*)
+                    if [[ $message == *": expected composite type [$target]" ]]; then result=matched-composite-error; fi ;;
                 '-- expect: reject [AnnotationMismatch] '*)
                     case "$message" in
                         *": box annotation mismatch [$target]"|*": vin annotation mismatch [$target]" )

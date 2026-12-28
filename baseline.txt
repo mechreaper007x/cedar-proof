@@ -2111,3 +2111,8 @@ matched-function-error	upstream/antt/fixtures/reject/cubical/ProofLambdaAgainstA
 matched-function-error	upstream/antt/fixtures/reject/cubical/ALambdaOverADimensionAtAFunctionType.core.antt
 matched-function-error	upstream/antt/fixtures/reject/cubical/LambdaAgainstAFunctionOnProofs.core.antt
 matched-function-error	upstream/antt/fixtures/reject/cubical/ALambdaOverACofibrationAtAFunctionType.core.antt
+matched-vtype-error	upstream/antt/fixtures/reject/universe/AVinAtAVariableAgainstNoVType.core.antt
+matched-vtype-error	upstream/antt/fixtures/reject/universe/AVinAgainstADefinitionThatIsAVType.core.antt
+matched-vtype-error	upstream/antt/fixtures/reject/universe/AVinAtAnEndAgainstAVType.core.antt
+matched-composite-error	upstream/antt/fixtures/reject/universe/ABoxAtACompositeTypeOfOtherEnds.core.antt
+matched-composite-error	upstream/antt/fixtures/reject/universe/AnOpenBoxAtNoCompositeType.core.antt

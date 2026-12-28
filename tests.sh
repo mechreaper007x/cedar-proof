@@ -41,6 +41,12 @@ kernel_diagnostic() {
 }
 ./cedar < upstream/antt/fixtures/accept/cubical/ProofLambdaAgainstAFunctionOnTermsTwin.core.antt
 kernel_diagnostic cubical/ProofLambdaAgainstAFunctionOnTerms 'wrong binder sort'
+./cedar < upstream/antt/fixtures/accept/universe/ABoxAtTheTypeThatItCarries.core.antt
+./cedar < upstream/antt/fixtures/accept/universe/AVinAtTheTypeThatItCarries.core.antt
+kernel_diagnostic universe/ABoxWhoseEndsMeetAtAnotherType 'type mismatch'
+kernel_diagnostic universe/ABoxAtACompositeTypeOfOtherEnds 'expected composite type'
+kernel_diagnostic universe/AVinAtAnEndAgainstAVType 'expected V type'
+kernel_diagnostic universe/AVinAtAnEndAgainstNoVType 'type mismatch'
 kernel_diagnostic universe/BoxExtraSide 'box annotation mismatch'
 kernel_diagnostic universe/VinAnnotationOtherEquiv 'vin annotation mismatch'
 # Run both sides of the face-sensitive examples under each compiler and sanitizers.

@@ -2186,7 +2186,17 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         Id r=ra.a, A=ra.b, B=b_eu.a, ev=e_uv.a, u=uv.a, v=uv.b;
         Id Vin=make_vtype(r,A,B,ev);
         (void)universe(Vin,env,d+1);
-        if(!equal_type(Vin,V,env,d+1)) fail("vin annotation mismatch");
+        if(!equal_type(Vin,V,env,d+1)) {
+            /* Compare the computed goal with the written dimension,
+               even if the introduction itself computes at an end. */
+            if(t[V].k==VTYPE) {
+                if(cof_dims_equal(&cur_cof,r,t[t[V].a].a,env)) fail("vin annotation mismatch");
+                fail("expected V type");
+            }
+            if(cof_dims_equal(&cur_cof,r,node(POINT,0,0),env) ||
+               cof_dims_equal(&cur_cof,r,node(POINT,1,0),env)) fail("type mismatch");
+            fail("expected V type");
+        }
         check(v,B,env,d+1);
         unsigned cmark=cof_used;
         CofCtx saved_cof=cur_cof;
@@ -2217,7 +2227,19 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         }
         Id F_box=make_hcom(rs.a,rs.b,node(U,lvl,0),hsys,A);
         (void)universe(F_box,env,d+1);
-        if(!equal_type(F_box,F,env,d+1)) fail("box annotation mismatch");
+        if(!equal_type(F_box,F,env,d+1)) {
+            if(t[F].k==HCOM) {
+                Term ends=t[t[F].a];
+                if(cof_dims_equal(&cur_cof,rs.a,ends.a,env) &&
+                   cof_dims_equal(&cur_cof,rs.b,ends.b,env)) fail("box annotation mismatch");
+            }
+            /* A diagonal or a holding tube computes the carried type.
+               Its reduct may itself be another composite. */
+            if(cof_dims_equal(&cur_cof,rs.a,rs.b,env)) fail("type mismatch");
+            for(Id cur=bsys;cur;cur=t[cur].b)
+                if(cof_entails(&cur_cof,t[t[cur].a].a,env)) fail("type mismatch");
+            fail("expected composite type");
+        }
         check(u0,A,env,d+1);
         CofCtx saved_cof=cur_cof;
         Id prev_phi[MAX_DNF], prev_u[MAX_DNF];
