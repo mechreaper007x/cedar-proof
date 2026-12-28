@@ -86,6 +86,7 @@ while IFS= read -r -d '' path; do
                     esac ;;
                 '-- expect: reject [IllSorted] '*)
                     case "$message" in
+                        *": cofibration symbol used as a term [$target]"|\
                         *": pretype used as field type [$target]"|*": pretype used as index type [$target]"|\
                         *": dimension parameter type [$target]"|*": dimension index type [$target]"|\
                         *": pretype used as a term [$target]"|*": expected dimension [$target]"|*": expected term variable [$target]"|*": expected a type [$target]"|*": expected cofibration [$target]")

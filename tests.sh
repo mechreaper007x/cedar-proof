@@ -56,6 +56,11 @@ kernel_diagnostic indexed-families/TcoeWithAnIndexTooMany 'tcoe index arity mism
 kernel_diagnostic cubical/OutSOfSomethingInNoSubtype 'expected subtype'
 kernel_diagnostic cubical/SubtypeElementAgainstADataType 'expected subtype'
 kernel_diagnostic theory/X1ElemAComponentAtTheOtherFacesForm 'expected subtype' claim
+./cedar < upstream/antt/fixtures/accept/cubical/UniverseHoldsALineTwin.core.antt
+kernel_diagnostic cubical/UniverseHoldsALine 'pretype used as a term'
+kernel_diagnostic cubical/DeadTubeHoldsSubtypeLive 'pretype used as a term' t
+kernel_diagnostic cubical/DeadTubeHoldsPartialTypeLive 'pretype used as a term' t
+kernel_diagnostic sealed/ASymbolUsedAsATerm 'cofibration symbol used as a term' claim
 kernel_diagnostic universe/BoxExtraSide 'box annotation mismatch'
 kernel_diagnostic universe/VinAnnotationOtherEquiv 'vin annotation mismatch'
 # Run both sides of the face-sensitive examples under each compiler and sanitizers.

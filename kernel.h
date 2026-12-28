@@ -2402,8 +2402,14 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
             if(!cof_entails(&cur_cof,t[he].a,env)) fail("cofibration not entailed");
             return;
         }
-        if(!equal_type(infer(x,env,d+1),expected,env,d+1))
+        Id actual=infer(x,env,d+1);
+        if(!equal_type(actual,expected,env,d+1)) {
+            /* A pretype may occur in formation judgments, but cannot
+               serve as an element of a universe or an ordinary term. */
+            if(t[actual].k==PRETYPE) fail("pretype used as a term");
+            if(t[x].k==SYM) fail("cofibration symbol used as a term");
             fail(plain_constructor ? "expected data type" : "type mismatch");
+        }
     }
 }
 static void check_ext_cof(Id phi,unsigned arity,unsigned d) {
