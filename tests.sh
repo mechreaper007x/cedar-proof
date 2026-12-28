@@ -55,7 +55,7 @@ implicit_output=$(implicit_surface | ./cedar --diagnostic-tsv --surface --nf ans
 infix_surface() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'infixl 6 ◌+◌ ◌++◌' 'infixr 7 ◌*◌' \
-        'abbrev ◌+◌ : N → N → N' '◌+◌ x y = s x' \
+        'abbrev ◌+◌ : N → N → N' 'x + y = s x' \
         'abbrev ◌++◌ : N → N → N' '◌++◌ x y = s x' \
         'abbrev ◌*◌ : N → N → N' '◌*◌ x y = s x' \
         'abbrev left_chain : N' 'left_chain = z + z + z' \

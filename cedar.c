@@ -40,6 +40,7 @@ typedef struct {
 } SurfaceFixity;
 static SurfaceFixity surface_fixities[64];
 static unsigned surface_fixity_count;
+static bool surface_infix_lhs;
 static bool operator_name_text(const char *s) {
     size_t n=strlen(s);
     return n>6 && !strncmp(s,"◌",3) && !strcmp(s+n-3,"◌");
@@ -59,6 +60,11 @@ static int surface_fixity(const char *token) {
 }
 static bool declared_infix_token(const char *token) {
     return surface && surface_fixity(token)>=0;
+}
+static int surface_fixity_for_name(const char *name) {
+    for(unsigned i=0;i<surface_fixity_count;i++)
+        if(!strcmp(surface_fixities[i].name,name)) return (int)i;
+    return -1;
 }
 static bool surface_operator_at(const char *p,size_t *length) {
     size_t best=0;
@@ -1301,11 +1307,16 @@ int main(int argc,char **argv) {
         }
         if(!read_line() || buf[0]==' ') parse_error("missing definition");
         Id guard=surface ? surface_guard(transparent) : 0;
-        Name defn;
-        name(defn);
-        if(strcmp(defn,names[count])) fail("unexpected token");
+        bool infix_lhs=surface && surface_fixity_for_name(names[count])>=0 && !is(names[count]);
+        if(!infix_lhs) {
+            Name defn;
+            name(defn);
+            if(strcmp(defn,names[count])) fail("unexpected token");
+        }
+        surface_infix_lhs=infix_lhs;
         Id body;
         if(surface) body=surface_clause(type);
+        surface_infix_lhs=false;
         else {
             unsigned n=0;
             while(!is("=")) {

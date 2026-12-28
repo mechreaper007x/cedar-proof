@@ -64,9 +64,11 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g) {
     for(unsigned row=0;row<g->nctors;row++) {
         if(row) {
             if(!read_line() || buf[0]==' ') fail("missing constructor clause");
-            Name fn;
-            name(fn);
-            if(strcmp(fn,names[count])) fail("missing constructor clause");
+            if(!surface_infix_lhs) {
+                Name fn;
+                name(fn);
+                if(strcmp(fn,names[count])) fail("missing constructor clause");
+            }
         }
         bool paren=take("(");
         Name key;
@@ -91,6 +93,12 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g) {
             ++n;
         }
         if(paren) need(")");
+        if(surface_infix_lhs) {
+            int op=surface_fixity_for_name(names[count]);
+            if(op<0 || !is(surface_fixities[op].token))
+                fail("missing infix operator in clause");
+            next();
+        }
         /* The motive includes the remaining telescope. The induction
            hypothesis therefore accepts the same trailing arguments as
            the function. Only ordinary term binders are supported here. */
@@ -140,7 +148,7 @@ static Id surface_clause(Id expected) {
         }
     }
     Id domains[DEPTH];
-    unsigned n=0;
+    unsigned n=0, visible=0;
     for(;;) {
         if(is("=") && t[expected].k!=PI) break;
         Term p=t[expected];
@@ -153,6 +161,12 @@ static Id surface_clause(Id expected) {
         if(sort==DOM_PROOF) local[n][0]=0;
         else pattern_variable(n);
         if(implicit) need("}");
+        if(surface_infix_lhs && sort==DOM_TERM && !implicit && visible++==0) {
+            int op=surface_fixity_for_name(names[count]);
+            if(op<0 || !is(surface_fixities[op].token))
+                fail("missing infix operator in clause");
+            next();
+        }
         ++n;
         expected=p.b;
     }
