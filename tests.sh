@@ -1,5 +1,15 @@
 set -euo pipefail
 ./cedar < examples/basic.antt
+./cedar --surface --nf answer <<'ANTT'
+pub data Bit : Type 0 where
+  pub off on : Bit
+pub record Pair : Type 0 where
+  pub first : Bit
+  pub second : Bit
+pub abbrev answer : Bit
+answer = on
+ANTT
+if printf '%s\n' 'pub mod A where' '  abbrev x : Type 0' '  x = Type 0' | ./cedar --surface 2>/dev/null; then exit 1; fi
 surface_bool() {
     printf '%s\n' 'data Bool : Type 0 where' '  yes no : Bool' \
         'abbrev id : Bool → Bool' 'id x = x' 'abbrev answer : Bool' 'answer = id no'

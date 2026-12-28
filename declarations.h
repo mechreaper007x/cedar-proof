@@ -511,6 +511,7 @@ static bool datatype(void) {
         size_t spaces=strspn(buf," ");
         if(indent && spaces!=indent) parse_error("inconsistent constructor indentation");
         indent=spaces;
+        if(surface) (void)take("pub");
         if(g->nctors>=CASES) fail("constructor limit");
         if(count==DEFINITIONS) fail("definition limit");
         /* Resolve the shared signature before publishing any sibling.
@@ -803,6 +804,7 @@ static bool record_decl(void) {
         size_t spaces=strspn(buf," ");
         if(indent && spaces!=indent) fail("inconsistent field indentation");
         indent=spaces;
+        if(surface) (void)take("pub");
         if(s->fields==MEMBER_LIMIT) fail("field limit");
         Name field;
         name(field);

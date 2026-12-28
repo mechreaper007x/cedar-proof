@@ -1089,10 +1089,11 @@ int main(int argc,char **argv) {
         cof_init(&cur_cof,0);
         if(buf[0]==' ') parse_error("unexpected indentation");
         checking="";
+        if(surface) (void)take("pub");
         if(take("data")) { more=datatype(); continue; }
         if(take("record")) { more=record_decl(); continue; }
         bool transparent=surface && take("abbrev");
-        if(surface && (is("unfolding") || is("unfoldable") || is("pub") || is("instance")))
+        if(surface && (is("unfolding") || is("unfoldable") || is("instance")))
             fail("unsupported surface declaration");
         if(!surface && take("symbol")) {
             if(sym_count>=MAX_SYMS) fail("symbol limit");
