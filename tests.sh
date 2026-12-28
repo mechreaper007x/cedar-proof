@@ -56,15 +56,17 @@ infix_surface() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'infixl 6 ◌+◌ ◌++◌' 'infixr 7 ◌*◌' \
         'abbrev ◌+◌ : N → N → N' 'z + y = y' 's x + y = s (s x)' \
-        'abbrev ◌++◌ : N → N → N' 'x ++ y = s x' \
+        'abbrev ◌++◌ : N → N → N' 'z ++ y = y' 's x ++ y = s (x ++ y)' \
         'abbrev ◌*◌ : N → N → N' 'x * y = s x' \
         'abbrev left_chain : N' 'left_chain = s z + z + z' \
         'abbrev multi_chain : N' 'multi_chain = z ++ z ++ z' \
+        'abbrev recursive_operator : N' 'recursive_operator = s (s z) ++ z' \
         'abbrev right_chain : N' 'right_chain = s z * z * z' \
         'abbrev precedence : N' 'precedence = s z + z * z'
 }
 [[ $(infix_surface | ./cedar --surface --nf left_chain) == 's (s (s z))' ]]
-[[ $(infix_surface | ./cedar --surface --nf multi_chain) == 's (s z)' ]]
+[[ $(infix_surface | ./cedar --surface --nf multi_chain) == 'z' ]]
+[[ $(infix_surface | ./cedar --surface --nf recursive_operator) == 's (s z)' ]]
 [[ $(infix_surface | ./cedar --surface --nf right_chain) == 's (s z)' ]]
 [[ $(infix_surface | ./cedar --surface --nf precedence) == 's (s z)' ]]
 if printf '%s\n' 'infixl 21 ◌+◌' | ./cedar --surface 2>/dev/null; then exit 1; fi

@@ -987,7 +987,14 @@ static Id infix_expression(unsigned env,unsigned d,unsigned minimum,Name binder)
             if(following>=0 && surface_fixities[following].precedence==fixity.precedence)
                 fail("non-associative operator chain");
         }
-        left=app(app(infix_function(&fixity),left),right);
+        if(recursive_slots && !strcmp(fixity.name,names[count])) {
+            if(t[left].k!=VAR || t[left].a>=env)
+                fail("recursive call requires an immediate recursive field");
+            unsigned slot=env-t[left].a-1;
+            if(slot>=recursive_slots || !recursive_slot[slot] || slot+1>=env)
+                fail("recursive call requires an immediate recursive field");
+            left=app(var(env-slot-2),right);
+        } else left=app(app(infix_function(&fixity),left),right);
         binder[0]=0;
     }
     return left;
