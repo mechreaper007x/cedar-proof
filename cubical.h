@@ -12,6 +12,7 @@ typedef struct {
 } CofCtx;
 
 static Id head(Id x,unsigned d);
+_Static_assert(DEPTH % 64 == 0, "assumed-variable bitset needs whole words");
 static CofCtx cur_cof;
 static uint64_t sym_closure[MAX_SYMS][MAX_SYMS/64];
 static unsigned sym_count;

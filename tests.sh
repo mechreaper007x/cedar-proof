@@ -198,6 +198,19 @@ wide_params() {
     for ((i=0;i<$1;i++)); do printf 'A%d ' "$i"; done
     printf ': Type 0) : Type 0 where\n'
 }
+# Leave one context slot for the body. Check the outermost variable
+# across the full telescope and reject the next binder cleanly.
+wide_context() {
+    printf 'wide : ('
+    for ((i=0;i<$1;i++)); do printf 'A%d ' "$i"; done
+    printf ': Type 0) → Type 0\nwide = λ '
+    for ((i=0;i<$1;i++)); do printf 'A%d ' "$i"; done
+    printf '. A0\n'
+}
+wide_context 831 | ./cedar
+rc=0
+wide_context 832 | ./cedar || rc=$?
+test "$rc" = 1
 wide_params 160 | ./cedar
 rc=0
 wide_params 161 | ./cedar || rc=$?
