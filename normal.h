@@ -161,7 +161,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         return;
     case U:
         if(levels[e.a].n) fail("unsupported normal form");
-        printf("Type %u",levels[e.a].c);
+        printf("Type %" PRIu64,levels[e.a].c);
         return;
     case PI: {
         Id zero=0;
@@ -206,7 +206,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             Id mdom=t[mt].a;
             for(unsigned j=0;j<=sd->nindex && t[mdom].k==PI;j++) mdom=t[mdom].b;
             mdom=head(mdom,0);
-            if(t[mdom].k==U && !levels[t[mdom].a].n) printf(" {%u}",levels[t[mdom].a].c);
+            if(t[mdom].k==U && !levels[t[mdom].a].n) printf(" {%" PRIu64 "}",levels[t[mdom].a].c);
         }
         return;
     }
@@ -478,7 +478,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             for(unsigned i=0;i<nl;i++) {
                 if(i) fputs(", ",stdout);
                 if(levels[lvls[i]].n) fail("unsupported normal form");
-                printf("%u",levels[lvls[i]].c);
+                printf("%" PRIu64,levels[lvls[i]].c);
             }
             putchar('}');
         }

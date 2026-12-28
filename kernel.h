@@ -1,6 +1,7 @@
 /* C17. Closed definitions, de Bruijn indices, predicative universes.
    All allocation and normalization limits fail closed. */
 #include <stdint.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,15 +53,19 @@ static Id copy_hint(Id dst,Id src) {
    constant by b's constant or a variable offset reaching it, and a
    variable only by the same variable at no smaller offset. */
 enum { LARGE=65536, LEVEL_VARS=8, LEVEL_LIMIT=8192 };
-typedef struct { unsigned c; unsigned n; unsigned var[LEVEL_VARS]; unsigned off[LEVEL_VARS]; } LevelForm;
+/* Source numerals are bounded separately. Composing level substitutions
+   across declarations may produce offsets wider than any literal. */
+typedef uint64_t Offset;
+typedef struct { Offset c,off[LEVEL_VARS]; unsigned n,var[LEVEL_VARS]; } LevelForm;
 static LevelForm levels[LEVEL_LIMIT];
 static unsigned level_count, level_atoms_used;
 static unsigned fresh_level_atom(void) {
-    if(level_atoms_used>=64) fail("level parameter limit");
+    if(level_atoms_used>=LEVEL_LIMIT) fail("level parameter limit");
     return level_atoms_used++;
 }
-static unsigned level_intern(unsigned c,unsigned *vars,unsigned *offs,unsigned n) {
-    unsigned mv[LEVEL_VARS], mo[LEVEL_VARS];
+static unsigned level_intern(Offset c,unsigned *vars,Offset *offs,unsigned n) {
+    unsigned mv[LEVEL_VARS];
+    Offset mo[LEVEL_VARS];
     unsigned mn=0;
     for(unsigned i=0;i<n;i++) {
         unsigned j;
@@ -71,12 +76,11 @@ static unsigned level_intern(unsigned c,unsigned *vars,unsigned *offs,unsigned n
         }
     }
     for(unsigned i=1;i<mn;i++) {
-        unsigned v=mv[i], o=mo[i], j=i;
+        unsigned v=mv[i], j=i;
+        Offset o=mo[i];
         while(j>0 && mv[j-1]>v) { mv[j]=mv[j-1]; mo[j]=mo[j-1]; --j; }
         mv[j]=v; mo[j]=o;
     }
-    if(c>16777217u) fail("level limit");
-    for(unsigned i=0;i<mn;i++) if(mo[i]>16777217u) fail("level limit");
     if(c) for(unsigned i=0;i<mn;i++) if(mo[i]>=c) { c=0; break; }
     for(unsigned i=0;i<level_count;i++) {
         LevelForm *f=&levels[i];
@@ -91,15 +95,16 @@ static unsigned level_intern(unsigned c,unsigned *vars,unsigned *offs,unsigned n
     for(unsigned i=0;i<mn;i++) { f->var[i]=mv[i]; f->off[i]=mo[i]; }
     return level_count++;
 }
-static unsigned level_const(unsigned c) { return level_intern(c,NULL,NULL,0); }
-static unsigned level_var(unsigned atom) { unsigned o=0; return level_intern(0,&atom,&o,1); }
-static unsigned level_shift(unsigned id,unsigned k) {
+static unsigned level_const(Offset c) { return level_intern(c,NULL,NULL,0); }
+static unsigned level_var(unsigned atom) { Offset o=0; return level_intern(0,&atom,&o,1); }
+static unsigned level_shift(unsigned id,Offset k) {
     if(!k) return id;
     LevelForm *f=&levels[id];
-    unsigned vars[LEVEL_VARS], offs[LEVEL_VARS];
-    if(f->c>UINT32_MAX-k) fail("level limit");
+    unsigned vars[LEVEL_VARS];
+    Offset offs[LEVEL_VARS];
+    if(f->c>UINT64_MAX-k) fail("level limit");
     for(unsigned i=0;i<f->n;i++) {
-        if(f->off[i]>UINT32_MAX-k) fail("level limit");
+        if(f->off[i]>UINT64_MAX-k) fail("level limit");
         vars[i]=f->var[i]; offs[i]=f->off[i]+k;
     }
     return level_intern(f->c+k,vars,offs,f->n);
@@ -107,7 +112,8 @@ static unsigned level_shift(unsigned id,unsigned k) {
 static unsigned level_join(unsigned a,unsigned b) {
     if(a==b) return a;
     LevelForm *fa=&levels[a], *fb=&levels[b];
-    unsigned vars[2*LEVEL_VARS], offs[2*LEVEL_VARS];
+    unsigned vars[2*LEVEL_VARS];
+    Offset offs[2*LEVEL_VARS];
     unsigned n=0;
     for(unsigned i=0;i<fa->n;i++) { vars[n]=fa->var[i]; offs[n]=fa->off[i]; ++n; }
     for(unsigned i=0;i<fb->n;i++) { vars[n]=fb->var[i]; offs[n]=fb->off[i]; ++n; }

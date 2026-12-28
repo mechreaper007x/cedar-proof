@@ -48,6 +48,7 @@ kernel_diagnostic universe/ABoxAtACompositeTypeOfOtherEnds 'expected composite t
 kernel_diagnostic universe/AVinAtAnEndAgainstAVType 'expected V type'
 kernel_diagnostic universe/AVinAtAnEndAgainstNoVType 'type mismatch'
 kernel_diagnostic sealed/ABoundThatIsFalse 'invalid seal' υc
+kernel_diagnostic sealed/ABoundThatNamesItsOwnSymbol 'unknown name' υc
 kernel_diagnostic sealed/ABoundWithADisjunction 'invalid seal' υc
 kernel_diagnostic sealed/ASymbolDeclaredTwice 'duplicate definition' υa
 kernel_diagnostic indexed-families/TcoeIndexArity 'tcoe index arity mismatch'
@@ -219,6 +220,13 @@ printf '%s\n' 'U : Type 0' 'U = {}' 'data D : (C : Type 0) → C → Type 1 wher
 reject 'data D : (C : Type 0) → C → Type 1 where' $'  mk : (C : Type 0) → (x : C) → D C x\ndata B : Type 0 where\n  t : B\n  f : B\nbad : (x y : B) → D B y\nbad = λ x y. mk B x'
 printf '%s\n' 'up {α} : Type (α + 1)' 'up = Type α' 'atMax : Type 16777216' 'atMax = up {16777215}' 'use-β'"'"' : (A : Type 0) → A → A' 'use-β'"'"' = λ A x. x' | ./cedar
 reject 'over : Type 16777217 → Type 0' 'over = λ A. (B : Type 0) → B'
+# The two presentations of the same large level must convert.
+# Keeping the low bits and dropping 2^32 must fail at the final claim.
+wide_input=upstream/antt/fixtures/reject/core/LevelsThatDifferBy32Bits.core.antt
+sed 's/B0 {0}$/B255 {16777216}/' "$wide_input" | ./cedar
+for name in LevelsThatDifferBy32Bits LevelsThatDifferBy32BitsOverAParameter LevelsThatDifferInTheirHighBits LevelsOf33And32Bits; do
+    kernel_diagnostic "core/$name" 'type mismatch' t
+done
 reject 'bad : Type 0' 'bad = 0-1'
 printf '%s\n' 'record DepPair (A : Type 0) (B : A → Type 0) : Type 0 where' '  fst : A' '  snd : B fst' 'getSnd : (A : Type 0) (B : A → Type 0) (p : DepPair A B) → B p.fst' 'getSnd = λ A B p. p.snd' | ./cedar
 printf '%s\n' 'record One : Type 0 where' 'record Wrap : Type 0 where' '  one : One' 'data N : Type 0 where' '  z : N' '  s : N → N' 'dbl : N → N' 'dbl = λ n. elim N {0} (λ _. N) z (λ _ ih. s (s ih)) n' 'p2 : N → N' 'p2 = λ n. elim N {0} (λ _. N) (s z) (λ _ ih. dbl ih) n' 'eight : N' 'eight = s (s (s (s (s (s (s (s z)))))))' 'tf : N' 'tf = dbl (s (s (s (s eight))))' 'unread : (F : Wrap → Type 0) (h : N → Wrap) → F (h (p2 tf)) → F (h (s (p2 tf)))' 'unread = λ F h u. u' | ./cedar

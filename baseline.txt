@@ -2134,3 +2134,8 @@ matched-seal-error	upstream/antt/fixtures/reject/sealed/ABoundWithADisjunction.c
 matched-duplicate-error	upstream/antt/fixtures/reject/sealed/ASymbolDeclaredTwice.core.antt
 matched-index-error	upstream/antt/fixtures/reject/indexed-families/TcoeIndexArity.core.antt
 matched-index-error	upstream/antt/fixtures/reject/indexed-families/TcoeWithAnIndexTooMany.core.antt
+matched-name-error	upstream/antt/fixtures/reject/sealed/ABoundThatNamesItsOwnSymbol.core.antt
+matched-type-error	upstream/antt/fixtures/reject/core/LevelsThatDifferBy32Bits.core.antt
+matched-type-error	upstream/antt/fixtures/reject/core/LevelsThatDifferBy32BitsOverAParameter.core.antt
+matched-type-error	upstream/antt/fixtures/reject/core/LevelsThatDifferInTheirHighBits.core.antt
+matched-type-error	upstream/antt/fixtures/reject/core/LevelsOf33And32Bits.core.antt
