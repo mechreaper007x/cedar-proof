@@ -32,8 +32,36 @@ static bool greek_at(const char *s) {
     for(unsigned i=0;greek[i];i++) if(!strncmp(s,greek[i],2)) return true;
     return false;
 }
+typedef struct {
+    Name name;
+    char token[64];
+    unsigned precedence;
+    unsigned associativity; /* 0 non-associative, 1 left, 2 right */
+} SurfaceFixity;
+static SurfaceFixity surface_fixities[64];
+static unsigned surface_fixity_count;
+static bool operator_name_text(const char *s) {
+    size_t n=strlen(s);
+    return n>6 && !strncmp(s,"◌",3) && !strcmp(s+n-3,"◌");
+}
+static bool operator_spelling(const char *name,char *out) {
+    if(!operator_name_text(name)) return false;
+    size_t n=strlen(name)-6;
+    if(n>=64) return false;
+    memcpy(out,name+3,n);
+    out[n]=0;
+    return n!=0;
+}
+static int surface_fixity(const char *token) {
+    for(unsigned i=0;i<surface_fixity_count;i++)
+        if(!strcmp(surface_fixities[i].token,token)) return (int)i;
+    return -1;
+}
+static bool declared_infix_token(const char *token) {
+    return surface && surface_fixity(token)>=0;
+}
 static bool identifier(void) {
-    if(tok[0]=='"') return true;
+    if(tok[0]=='"' || operator_name_text(tok)) return true;
     if(!strcmp(tok,"Υ")) return false;
     return letter(tok[0]) || greek_at(tok) || extra_letter_len(tok) || !strcmp(tok,"ℓ") || !strcmp(tok,"ℕ") || !strcmp(tok,"ℤ") || !strcmp(tok,"𝔹");
 }
@@ -49,7 +77,13 @@ static void next(void) {
     else if(!strncmp(pos,"ℕ",3) || !strncmp(pos,"ℤ",3) || !strncmp(pos,"ℓ",3)) pos+=3;
     else if(!strncmp(pos,"𝔹",4) || !strncmp(pos,"𝕀",4) || !strncmp(pos,"𝔽",4)) pos+=4;
     else if(!strncmp(pos,"Υ",2)) pos+=2;
-    else if(letter(*pos) || greek_at(pos) || extra_letter_len(pos)) {
+    else if(!strncmp(pos,"◌",3)) {
+        pos+=3;
+        char *middle=pos;
+        while(*pos && strncmp(pos,"◌",3) && *pos!=' ') ++pos;
+        if(pos==middle || strncmp(pos,"◌",3)) parse_error("invalid operator name");
+        pos+=3;
+    } else if(letter(*pos) || greek_at(pos) || extra_letter_len(pos)) {
         do {
             if(greek_at(pos) && strncmp(pos,"Υ",2)) pos+=2;
             else if(extra_letter_len(pos)) pos+=extra_letter_len(pos);
@@ -172,6 +206,29 @@ static unsigned number(void) {
         if(level>16777216u) fail("universe limit");
         next();
         return level;
+}
+static void surface_fixity_declaration(void) {
+    unsigned associativity;
+    if(take("infixl")) associativity=1;
+    else if(take("infixr")) associativity=2;
+    else { need("infix"); associativity=0; }
+    unsigned precedence=number();
+    if(precedence>20) fail("operator precedence limit");
+    Name declared;
+    name(declared);
+    if(tok[0]) fail("extra fixity input");
+    char token[64];
+    if(!operator_spelling(declared,token) || strlen(token)!=1 ||
+       !strchr("+-*/%",token[0]))
+        fail("unsupported operator spelling");
+    if(surface_fixity(token)>=0) fail("duplicate fixity");
+    if(surface_fixity_count>=sizeof surface_fixities/sizeof surface_fixities[0])
+        fail("fixity limit");
+    SurfaceFixity *entry=&surface_fixities[surface_fixity_count++];
+    strcpy(entry->name,declared);
+    strcpy(entry->token,token);
+    entry->precedence=precedence;
+    entry->associativity=associativity;
 }
 /* Level expressions: numerals, level variables in scope, successors
    with +, and joins with ⊔, parenthesized as needed. */
@@ -830,7 +887,8 @@ static Id spine(unsigned env,unsigned d) {
         if(!allow_levels || t[root].k==PROJ) parse_error("levels require a name");
         x=level_args(x);
     }
-    while(is("(") || (is("{") && (!surface || !looks_like_level_args())) || is("0") || is("1") || is("*") || is("⊤") || is("⊥") || (identifier() && !is("in")) || (is("[") && t[root].k!=SORT && t[root].k!=U)) {
+    while(!(surface && declared_infix_token(tok)) &&
+          (is("(") || (is("{") && (!surface || !looks_like_level_args())) || is("0") || is("1") || is("*") || is("⊤") || is("⊥") || (identifier() && !is("in")) || (is("[") && t[root].k!=SORT && t[root].k!=U))) {
         Id arg;
         if(is("[")) arg=v_arg(env,d+1);
         else if(surface && is("{")) {
@@ -876,6 +934,40 @@ static Id spine(unsigned env,unsigned d) {
     return x;
 }
 #include "product.h"
+static Id infix_function(const SurfaceFixity *fixity) {
+    Id found=0;
+    bool saw_ctor=false;
+    for(unsigned i=count;i;i--) {
+        if(strcmp(names[i-1],fixity->name)) continue;
+        if(t[globals[i-1]].k==CTOR) {
+            if(saw_ctor) fail("ambiguous operator name");
+            saw_ctor=true;
+            found=globals[i-1];
+        } else return globals[i-1];
+    }
+    if(!found) fail("unknown operator name");
+    return found;
+}
+static Id infix_expression(unsigned env,unsigned d,unsigned minimum,Name binder) {
+    Id left=component(env,d,binder);
+    for(;;) {
+        int index=surface_fixity(tok);
+        if(index<0 || surface_fixities[index].precedence<minimum) break;
+        SurfaceFixity fixity=surface_fixities[index];
+        next();
+        Name right_binder;
+        unsigned next_minimum=fixity.precedence+(fixity.associativity==2 ? 0 : 1);
+        Id right=infix_expression(env,d+1,next_minimum,right_binder);
+        if(fixity.associativity==0) {
+            int following=surface_fixity(tok);
+            if(following>=0 && surface_fixities[following].precedence==fixity.precedence)
+                fail("non-associative operator chain");
+        }
+        left=app(app(infix_function(&fixity),left),right);
+        binder[0]=0;
+    }
+    return left;
+}
 static Id expr(unsigned env,unsigned d) {
     step(d);
     if(env>=DEPTH) fail("binder limit");
@@ -1036,7 +1128,7 @@ static Id expr(unsigned env,unsigned d) {
         strcpy(tok,implicit ? "{" : "(");
     }
     Name binder;
-    Id x=component(env,d,binder);
+    Id x=infix_expression(env,d,0,binder);
     if(!in_let_type && (is("=") || is("∧") || is("∨"))) {
         if(take("=")) x=node(COF_EQ,x,atom(env,d+1));
         while(take("∧")) x=node(COF_AND,x,cof_atom(env,d+1));
@@ -1115,6 +1207,11 @@ int main(int argc,char **argv) {
         if(buf[0]==' ') parse_error("unexpected indentation");
         checking="";
         if(surface) (void)take("pub");
+        if(surface && (is("infixl") || is("infixr") || is("infix"))) {
+            surface_fixity_declaration();
+            more=read_line();
+            continue;
+        }
         if(take("data")) { more=datatype(); continue; }
         if(take("record")) { more=record_decl(); continue; }
         bool transparent=surface && take("abbrev");
