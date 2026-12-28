@@ -82,6 +82,21 @@ int main(int argc,char **argv) {
         }
     }
     fuel=STEP_LIMIT;
+    /* Binder widths subtract only from the body. Projection labels
+       may be larger than the entire term arena. */
+    Id proj=node(PROJ,var(2),UINT32_MAX);
+    Id pi_closed=node(PI,closed,var(0));
+    if(walk(pi_closed,0,false,1,0)!=pi_closed) return 22;
+    Id dep=node(PI,proj,var(1));
+    Id out=walk(dep,0,false,2,0);
+    if(t[t[t[out].a].a].a!=4 || t[t[out].a].b!=UINT32_MAX || t[t[out].b].a!=3) return 23;
+    for(unsigned width=1;width<=12;width++) {
+        Id bound=node(PLAM,width-1,var(width-1));
+        Id loose=node(PLAM,width-1,var(width));
+        if(walk(bound,0,false,1,0)!=bound) return 24;
+        Id changed=walk(loose,0,false,1,0);
+        if(t[t[changed].b].a!=width+1) return 25;
+    }
     /* Deep syntax does not consume a fresh binder at every node. */
     Id term=var(0);
     enum { SPINE_LENGTH=TRAVERSAL_LIMIT-2 };

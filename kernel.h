@@ -68,9 +68,28 @@ static Id node(enum Kind k, Id a, Id b) {
         break;
     case U: case POINT: case GLOBAL: case CTOR: case ELIM: case SORT:
     case PARAM: case RSORT: case SEALED: case LEVEL:
+    case COF_TOP: case COF_BOT: case INTERVAL: case PRETYPE:
+    case SYM: case COF_TYPE: case STAR:
         /* These heads are atomic in walk_term. */
         bound=0;
         break;
+    case FIELD: case PROJ:
+        /* b is a label, not a term. */
+        if(a && a<used) bound=t[a].bound;
+        break;
+    case PI: case LET:
+        if(a && b && a<used && b<used && t[b].bound!=UINT8_MAX) {
+            unsigned outer=t[b].bound ? t[b].bound-1u : 0;
+            bound=t[a].bound>outer ? t[a].bound : outer;
+        }
+        break;
+    case PLAM: case CUBE:
+        if(b && b<used && t[b].bound!=UINT8_MAX)
+            bound=t[b].bound>a ? t[b].bound-a-1u : 0;
+        break;
+    /* Restrict propagation to immutable children. List tails, record
+       rows and systems can be patched after node() returns. */
+    case LAPPLY: case COF_EQ: case COF_AND: case COF_OR: case ASC:
     case APP:
         if(a && b && a<used && b<used)
             bound=t[a].bound>t[b].bound ? t[a].bound : t[b].bound;
