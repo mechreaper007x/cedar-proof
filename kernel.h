@@ -1884,7 +1884,7 @@ static unsigned formation_mode(Id x,unsigned env,unsigned d,bool allow_pretype) 
        through infer, which checks each live clause independently. */
     if(t[x].k==PI && dom_sort(t[x].a)!=DOM_PROOF) {
         CofCtx outer=cur_cof;
-        unsigned base=env, level=0;
+        unsigned base=env, level=level_const(0);
         Id saved[DEPTH];
         while(t[x].k==PI && dom_sort(t[x].a)!=DOM_PROOF) {
             step(d);

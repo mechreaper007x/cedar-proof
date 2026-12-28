@@ -49,7 +49,11 @@ export ASAN_OPTIONS=exitcode=97 UBSAN_OPTIONS=exitcode=98
 clang -std=c17 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all scope_test.c -o scope_test
 ./scope_test
 bash tests.sh
-clang -std=c17 -O2 cedar.c -o cedar
+clang -std=c17 -O2 -fstack-usage cedar.c -o cedar
+echo "Largest static stack frames in bytes"
+sort -t $'\t' -k2,2nr cedar.su | sed -n '1,12p'
+echo "Runner stack limit in KiB"
+ulimit -s
 set +x
 ./cedar < upstream/antt/fixtures/accept/core/RussellTwin.core.antt
 bash finite.sh
