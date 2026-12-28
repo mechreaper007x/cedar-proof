@@ -1880,18 +1880,32 @@ static unsigned formation_mode(Id x,unsigned env,unsigned d,bool allow_pretype) 
         (void)infer(t[x].a,env,d+1);
         return formation_mode(instantiate(t[x].b,t[x].a),env,d+1,allow_pretype);
     }
-    if(!allow_pretype && t[x].k==PI) {
-        enum DomSort ds=dom_sort(t[x].a);
-        if(ds!=DOM_TERM) fail("expected a type");
-        unsigned a=formation_mode(t[x].a,env,d+1,false);
-        Id saved_ctx=ctx[env];
-        CofCtx saved_cof=cof_push_env(env);
-        ctx[env]=t[x].a;
-        unsigned b=formation_mode(t[x].b,env+1,d+1,false);
-        cur_cof=saved_cof;
-        ctx[env]=saved_ctx;
-        return level_join(a,b);
+    /* Consume a telescope in a single frame. Proof domains still go
+       through infer, which checks each live clause independently. */
+    if(t[x].k==PI && dom_sort(t[x].a)!=DOM_PROOF) {
+        CofCtx outer=cur_cof;
+        unsigned base=env, level=0;
+        Id saved[DEPTH];
+        while(t[x].k==PI && dom_sort(t[x].a)!=DOM_PROOF) {
+            step(d);
+            if(env>=DEPTH) fail("context limit");
+            Id dom=t[x].a;
+            enum DomSort ds=dom_sort(dom);
+            if(!allow_pretype && ds!=DOM_TERM) fail("expected a type");
+            unsigned dl=ds==DOM_TERM ? formation_mode(dom,env,d+1,allow_pretype) : LARGE;
+            level=(dl==LARGE || level==LARGE) ? LARGE : level_join(level,dl);
+            saved[env-base]=ctx[env];
+            ctx[env]=ds==DOM_DIM ? 0 : dom;
+            (void)cof_push_env(env);
+            ++env;
+            x=t[x].b;
+        }
+        unsigned result=formation_mode(x,env,d+1,allow_pretype);
+        while(env>base) { --env; ctx[env]=saved[env-base]; }
+        cur_cof=outer;
+        return (level==LARGE || result==LARGE) ? LARGE : level_join(level,result);
     }
+    if(!allow_pretype && t[x].k==PI) fail("expected a type");
     /* Only an explicit system needs clause-by-clause formation.
        For applications infer the sort without evaluating the term:
        a family may be cheap only once a face has been assumed. */
@@ -2733,16 +2747,31 @@ static Id infer(Id x,unsigned env,unsigned d) {
         return node(U,level_join(a,b),0);
     }
     case APP: {
-        Term p=t[head_ep(infer(e.a,env,d+1),env,d+1)];
-        if(p.k!=PI) fail("application of nonfunction");
-        enum DomSort ds=dom_sort(p.a);
-        if(ds==DOM_DIM) dimension(e.b,env);
-        else if(ds==DOM_COF) check_cof(e.b,env,d+1);
-        else if(ds==DOM_PROOF) {
-            if(t[e.b].k!=STAR) fail("expected proof");
-            if(!cof_entails(&cur_cof,t[head(p.a,0)].a,env)) fail("cofibration not entailed");
-        } else check(e.b,p.a,env,d+1);
-        return instantiate(p.b,e.b);
+        /* Peel the application spine, then instantiate dependent
+           codomains from left to right after checking each argument. */
+        Id args[TRAVERSAL_LIMIT];
+        unsigned n=0;
+        while(t[x].k==APP) {
+            step(d);
+            if(n==TRAVERSAL_LIMIT) fail("application limit");
+            args[n++]=t[x].b;
+            x=t[x].a;
+        }
+        Id ty=infer(x,env,d+1);
+        while(n) {
+            Id arg=args[--n];
+            Term p=t[head_ep(ty,env,d+1)];
+            if(p.k!=PI) fail("application of nonfunction");
+            enum DomSort ds=dom_sort(p.a);
+            if(ds==DOM_DIM) dimension(arg,env);
+            else if(ds==DOM_COF) check_cof(arg,env,d+1);
+            else if(ds==DOM_PROOF) {
+                if(t[arg].k!=STAR) fail("expected proof");
+                if(!cof_entails(&cur_cof,t[head(p.a,0)].a,env)) fail("cofibration not entailed");
+            } else check(arg,p.a,env,d+1);
+            ty=instantiate(p.b,arg);
+        }
+        return ty;
     }
     case LAM: fail("lambda needs expected type");
     }
