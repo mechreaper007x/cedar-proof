@@ -29,6 +29,21 @@ int main(int argc,char **argv) {
     if(level_subst(high,&atom,&value,1)!=level_const(wide+7)) return 6;
     if(level_join(high,level_const(wide))!=high) return 7;
     if(level_shift(level_const(wide),1)!=level_const(wide+1)) return 8;
+    /* Only the free variable moves. A recycled id must forget the
+       previous term's bound, and a large index must never wrap. */
+    Id closed=node(LAM,0,var(0));
+    Id open=node(LAM,0,var(1));
+    Id pair=app(closed,open);
+    Id moved=walk(pair,0,false,1,0);
+    if(t[moved].a!=closed || t[t[t[moved].b].b].a!=2) return 13;
+    if(walk(pair,1,true,closed,0)!=pair) return 14;
+    Id filled=instantiate(open,closed);
+    if(t[filled].b!=closed) return 15;
+    Id mark=used;
+    (void)node(U,0,0);
+    used=mark;
+    Id large=var(300);
+    if(t[walk(large,260,false,1,0)].a!=301) return 16;
     /* Deep syntax does not consume a fresh binder at every node. */
     Id term=var(0);
     enum { SPINE_LENGTH=TRAVERSAL_LIMIT-2 };

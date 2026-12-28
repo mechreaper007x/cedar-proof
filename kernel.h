@@ -18,6 +18,9 @@ static bool is_ext_sort(enum Kind k) {
 typedef struct { enum Kind k; Id a,b; } Term;
 static Term t[NODES];
 static uint16_t node_hint[NODES];
+/* A conservative upper bound on free de Bruijn indices plus one.
+   UINT8_MAX means unknown, including for nodes patched after allocation. */
+static uint8_t free_bound[NODES];
 static Id used=1,ctx[DEPTH];
 static unsigned line, fuel, assumptions;
 static const char *checking="";
@@ -38,6 +41,27 @@ static Id node(enum Kind k, Id a, Id b) {
     if(used==NODES) fail("arena exhausted");
     t[used]=(Term){k,a,b};
     node_hint[used]=0;
+    unsigned bound=UINT8_MAX;
+    switch(k) {
+    case VAR:
+        if(a<UINT8_MAX-1) bound=a+1;
+        break;
+    case U: case POINT: case GLOBAL: case CTOR: case ELIM: case SORT:
+    case PARAM: case RSORT: case SEALED: case LEVEL:
+        /* These heads are atomic in walk_term. */
+        bound=0;
+        break;
+    case APP:
+        if(a && b && a<used && b<used)
+            bound=free_bound[a]>free_bound[b] ? free_bound[a] : free_bound[b];
+        break;
+    case LAM:
+        if((a&3u)!=DOM_PROOF && b && b<used && free_bound[b]!=UINT8_MAX)
+            bound=free_bound[b] ? free_bound[b]-1u : 0;
+        break;
+    default: break;
+    }
+    free_bound[used]=(uint8_t)bound;
     return used++;
 }
 static Id copy_hint(Id dst,Id src) {
@@ -158,6 +182,7 @@ static unsigned walk_generation;
 static Id walk_term(Id x,unsigned c,bool sub,Id n,unsigned d);
 static Id walk_cached(Id x,unsigned c,bool sub,Id n,unsigned d) {
     if(!x || (!sub && !n)) return x;
+    if(free_bound[x]!=UINT8_MAX && free_bound[x]<=c) return x;
     unsigned hash=x*2654435761u ^ c*2246822519u ^ n*3266489917u ^ (unsigned)sub;
     WalkEntry *entry=&walks[hash % WALK_SLOTS];
     if(entry->generation==walk_generation && entry->x==x && entry->cutoff==c &&
