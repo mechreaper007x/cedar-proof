@@ -742,11 +742,24 @@ static bool equal(Id x,Id y,unsigned d) {
         cur_cof=saved_cof;
         return ok;
     }
-    if(a.k==PI || a.k==ROW || a.k==PATH) {
+    if(a.k==PATH) {
+        /* Endpoints are in the ambient context. Only the family binds i. */
+        unsigned be=cur_cof.env;
+        if(be>=DEPTH) fail("context limit");
+        if(!equal(a.b,b.b,d+1)) return false;
+        Id old=ctx[be];
+        ctx[be]=0;
+        CofCtx saved=cof_push_env(be);
+        bool ok=equal(a.a,b.a,d+1);
+        cur_cof=saved;
+        ctx[be]=old;
+        return ok;
+    }
+    if(a.k==PI || a.k==ROW) {
         if(a.k==ROW && (!a.a || !b.a)) return a.a==b.a;
         if(!equal(a.a,b.a,d+1)) return false;
         unsigned be=cur_cof.env;
-        bool is_dim=(a.k==PATH) || (a.k==PI && t[head(a.a,0)].k==INTERVAL);
+        bool is_dim=a.k==PI && t[head(a.a,0)].k==INTERVAL;
         Id sc=be<DEPTH ? ctx[be] : 0;
         if(be<DEPTH) ctx[be]=is_dim ? 0 : nondim_id;
         CofCtx saved_cof=cof_push_env(be);

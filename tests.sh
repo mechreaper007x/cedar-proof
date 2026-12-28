@@ -371,6 +371,21 @@ nf_check quotedPath 'quotedPath : (A : 𝕀 → Type 0) → A 0 → A 1 → Type
     'λ A a b. PathP ("_". A "_") a b' 'λ A a b. PathP ("_". A "_") a b'
 nf_check quotedOp 'quotedOp : (A : Type 0) (P : A → Type 0) → Type 0' \
     'λ A P. ("→" : A) → P "→"' 'λ A P. ("→" : A) → P "→"'
+nf_check emptyShadow 'emptyShadow : (A : Type 0) (P : A → Type 0) → A → Type 0' \
+    'λ A P "". ("" : A) → P ""' 'λ A P "". (x : A) → P x'
+./cedar <<'END'
+same : (A B : Type 0) (e : Equiv {0} A B) (a : A) (b : B)
+  (x : hcom 0 1 (Type 0) [] (PathP (i. V i A B e) a b))
+  → hcom 0 1 (Type 0) [] (PathP (i. V i A B e) a b)
+same = λ A B e a b x. x
+END
+row_decl='data One : Type 0 where
+  one : One
+f : (L : Path (Type 0) {} One) (i : 𝕀) (e : Equiv {0} {} One) → Type 0'
+row_nf=$(printf '%s\n' "$row_decl" 'f = λ L (i : 𝕀) e. V i (L @ i) One e' | ./cedar --nf f)
+[[ "$row_nf" == *'V i {} One e'* ]]
+row_again=$(printf '%s\n' "$row_decl" "f = $row_nf" | ./cedar --nf f)
+test "$row_nf" = "$row_again"
 # Quoting a global is not optional when the lexer recognizes it as syntax.
 quoted_globals='data "Path" : Type 0 where
   "V" : "Path"

@@ -75,6 +75,12 @@ static void pick_named(Id node_id,unsigned env,const char *fallback,Name out) {
         bool taken=false;
         for(unsigned j=0;j<env;j++) if(!strcmp(scope[j],out)) { taken=true; break; }
         if(!taken) return;
+        /* The encoded empty name is a complete token. Appending a
+           prime would leave an invalid escape in the middle. */
+        if(out[0]==1 && out[1]=='E' && !out[2]) {
+            snprintf(out,sizeof(Name),"%s",fallback);
+            continue;
+        }
         size_t len=strlen(out);
         if(len+1<sizeof(Name)) { out[len]='\''; out[len+1]=0; }
     }
@@ -149,6 +155,10 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
     }
     Term e=t[id];
     switch(e.k) {
+    case ROW:
+        if(e.a) fail("unsupported normal form");
+        fputs("{}",stdout);
+        return;
     case U:
         if(levels[e.a].n) fail("unsupported normal form");
         printf("Type %u",levels[e.a].c);
