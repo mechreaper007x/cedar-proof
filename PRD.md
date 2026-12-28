@@ -2,14 +2,14 @@
 
 **Working branch** [agent/cedar-handoff](https://github.com/mechreaper007x/cedar-proof/tree/agent/cedar-handoff)
 
-## Kernel checkpoint at 1b469b7
+## Kernel checkpoint at b9e1cba
 
-[Bounded verification](https://github.com/mechreaper007x/cedar-proof/actions/runs/52333647815) recorded 2,146 confirmed core outcomes, including all 1,114 valid fixtures and 1,032 matching rejection diagnostics. All 92 checked normal forms matched. The current program compiler remains limited to a small finite fragment.
+[Bounded verification](https://github.com/mechreaper007x/cedar-proof/actions/runs/52334618748) recorded 2,176 confirmed core outcomes, including all 1,114 valid fixtures and 1,062 matching rejection diagnostics. All 92 checked normal forms matched. The current program compiler remains limited to a small finite fragment.
 
 - Product formation, lambda checking and application inference use loops for long telescopes and spines. A proof binder still checks each live clause. Keep the paired context and field limit controls when changing stack usage.
 - The equality shortcut unfolds only transparent monomorphic definitions and compares syntax with a bounded budget. A miss returns to typed comparison. Keep both the long comparison and the small differing-argument control.
 - Keep the paired wide-level tests. Equal presentations of a large offset must convert, and levels separated by 2^32 must fail at the final claim.
-- Use unresolved.tsv to investigate the 145 unconfirmed rejections. Keep timeouts, resource failures and generic refusals separate from matching diagnostics. Compare the declaration name as well as the judgment.
+- Use unresolved.tsv to investigate the 115 unconfirmed rejections. Keep timeouts, resource failures and generic refusals separate from matching diagnostics. Compare the declaration name as well as the judgment.
 - The program survey separates unsupported features, invalid fragment inputs, resource limits and unclassified refusals. Investigate the unclassified cases before extending the grammar. Every new construct needs positive and negative controls plus a comparison against an independent oracle for emitted C.
 
 **Earlier implementation snapshot** [ed91b43](https://github.com/mechreaper007x/cedar-proof/commit/ed91b438877ef7035ea220c5369ee5f061cc49a5)

@@ -7,8 +7,18 @@ cat > scope_test.c <<'C'
 #define main cedar_main
 #include "cedar.c"
 #undef main
-int main(void) {
-    /* Deep syntax does not consume a fresh binder at every node. */
+int main(int argc,char **argv) {
+    if(argc==2) {
+        unsigned start;
+        if(!strcmp(argv[1],"constant")) start=level_const(0);
+        else if(!strcmp(argv[1],"variable")) start=level_var(fresh_level_atom());
+        else return 10;
+        unsigned top=level_shift(start,UINT64_MAX);
+        if(level_leq(top,start) || !level_leq(start,top)) return 11;
+        /* Must fail before wrapping to zero. */
+        (void)level_shift(top,1);
+        return 12;
+    }
     fuel=STEP_LIMIT;
     /* Exercise both the constant and variable arms of max, including
        substitution after a shift larger than one 32-bit word. */
@@ -19,6 +29,7 @@ int main(void) {
     if(level_subst(high,&atom,&value,1)!=level_const(wide+7)) return 6;
     if(level_join(high,level_const(wide))!=high) return 7;
     if(level_shift(level_const(wide),1)!=level_const(wide+1)) return 8;
+    /* Deep syntax does not consume a fresh binder at every node. */
     Id term=var(0);
     enum { SPINE_LENGTH=TRAVERSAL_LIMIT-2 };
     for(unsigned i=0;i<SPINE_LENGTH;i++) term=app(term,var(0));
@@ -48,16 +59,25 @@ int main(void) {
     return 0;
 }
 C
+check_scope() {
+  local kind message rc
+  ./scope_test
+  for kind in constant variable; do
+    rc=0
+    message=$(./scope_test "$kind" 2>&1) || rc=$?
+    [[ $rc == 1 && $message == 'line 0: level limit []' ]]
+  done
+}
 for cc in gcc clang; do
   "$cc" -std=c17 -Wall -Wextra -Werror -pedantic -O2 scope_test.c -o scope_test
-  ./scope_test
+  check_scope
   "$cc" -std=c17 -Wall -Wextra -Werror -pedantic -O2 cedar.c -o cedar
   bash tests.sh
 done
 clang -std=c17 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all cedar.c -o cedar
 export ASAN_OPTIONS=exitcode=97 UBSAN_OPTIONS=exitcode=98
 clang -std=c17 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all scope_test.c -o scope_test
-./scope_test
+check_scope
 bash tests.sh
 clang -std=c17 -O2 -fstack-usage cedar.c -o cedar
 echo "Largest static stack frames in bytes"
@@ -103,6 +123,8 @@ if [[ -n "${CEDAR_SUMMARY:-}" ]]; then
         echo '## Cedar validation'
         echo
         echo 'Kernel fixture outcomes'
+        awk -F '\t' 'NR>1 {n++; if($2 ~ /^(positive-verdict-only|conditional-positive|matched-)/) confirmed++}
+          END {printf "\n%d of %d core outcomes confirmed.\n\n", confirmed,n}' compatibility.tsv
         echo
         awk -F '\t' 'NR>1 {n[$2]++} END{for(k in n) print "- " k " " n[k]}' compatibility.tsv | sort
         echo
