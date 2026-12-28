@@ -7,10 +7,11 @@
 #include <stdbool.h>
 #include <ctype.h>
 #include <inttypes.h>
+#include <limits.h>
 
 enum { PARAMS=6, MAX_FUNCTIONS=32, MAX_TERMS=4096, MAX_STATES=1048576, MAX_DEPTH=128 };
 typedef enum { BOOL, BYTE, PROP } Type;
-typedef enum { NUM, OLD, CUR, RET, CALL, LOCAL, ADD, SUB, EQ, LT, LE, GT, GE,
+typedef enum { NUM, OLD, CUR, RET, CALL, LOCAL, ADD, SUB, MUL, DIV, REM, EQ, LT, LE, GT, GE,
                AND, OR, IMPL, IF, SET, BIND } Op;
 typedef struct { Op op; Type type; int a,b,c,depth; } Node;
 static Node ast[MAX_TERMS];
@@ -153,7 +154,7 @@ static int binary(Op op,int a,int b,bool spec) {
     if(op==AND || op==OR || op==IMPL) expect(a,spec ? PROP : BOOL);
     else if(op==EQ) { if(ty==PROP) unsupported("unsupported equality"); }
     else expect(a,BYTE);
-    return make(op,op==ADD || op==SUB ? BYTE : (spec ? PROP : BOOL),a,b,0);
+    return make(op,op>=ADD && op<=REM ? BYTE : (spec ? PROP : BOOL),a,b,0);
 }
 enum Mode { CODE, PRE, POST };
 static int expr(enum Mode m,int min);
@@ -293,7 +294,7 @@ static int expr(enum Mode m,int min) {
             {"→",IMPL,1,1},{"||",OR,2,0},{"×",AND,3,1},{"&&",AND,3,0},
             {"≡",EQ,4,1},{"==",EQ,4,0},{"≤",LE,4,1},{"≥",GE,4,1},
             {"<=",LE,4,0},{">=",GE,4,0},{"<",LT,4,2},{">",GT,4,2},
-            {"+",ADD,5,2},{"-",SUB,5,0},{NULL,NUM,0,0}
+            {"+",ADD,5,2},{"-",SUB,5,0},{"*",MUL,6,2},{"/",DIV,6,2},{"%",REM,6,0},{NULL,NUM,0,0}
         };
         int i=0;
         while(ops[i].name && !is(ops[i].name)) i++;
@@ -573,8 +574,19 @@ static int eval(int id,bool spec) {
     case GT: return a>b;
     case GE: return a>=b;
     case ADD:
+        if(a>INT_MAX-b) exhausted("contract arithmetic range");
         if(!spec && a+b>255) panic_case("overflow");
         return a+b;
+    case MUL:
+        if(b && a>INT_MAX/b) exhausted("contract arithmetic range");
+        if(!spec && a*b>255) panic_case("overflow");
+        return a*b;
+    case DIV: case REM:
+        if(!b) {
+            if(spec) unsupported("zero divisor in contract");
+            panic_case("zero divisor");
+        }
+        return e.op==DIV ? a/b : a%b;
     case SUB:
         if(a<b) panic_case("underflow");
         return a-b;

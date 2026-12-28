@@ -3,7 +3,7 @@
 static void lower(int id) {
     Node e=ast[id];
     static const char *const signs[]={
-        [ADD]="+",[SUB]="-",[EQ]="==",[LT]="<",[LE]="<=",[GT]=">",[GE]=">="
+        [ADD]="+",[SUB]="-",[MUL]="*",[DIV]="/",[REM]="%",[EQ]="==",[LT]="<",[LE]="<=",[GT]=">",[GE]=">="
     };
     switch(e.op) {
     case NUM: printf(" v[%d]=%d;\n",id,e.a); return;
@@ -53,6 +53,9 @@ static void lower(int id) {
     default:
         lower(e.a);
         lower(e.b);
+        if(e.op==DIV || e.op==REM) printf(" if(!v[%d]) return 0;\n",e.b);
+        if(e.op==MUL) printf(" if(v[%d] && v[%d]>INT_MAX/v[%d]) return 0;\n",e.b,e.a,e.b);
+        if(e.op==ADD) printf(" if(v[%d]>INT_MAX-v[%d]) return 0;\n",e.a,e.b);
         printf(" v[%d]=v[%d]%sv[%d];\n",id,e.a,signs[e.op],e.b);
     }
 }
@@ -80,7 +83,7 @@ static void emit_function(int index) {
     printf(" *ret=(uint8_t)v[%d];\n return 1;\n}\n",body);
 }
 static void emit(void) {
-    puts("#include <stdint.h>\n#include <stddef.h>");
+    puts("#include <stdint.h>\n#include <stddef.h>\n#include <limits.h>");
     /* Only root functions have an external ABI. Walk the backwards
        edges once to include exactly their linked dependencies. */
     uint32_t needed=0;

@@ -27,7 +27,7 @@ test_links() {
     link_failure 'postcondition' 2 "$total { x }"
     link_failure 'postcondition' 2 "$partial { 2 }"
     link_failure 'partial spec may panic' 1 "$partial { 255 + 1 }"
-    link_failure 'overflow' 2 "$total { x + 2 }"
+    link_failure 'overflow' 2 "$total { x + 1 + 1 - 1 }"
     link_failure 'total effect policy' 1 "${total/⊥/⊤} { x + 1 }"
     link_failure 'partial effect policy' 1 "${partial/any_effects/unknown} { 3 }"
     link_failure 'unsatisfiable precondition' 1 "${partial/⊤/⊥} { 3 }"
@@ -186,7 +186,41 @@ test_shared() {
     link_failure 'postcondition' 2 'fn bad(x: &u8) -> u8 ensures { result ≡ x.now } { 0 }'
     link_failure 'callee precondition' 2 "$run { lib::successor(x) }" --link lib shared.rt
 }
+cat > quotient.rt <<'RT'
+fn divide(x: &mut u8, y: u8) -> u8
+    requires { 0 < y }
+    ensures { (result ≡ x.old / y) × (x.new < y) × (x.old ≡ x.new + result * y) }
+{
+    let q = *x / y;
+    *x = *x % y;
+    let check = *x + q * y;
+    if check == q * y + *x { q } else { 0 }
+}
+RT
+cat > quotient_oracle.c <<'C'
+#include <assert.h>
+#include <stdint.h>
+#include <stddef.h>
+int cedar_call(uint8_t *,size_t,uint8_t *);
+int main(void) {
+    for(unsigned x=0;x<256;x++) for(unsigned y=0;y<256;y++) {
+        uint8_t s[]={(uint8_t)x,(uint8_t)y}, out=123;
+        assert(cedar_call(s,2,&out)==(y!=0));
+        assert(s[1]==y);
+        if(y) assert(out==x/y && s[0]==x%y);
+        else assert(s[0]==x && out==123);
+    }
+}
+C
 test_exchange() {
+    ./finite --emit-c < quotient.rt > quotient.c
+    "$@" quotient.c quotient_oracle.c -o quotient_test
+    ./quotient_test
+    link_failure 'zero divisor' 2 '#[total] fn f(x: u8) -> u8 { 1 / x }'
+    link_failure 'zero divisor' 2 '#[total] fn f(x: u8) -> u8 { 1 % x }'
+    link_failure 'zero divisor in contract' 1 'fn f(x: u8) -> u8 ensures { result ≡ 1 / x } { 1 }'
+    link_failure 'overflow' 2 '#[total] fn f(x: u8) -> u8 { x * 2 }'
+    link_failure 'contract arithmetic range' 1 'fn f() -> u8 ensures { result < 255 * 255 * 255 * 255 } { 0 }'
     test_shared "$@"
     ./finite --emit-c < guarded.rt > guarded.c
     "$@" guarded.c guarded_oracle.c -o guarded_test
