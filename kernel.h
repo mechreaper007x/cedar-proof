@@ -776,28 +776,40 @@ static bool equal(Id x,Id y,unsigned d) {
         cur_cof=saved_cof;
         return ok;
     }
-    if(a.k==VTYPE) {
-        Term ara=t[a.a], bra=t[b.a], abe=t[a.b], bbe=t[b.b];
-        if(!cof_dims_equal(&cur_cof,ara.a,bra.a,cur_cof.env) && !equal(ara.a,bra.a,d+1)) return false;
-        return equal(ara.b,bra.b,d+1) && equal(abe.a,bbe.a,d+1) && equal(abe.b,bbe.b,d+1);
-    }
-    if(a.k==VIN) {
-        Term ara=t[a.a], bra=t[b.a], ab=t[a.b], bb=t[b.b], ae=t[ab.b], be=t[bb.b], auv=t[ae.b], buv=t[be.b];
-        if(!cof_dims_equal(&cur_cof,ara.a,bra.a,cur_cof.env) && !equal(ara.a,bra.a,d+1)) return false;
-        return equal(ara.b,bra.b,d+1) && equal(ab.a,bb.a,d+1) && equal(ae.a,be.a,d+1)
-            && equal(auv.a,buv.a,d+1) && equal(auv.b,buv.b,d+1);
-    }
-    if(a.k==VPROJ) {
-        Term ara=t[a.a], bra=t[b.a], ab=t[a.b], bb=t[b.b], ae=t[ab.b], be=t[bb.b];
-        if(!cof_dims_equal(&cur_cof,ara.a,bra.a,cur_cof.env) && !equal(ara.a,bra.a,d+1)) return false;
-        return equal(ara.b,bra.b,d+1) && equal(ab.a,bb.a,d+1) && equal(ae.a,be.a,d+1) && equal(ae.b,be.b,d+1);
+    if(a.k==VTYPE || a.k==VIN || a.k==VPROJ) {
+        Term ra=t[a.a],rb=t[b.a],pa=t[a.b],pb=t[b.b];
+        if(!cof_dims_equal(&cur_cof,ra.a,rb.a,cur_cof.env) && !equal(ra.a,rb.a,d+1)) return false;
+        /* B, the projected principal and vin's second component live
+           in the ambient context. A, e and the first component do not. */
+        if(!equal(pa.a,pb.a,d+1)) return false;
+        Id ea=pa.b,eb=pb.b,ua=0,ub=0;
+        if(a.k!=VTYPE) {
+            ea=t[pa.b].a;
+            eb=t[pb.b].a;
+            Id va=t[pa.b].b,vb=t[pb.b].b;
+            if(a.k==VIN) {
+                ua=t[va].a;
+                ub=t[vb].a;
+                va=t[va].b;
+                vb=t[vb].b;
+            }
+            if(!equal(va,vb,d+1)) return false;
+        }
+        unsigned axis;
+        if(!dim_to_node(ra.a,cur_cof.env,&axis)) return false;
+        CofCtx saved=cur_cof;
+        bool live=cof_add_eq(&cur_cof,axis,0);
+        bool ok=!live || (equal(ra.b,rb.b,d+1) && equal(ea,eb,d+1) &&
+                          (a.k!=VIN || equal(ua,ub,d+1)));
+        cur_cof=saved;
+        return ok;
     }
     if(a.k==HCOM || a.k==BOX || a.k==CAP) {
         Term ars=t[a.a], brs=t[b.a], aa_sc=t[a.b], ba_sc=t[b.b], asc=t[aa_sc.b], bsc=t[ba_sc.b];
         if(!cof_dims_equal(&cur_cof,ars.a,brs.a,cur_cof.env) && !equal(ars.a,brs.a,d+1)) return false;
         if(!cof_dims_equal(&cur_cof,ars.b,brs.b,cur_cof.env) && !equal(ars.b,brs.b,d+1)) return false;
         if(!equal(aa_sc.a,ba_sc.a,d+1) || !equal(asc.b,bsc.b,d+1)) return false;
-        if(a.k!=HCOM || asc.a==bsc.a) return equal(asc.a,bsc.a,d+1);
+        if(a.k==BOX || asc.a==bsc.a) return equal(asc.a,bsc.a,d+1);
         return tubes_included(asc.a,bsc.a,d+1) && tubes_included(bsc.a,asc.a,d+1);
     }
     if(a.k==BOX_SYS) {

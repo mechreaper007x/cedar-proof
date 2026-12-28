@@ -567,3 +567,14 @@ rc=0
 msg=$(tcoe_dependent_level y | ./cedar 2>&1) || rc=$?
 test "$rc" = 1
 [[ $msg == *': path boundary mismatch [claim]' ]]
+
+# The equivalence is local to i=0. B must still agree everywhere.
+./cedar <<'EOF'
+sameV : (A B : Type 0) (e : Equiv {0} A B) (i : 𝕀) →
+  V i ([i = 0 ↦ A]) B ([i = 0 ↦ e]) → V i A B e
+sameV = λ A B e (i : 𝕀) x. x
+EOF
+reject 'badV : (A : Type 0) (B : 𝕀 → Type 0) (e : Equiv {0} A (B 0)) (i : 𝕀) →
+  V i A (B 0) e → V i A (B i) e' 'badV = λ A B e (i : 𝕀) x. x'
+reject 'wrongEquiv : (A B : Type 0) (e f : Equiv {0} A B) (i : 𝕀) →
+  V i A B e → V i A B f' 'wrongEquiv = λ A B e f (i : 𝕀) x. x'

@@ -130,6 +130,15 @@ static Id cof_dim_rep(Id x,unsigned env) {
     }
     return x;
 }
+static void render(Id id,unsigned env,unsigned precedence,unsigned d);
+static void render_v_face(Id axis,Id term,unsigned env,unsigned d) {
+    unsigned coord;
+    if(!dim_to_node(axis,env,&coord)) fail("invalid V dimension");
+    CofCtx saved=cur_cof;
+    if(!cof_add_eq(&cur_cof,coord,0)) fail("unreachable V face");
+    render(term,env,2,d+1);
+    cur_cof=saved;
+}
 static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
     step(d);
     for(;;) {
@@ -504,11 +513,11 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         fputs("V ",stdout);
         render(ra.a,env,2,d+1);
         putchar(' ');
-        render(ra.b,env,2,d+1);
+        render_v_face(ra.a,ra.b,env,d);
         putchar(' ');
         render(be.a,env,2,d+1);
         putchar(' ');
-        render(be.b,env,2,d+1);
+        render_v_face(ra.a,be.b,env,d);
         if(precedence>1) putchar(')');
         return;
     }
@@ -518,13 +527,13 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         fputs("vin ",stdout);
         render(ra.a,env,2,d+1);
         putchar(' ');
-        render(ra.b,env,2,d+1);
+        render_v_face(ra.a,ra.b,env,d);
         putchar(' ');
         render(b_eu.a,env,2,d+1);
         putchar(' ');
-        render(e_uv.a,env,2,d+1);
+        render_v_face(ra.a,e_uv.a,env,d);
         putchar(' ');
-        render(uv.a,env,2,d+1);
+        render_v_face(ra.a,uv.a,env,d);
         putchar(' ');
         render(uv.b,env,2,d+1);
         if(precedence>1) putchar(')');
@@ -536,11 +545,11 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         fputs("vproj ",stdout);
         render(ra.a,env,2,d+1);
         putchar(' ');
-        render(ra.b,env,2,d+1);
+        render_v_face(ra.a,ra.b,env,d);
         putchar(' ');
         render(b_ep.a,env,2,d+1);
         putchar(' ');
-        render(ep.a,env,2,d+1);
+        render_v_face(ra.a,ep.a,env,d);
         putchar(' ');
         render(ep.b,env,2,d+1);
         if(precedence>1) putchar(')');
