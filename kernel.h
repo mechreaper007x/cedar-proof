@@ -2276,41 +2276,57 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         cur_cof=saved_cof;
         return;
     }
+    if(t[x].k==LAM && (t[x].a&3u)!=DOM_PROOF) {
+        /* Ordinary binders form one telescope. A proof binder still
+           branches over its clauses and must be checked separately. */
+        CofCtx outer=cur_cof;
+        unsigned base=env;
+        Id saved[DEPTH];
+        do {
+            step(d);
+            if(env>=DEPTH) fail("context limit");
+            Term p=t[head_ep(expected,env,d+1)];
+            if(p.k!=PI) fail("expected function type");
+            enum DomSort ds=dom_sort(p.a);
+            if((t[x].a&3u)!=ds) fail("wrong binder sort");
+            saved[env-base]=ctx[env];
+            ctx[env]=ds==DOM_DIM ? 0 : p.a;
+            (void)cof_push_env(env);
+            ++env;
+            x=t[x].b;
+            expected=p.b;
+        } while(t[x].k==LAM && (t[x].a&3u)!=DOM_PROOF);
+        check(x,expected,env,d+1);
+        while(env>base) { --env; ctx[env]=saved[env-base]; }
+        cur_cof=outer;
+        return;
+    }
     if(t[x].k==LAM) {
         Term p=t[head_ep(expected,env,d+1)];
         if(p.k!=PI) fail("expected function type");
-        enum DomSort ds=dom_sort(p.a);
-        unsigned tag=t[x].a&3u;
-        if(ds==DOM_PROOF) {
-            if(tag!=DOM_PROOF) fail("wrong binder sort");
-            Id lphi=t[t[x].b].a, lbody=t[t[x].b].b;
-            check_cof(lphi,env,d+1);
-            if(!cof_equiv(&cur_cof,lphi,t[p.a].a,env,d+1)) fail("type mismatch");
-            unsigned cmark=cof_used;
-            CofCtx saved_cof=cur_cof;
-            Id saved_ctx=ctx[env];
-            CofCtx *clauses=cof_alloc(MAX_DNF);
-            unsigned nc=cof_dnf(&saved_cof,t[p.a].a,env,clauses,MAX_DNF,d+1);
-            if(!nc) {
-                ctx[env]=p.a;
-                walk_raw(lbody,env+1,false,d+1);
-            }
-            for(unsigned ci=0;ci<nc;ci++) {
-                cur_cof=clauses[ci];
-                ctx[env]=p.a;
-                (void)cof_push_env(env);
-                check(lbody,p.b,env+1,d+1);
-            }
-            ctx[env]=saved_ctx;
-            cur_cof=saved_cof;
-            cof_used=cmark;
-            return;
+        if(dom_sort(p.a)!=DOM_PROOF) fail("wrong binder sort");
+        Id lphi=t[t[x].b].a, lbody=t[t[x].b].b;
+        check_cof(lphi,env,d+1);
+        if(!cof_equiv(&cur_cof,lphi,t[p.a].a,env,d+1)) fail("type mismatch");
+        unsigned cmark=cof_used;
+        CofCtx saved_cof=cur_cof;
+        Id saved_ctx=ctx[env];
+        CofCtx *clauses=cof_alloc(MAX_DNF);
+        unsigned nc=cof_dnf(&saved_cof,t[p.a].a,env,clauses,MAX_DNF,d+1);
+        if(!nc) {
+            ctx[env]=p.a;
+            walk_raw(lbody,env+1,false,d+1);
         }
-        if(tag!=ds) fail("wrong binder sort");
-        ctx[env]=(ds==DOM_DIM) ? 0 : p.a;
-        CofCtx saved_cof=cof_push_env(env);
-        check(t[x].b,p.b,env+1,d+1);
+        for(unsigned ci=0;ci<nc;ci++) {
+            cur_cof=clauses[ci];
+            ctx[env]=p.a;
+            (void)cof_push_env(env);
+            check(lbody,p.b,env+1,d+1);
+        }
+        ctx[env]=saved_ctx;
         cur_cof=saved_cof;
+        cof_used=cmark;
+        return;
     } else {
         Id he=head(expected,0);
         if(t[he].k==COF_TYPE) { check_cof(x,env,d+1); return; }
