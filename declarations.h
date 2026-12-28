@@ -280,6 +280,16 @@ static void parse_data_params(Id *paramtype,unsigned *nparam) {
         }
     }
 }
+/* Signature restrictions belong to the declared sort. Keep the
+   constructor as the diagnostic target for ordinary term checking. */
+static const char *signature_owner(Id type,const MutualGroup *group) {
+    while(t[type].k==PI) type=t[type].b;
+    while(t[type].k==APP) type=t[type].a;
+    if(t[type].k==LAPPLY) type=t[type].a;
+    for(unsigned i=0;i<group->nsorts;i++)
+        if(type==globals[group->sorts[i]]) return names[group->sorts[i]];
+    return names[count];
+}
 /* One or more mutual sorts sharing level binders, uniform parameters
    and one declared universe level, with per-sort index telescopes.
    Both `data A | B (ps) : T where` and `data A (ps) : T1 | B : T2 where`
@@ -481,6 +491,7 @@ static bool datatype(void) {
         c->ndim=0; c->boundary=0;
         CofCtx ctor_saved_cof=cur_cof;
         Id type=expr(nparam,0);
+        const char *owner=signature_owner(type,g);
         Id boundary=0;
         Id result=type;
         bool seen_dim=false;
@@ -521,8 +532,10 @@ static bool datatype(void) {
                     if(scan_vars_set(doms[i],i,bad,nbad,0))
                         fail("external field mentions recursive field");
                     unsigned lv=formation(doms[i],nparam+f+i,0);
-                    if(lv==LARGE) fail("pretype used as field type");
-                    if(!level_leq(lv,level)) fail("field universe too large");
+                    if(lv==LARGE || !level_leq(lv,level)) {
+                        checking=owner;
+                        fail(lv==LARGE ? "pretype used as field type" : "field universe too large");
+                    }
                     ctx[nparam+f+i]=doms[i];
                 }
                 Id fargs[2*FIELDS];
@@ -553,8 +566,10 @@ static bool datatype(void) {
                 if(scan_vars_set(field,0,bad,nbad,0))
                     fail("external field mentions recursive field");
                 unsigned lv=formation(field,nparam+f,0);
-                if(lv==LARGE) fail("pretype used as field type");
-                if(!level_leq(lv,level)) fail("field universe too large");
+                if(lv==LARGE || !level_leq(lv,level)) {
+                    checking=owner;
+                    fail(lv==LARGE ? "pretype used as field type" : "field universe too large");
+                }
             }
             ctx[nparam+f]=field;
             (void)cof_push_env(nparam+f);
@@ -574,6 +589,7 @@ static bool datatype(void) {
                     need("↦");
                     Id mk=expr(env,0);
                     check_cof(phi,env,0);
+                    checking=owner;
                     check_face_eq(phi,c->ndim,prev_phi,nprev);
                     {
                         unsigned nterm=c->fields-c->ndim;
@@ -584,6 +600,7 @@ static bool datatype(void) {
                         check_boundary_term(mk,result,c,g,nparam,nterm,c->ndim,bad_rec,nbad_rec,0,(BoundaryScope){{0}},0);
                     }
                     if(mentions_ctor_from(mk,g,g->nctors,0)) fail("boundary mentions later constructor");
+                    checking=names[count];
                     unsigned cmark=cof_used;
                     CofCtx bsaved=cur_cof;
                     CofCtx *clauses=cof_alloc(MAX_DNF);
