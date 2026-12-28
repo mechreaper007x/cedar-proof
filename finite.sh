@@ -21,6 +21,10 @@ link_failure() {
     fi
 }
 test_links() {
+    # The caller is shorter than its dependency. Any inherited suffix
+    # would make the parser continue past the end of this function.
+    printf '%s\n' '#[total] fn f() -> u8 { lib::plus(1) }' |
+        ./finite --link lib partial.rt
     local caller='#[total] fn run(x: u8) -> u8 { lib::plus(x) }'
     link_failure 'module not linked' 1 "$caller"
     link_failure 'callee precondition' 2 "$caller" --link lib partial.rt

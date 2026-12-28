@@ -383,6 +383,9 @@ static void parse_function(void) {
 static void parse_file(FILE *src) {
     size_t n=fread(input,1,sizeof input,src);
     if(ferror(src)||n==sizeof input||memchr(input,0,n)) die("invalid input length");
+    /* Reads share this buffer. A shorter module must never inherit
+       a suffix from the previous source. */
+    input[n]='\0';
     first_local=nfunctions;
     memset(imported,0,sizeof imported);
     module_safety=false;
