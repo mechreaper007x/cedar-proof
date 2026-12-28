@@ -37,7 +37,7 @@ The term arena reserves 4,194,304 slots. Each slot uses 12 bytes including the t
 
 An unmarked definition is abstract. A line such as `unfolding a b` between the signature and the first clause opens those definitions for the body. Their dependencies are included transitively. A fresh context prevents that permission from reaching later declarations. An `abbrev` without dependencies is transparent. One with dependencies unfolds only where its dependencies are available. The internal limit is 256 abstract symbols.
 
-The [latest bounded surface run](https://github.com/mechreaper007x/cedar-proof/actions/runs/52369357285) elaborated 11 of 877 accepted surface fixtures; all three available normal forms matched. It matched the requested category and declaration for 4 of 707 negative fixtures. The other 703 negative refusals remain unconfirmed, and two positive fixtures hit a resource limit. See the surface diagnostics artifact for each failing rule and source line. A resource failure on a negative input fails the job.
+The [latest bounded surface run](https://github.com/mechreaper007x/cedar-proof/actions/runs/52370687187) elaborated 12 of 877 accepted surface fixtures; all four available normal forms matched. It matched the requested category and declaration for 4 of 707 negative fixtures. The other 703 negative refusals remain unconfirmed, and two positive fixtures hit a resource limit. See the surface diagnostics artifact for each failing rule and source line. A resource failure on a negative input fails the job.
 
 ### Experimental surface clauses
 
@@ -54,7 +54,7 @@ abbrev sum : N
 sum = add (s z) (s (s z))
 ```
 
-The result is `s (s (s z))`. Cedar elaborates a split on the first argument of a monomorphic, unindexed inductive type into the kernel eliminator. Each constructor needs a single branch. Direct recursive calls on immediate recursive fields become references to the corresponding induction hypotheses. Trailing variable arguments are bound inside each branch. The kernel checks the generated term before the definition becomes available. Nested splits, recursive calls on computed arguments and general implicit inference are unsupported. Surface mode also parses declared binary `infix`, `infixl` and `infixr` operators with precedence 0–20, multiple operators per declaration and multi-character symbols. Variable-pattern operator clauses are elaborated; several mixfix and pattern forms are still unsupported.
+The result is `s (s (s z))`. Cedar elaborates a split on the first argument of a monomorphic, unindexed inductive type into the kernel eliminator. Each constructor needs a single branch. Direct recursive calls on immediate recursive fields become references to the corresponding induction hypotheses. Trailing variable arguments are bound inside each branch. The kernel checks the generated term before the definition becomes available. Nested splits, recursive calls on computed arguments and general implicit inference are unsupported. Surface mode also parses declared binary `infix`, `infixl` and `infixr` operators with precedence 0–20, multiple operators per declaration and multi-character symbols. Operator clauses with variable patterns and direct recursion on immediate recursive fields are elaborated; several mixfix and nested-pattern forms are still unsupported.
 
 ## Implemented fragment
 
