@@ -2,12 +2,13 @@
 
 **Working branch** [agent/cedar-handoff](https://github.com/mechreaper007x/cedar-proof/tree/agent/cedar-handoff)
 
-## Kernel checkpoint at ec94888
+## Kernel checkpoint at 83cfb2c
 
-[Bounded verification](https://github.com/mechreaper007x/cedar-proof/actions/runs/52240889170) recorded 1,997 confirmed core outcomes and 91 exact normal forms. See README.md for counts and memory. The fixture totals measure the textual core only.
+[Bounded verification](https://github.com/mechreaper007x/cedar-proof/actions/runs/52241307740) recorded 1,998 confirmed core outcomes and 91 exact normal forms. See README.md for counts and memory. The fixture totals measure the textual core only.
 
 - The evaluator can use a checked global path or extension boundary before unfolding the definition on a face. Formation checks explicit systems clause by clause and infers the sort of applications without forcing their bodies. Keep PremisesReadOnAFaceAreMadeThere in the sanitizer sweep.
-- The remaining eight valid gaps comprise five traversal-depth failures, two binder or parameter limits and a path boundary mismatch in G8AtAnIndexedFamilyWithTwoFacesThatAreFields. Investigate the two independently transported recursive fields first. Compare them under their own face assumptions and preserve the existing negative controls.
+- Transported path constructors retain their explicit universe arguments before uniform parameters. G8AtAnIndexedFamilyWithTwoFacesThatAreFields exercises the two recursive fields of a level-polymorphic family.
+- Five valid cases reach the traversal-depth limit and two reach binder or parameter limits. Separate explicit traversal stacks from binder storage before increasing capacity. Retain fail-closed behavior on resource exhaustion.
 - For the 286 unresolved diagnostics, compare both the reason and the responsible declaration. A rejected fixture alone does not establish the expected error. Use compatibility.tsv from the linked run to reproduce the breakdown.
 
 **Earlier implementation snapshot** [ed91b43](https://github.com/mechreaper007x/cedar-proof/commit/ed91b438877ef7035ea220c5369ee5f061cc49a5)

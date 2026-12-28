@@ -10,6 +10,7 @@ done
 ./cedar < upstream/antt/fixtures/accept/universe/CompositeDiagonalsUnderHypotheses.core.antt
 ./cedar < upstream/antt/fixtures/accept/cubical/ExtCongruence.core.antt
 ./cedar < upstream/antt/fixtures/accept/evaluation/PremisesReadOnAFaceAreMadeThere.core.antt
+./cedar < upstream/antt/fixtures/accept/theory/G8AtAnIndexedFamilyWithTwoFacesThatAreFields.core.antt
 reject() {
   test "$#" -ge 1
   rc=0

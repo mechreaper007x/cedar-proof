@@ -1995,3 +1995,4 @@ matched-sort-error	upstream/antt/fixtures/reject/signatures/ParameterIsAFunction
 matched-sort-error	upstream/antt/fixtures/reject/signatures/ParameterIsALine.core.antt
 matched-sort-error	upstream/antt/fixtures/reject/signatures/ParameterIsALineOfTypes.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/evaluation/PremisesReadOnAFaceAreMadeThere.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/theory/G8AtAnIndexedFamilyWithTwoFacesThatAreFields.core.antt
