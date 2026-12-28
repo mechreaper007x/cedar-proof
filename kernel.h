@@ -949,6 +949,24 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
 static Id endpoint_step(Id x,unsigned env,unsigned d) {
     step(d);
     if(t[x].k==APP) {
+        /* A face may reveal a constructor after an eliminator was stuck.
+           Inspect only its subject, never a method or unrelated argument. */
+        Id base=x;
+        unsigned count=0;
+        while(t[base].k==APP && count<MAX_ELIM_ARGS) {
+            base=t[base].a;
+            ++count;
+        }
+        if(t[base].k==ELIM) {
+            Data *sd=&data[t[base].b];
+            MutualGroup *g=&groups[sd->group_id-1];
+            if(count==sd->nparam+g->nsorts+g->nctors+sd->nindex+1) {
+                Id subject=head(t[x].b,d+1);
+                Id reduced=endpoint_step(subject,env,d+1);
+                if(reduced!=subject) return app(t[x].a,reduced);
+            }
+            return x;
+        }
         Id ha=head(t[x].a,d+1);
         Id r0=endpoint_step(ha,env,d+1);
         if(r0!=ha) return app(r0,t[x].b);
@@ -1566,6 +1584,9 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
     if(x==y) { used=mark; return true; }
     if(t[x].k==HCOM && t[y].k==HCOM) {
         Term l=t[t[x].b],r=t[t[y].b],ls=t[l.b],rs=t[r.b];
+        /* Avoid duplicating a large type under every tube binder when
+           the original structural comparison already proves equality. */
+        if(equal(x,y,d+1)) { used=mark; return true; }
         /* Only checked compositions justify typed comparison. The tube
            coordinate weakens the type by one under each live clause. */
         ok=equal(t[x].a,t[y].a,d+1) && equal_type(l.a,r.a,env,d+1)
