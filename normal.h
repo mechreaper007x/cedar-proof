@@ -68,7 +68,7 @@ static void fprint_name(const char *s) {
 }
 
 static void pick_named(Id node_id,unsigned env,const char *fallback,Name out) {
-    uint16_t h=node_hint[node_id];
+    uint16_t h=t[node_id].hint;
     const char *base=h==0xFFFFu ? "x" : h==0xFFFEu ? "w" : h==0xFFFDu ? "y" : h==0xFFFCu ? "j" : h ? labels[h-1] : fallback;
     snprintf(out,sizeof(Name),"%s",base);
     for(unsigned primes=0;primes<8;primes++) {
@@ -311,7 +311,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             step(d);
             if(env>=DEPTH) fail("unsupported normal binder");
             if(e.a>>2) strcpy(scope[env],labels[(e.a>>2)-1]);
-            else if(node_hint[id]) pick_named(id,env,"x",scope[env]);
+            else if(t[id].hint) pick_named(id,env,"x",scope[env]);
             else snprintf(scope[env],sizeof(Name),"v%u",env);
             for(unsigned i=0;i<env;i++)
                 if(!strcmp(scope[i],scope[env])) fail("shadowing in normal form");
@@ -357,7 +357,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
                 for(unsigned i=0;i<=pe.a;i++) {
                     step(d);
                     if(env>=DEPTH) fail("normal binder limit");
-                    if(pe.a==0 && node_hint[body]) pick_dim_name(body,env,scope[env]);
+                    if(pe.a==0 && t[body].hint) pick_dim_name(body,env,scope[env]);
                     else if(pe.a==0 && cur_idx==0 && t[head(pe.b,0)].k!=PLAM && env>0) pick_named(body,env,"x",scope[env]);
                     else if(cur_idx<18) snprintf(scope[env],sizeof(Name),"%c",'i'+(int)cur_idx);
                     else snprintf(scope[env],sizeof(Name),"i%u",cur_idx);

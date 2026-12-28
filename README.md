@@ -31,6 +31,8 @@ Use `./cedar --diagnostic-tsv --stats --allow-axioms < file.core.antt` to reprod
 
 Successful checks emit an `@stats` row. The metrics.tsv artifact records retained and peak term slots (both include sentinel zero), cumulative allocations including reused slots, peak reserved cofibration slots, maximum traversal depth and total charged steps. Arena counters measure logical usage. The separate cgroup peak includes compilation, other tools and the test harness.
 
+The term arena reserves 4,194,304 slots. Each slot uses 12 bytes including the tag, scope bound, display hint and two 32-bit payloads. This layout reserves 48 MiB instead of the earlier 60 MiB with separate metadata arrays. The [instrumented corpus](https://github.com/mechreaper007x/cedar-proof/actions/runs/52351641343) recorded a high of 2,293,576 simultaneous slots in CoeCompositeCofibrationVariableTube, which allocated 4,876,304 terms over the check. These figures exclude the stack, auxiliary tables and the rest of the toolchain.
+
 ## Implemented fragment
 
 - Dependent functions, numbered predicative universes, typed local bindings, ascriptions, transparent definitions and substitution with de Bruijn indices.

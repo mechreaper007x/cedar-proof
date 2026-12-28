@@ -15,12 +15,13 @@ enum DomSort { DOM_TERM=0, DOM_DIM=1, DOM_COF=2, DOM_PROOF=3 };
 static bool is_ext_sort(enum Kind k) {
     return k==INTERVAL || k==COF_TYPE || k==PROOF_SORT;
 }
-typedef struct { enum Kind k; Id a,b; } Term;
-static Term t[NODES];
-static uint16_t node_hint[NODES];
-/* A conservative upper bound on free de Bruijn indices plus one.
+/* Pack metadata alongside the tag. Both payload words retain all 32 bits.
+   bound is a conservative upper bound on free de Bruijn indices plus one.
    UINT8_MAX means unknown, including for nodes patched after allocation. */
-static uint8_t free_bound[NODES];
+typedef struct { uint8_t k,bound; uint16_t hint; Id a,b; } Term;
+_Static_assert(SEALED<=UINT8_MAX,"term tag width");
+_Static_assert(sizeof(Term)==12,"unexpected term padding");
+static Term t[NODES];
 static Id used=1,ctx[DEPTH];
 static unsigned line, fuel, assumptions;
 static const char *checking="";
@@ -59,8 +60,7 @@ static void spend_step(unsigned d,const char *site) {
 #define step(d) spend_step((d),__func__)
 static Id node(enum Kind k, Id a, Id b) {
     if(used==NODES) fail("arena exhausted");
-    t[used]=(Term){k,a,b};
-    node_hint[used]=0;
+    t[used]=(Term){.k=(uint8_t)k,.a=a,.b=b};
     unsigned bound=UINT8_MAX;
     switch(k) {
     case VAR:
@@ -73,21 +73,21 @@ static Id node(enum Kind k, Id a, Id b) {
         break;
     case APP:
         if(a && b && a<used && b<used)
-            bound=free_bound[a]>free_bound[b] ? free_bound[a] : free_bound[b];
+            bound=t[a].bound>t[b].bound ? t[a].bound : t[b].bound;
         break;
     case LAM:
-        if((a&3u)!=DOM_PROOF && b && b<used && free_bound[b]!=UINT8_MAX)
-            bound=free_bound[b] ? free_bound[b]-1u : 0;
+        if((a&3u)!=DOM_PROOF && b && b<used && t[b].bound!=UINT8_MAX)
+            bound=t[b].bound ? t[b].bound-1u : 0;
         break;
     default: break;
     }
-    free_bound[used]=(uint8_t)bound;
+    t[used].bound=(uint8_t)bound;
     ++metrics.allocations;
     if(used+1>metrics.peak_nodes) metrics.peak_nodes=used+1;
     return used++;
 }
 static Id copy_hint(Id dst,Id src) {
-    node_hint[dst]=node_hint[src];
+    t[dst].hint=t[src].hint;
     return dst;
 }
 /* Levels are saturated max-plus forms: a constant and per-variable
@@ -204,7 +204,7 @@ static unsigned walk_generation;
 static Id walk_term(Id x,unsigned c,bool sub,Id n,unsigned d);
 static Id walk_cached(Id x,unsigned c,bool sub,Id n,unsigned d) {
     if(!x || (!sub && !n)) return x;
-    if(free_bound[x]!=UINT8_MAX && free_bound[x]<=c) return x;
+    if(t[x].bound!=UINT8_MAX && t[x].bound<=c) return x;
     unsigned hash=x*2654435761u ^ c*2246822519u ^ n*3266489917u ^ (unsigned)sub;
     WalkEntry *entry=&walks[hash % WALK_SLOTS];
     if(entry->generation==walk_generation && entry->x==x && entry->cutoff==c &&
@@ -2628,7 +2628,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
             check(e_in[m],ity,env,d+1);
         }
         check(sa.b,build_sort_app(lhead,sd,lvlchain,ps_r,e_in),env,d+1);
-        mcoe_indices(rs.a,rs.b,sd,pargs,e_in,e_out,lvls,nl,d+1,node_hint[x]);
+        mcoe_indices(rs.a,rs.b,sd,pargs,e_in,e_out,lvls,nl,d+1,t[x].hint);
         return build_sort_app(lhead,sd,lvlchain,ps_s,e_out);
     }
     case ENDS: case POINT: case PLAM: case LEVEL: case HCOM_SYS: fail("invalid interval term");

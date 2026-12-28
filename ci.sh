@@ -43,6 +43,14 @@ int main(int argc,char **argv) {
     (void)node(U,0,0);
     used=mark;
     Id large=var(300);
+    if(t[large].hint || t[large].bound!=UINT8_MAX) return 20;
+    t[large].hint=UINT16_MAX;
+    used=large;
+    Id reused=node(POINT,UINT32_MAX,UINT32_MAX);
+    if(reused!=large || t[reused].hint || t[reused].bound ||
+       t[reused].a!=UINT32_MAX || t[reused].b!=UINT32_MAX) return 21;
+    used=reused;
+    large=var(300);
     if(t[walk(large,260,false,1,0)].a!=301) return 16;
     /* Independent oracle for the variable in a lambda chain. The right
        child is always closed and should remain shared. */

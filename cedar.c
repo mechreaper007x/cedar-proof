@@ -451,7 +451,7 @@ static Id simple(unsigned env,unsigned d) {
         Id left=v_arg(env,d+1);
         Id right=v_arg(env,d+1);
         Id res=node(PATH,family,node(ENDS,left,right));
-        if(hname[0]) node_hint[res]=(uint16_t)(intern_label(hname)+1);
+        if(hname[0]) t[res].hint=(uint16_t)(intern_label(hname)+1);
         return res;
     }
     if(take("coe") || is("fcoe")) {
@@ -471,7 +471,7 @@ static Id simple(unsigned env,unsigned d) {
         need(")");
         Id arg=v_arg(env,d+1);
         Id res=is_fcoe ? make_fcoe(r,s,line,arg) : make_coe(r,s,line,arg);
-        if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) node_hint[res]=(uint16_t)lid; }
+        if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) t[res].hint=(uint16_t)lid; }
         return res;
     }
     if(take("tcoe")) {
@@ -501,7 +501,7 @@ static Id simple(unsigned env,unsigned d) {
         for(unsigned m=ne;m;m--) idx_chain=node(ENDS,e_arr[m-1],idx_chain);
         Id arg=v_arg(env,d+1);
         Id res=make_tcoe(r,s,sort_line,idx_chain,arg);
-        if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) node_hint[res]=(uint16_t)lid; }
+        if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) t[res].hint=(uint16_t)lid; }
         return res;
     }
     if(is("[")) {
@@ -559,7 +559,7 @@ static Id simple(unsigned env,unsigned d) {
                 need(")");
                 Id u=v_arg(env,d+1);
                 Id sn=node(BOX_SYS,node(ENDS,phi,node(ENDS,B_line,u)),0);
-                if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) node_hint[sn]=(uint16_t)lid; }
+                if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) t[sn].hint=(uint16_t)lid; }
                 *tail=sn;
                 tail=&t[*tail].b;
             } while(take("|"));
@@ -587,7 +587,7 @@ static Id simple(unsigned env,unsigned d) {
                 next();
                 Id body=expr(env+1,d+1);
                 Id hsn=node(HCOM_SYS,node(ENDS,phi,body),0);
-                if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) node_hint[hsn]=(uint16_t)lid; }
+                if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) t[hsn].hint=(uint16_t)lid; }
                 *tail=hsn;
                 tail=&t[*tail].b;
             } while(take("|"));
@@ -613,7 +613,7 @@ static Id simple(unsigned env,unsigned d) {
                 next();
                 Id body=expr(env+1,d+1);
                 Id hsn=node(HCOM_SYS,node(ENDS,phi,body),0);
-                if(local[env][0]) { Id lid=intern_label(local[env])+1; if(lid<65536) node_hint[hsn]=(uint16_t)lid; }
+                if(local[env][0]) { Id lid=intern_label(local[env])+1; if(lid<65536) t[hsn].hint=(uint16_t)lid; }
                 *tail=hsn;
                 tail=&t[*tail].b;
             } while(take("|"));
@@ -851,7 +851,7 @@ static Id expr(unsigned env,unsigned d) {
         next();
         Id body=expr(n,d+1);
         Id res=node(PLAM,n-env-1,body);
-        if(n-env==1 && local[env][0]) { Id lid=intern_label(local[env])+1; if(lid<65536) node_hint[res]=(uint16_t)lid; }
+        if(n-env==1 && local[env][0]) { Id lid=intern_label(local[env])+1; if(lid<65536) t[res].hint=(uint16_t)lid; }
         return res;
     }
     if(take("[")) {
@@ -988,7 +988,7 @@ static Id expr(unsigned env,unsigned d) {
             while(width) {
                 --width;
                 Id p=pi(width ? walk(domain,0,false,width,0) : domain,body);
-                if(local[env+width][0]) node_hint[p]=(uint16_t)(intern_label(local[env+width])+1);
+                if(local[env+width][0]) t[p].hint=(uint16_t)(intern_label(local[env+width])+1);
                 body=p;
             }
             return body;

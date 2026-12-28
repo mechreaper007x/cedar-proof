@@ -282,10 +282,10 @@ static void mcoe_indices(Id r,Id s,Data *sd,Id *ps,Id *e_in,Id *e_out,unsigned *
         Id lifted=walk(ty,sd->nparam+m,false,1,d+1);
         Id fline=subst_params_fields_under(lifted,m,ps,sd->nparam,fillers,0);
         e_out[m]=make_coe(r,s,fline,e_in[m]);
-        node_hint[e_out[m]]=hint;
+        t[e_out[m]].hint=hint;
         Id r1=walk(r,0,false,1,d+1);
         fillers[m]=make_coe(r1,var(0),walk(fline,1,false,1,d+1),walk(e_in[m],0,false,1,d+1));
-        node_hint[fillers[m]]=hint;
+        t[fillers[m]].hint=hint;
     }
 }
 /* Coerce a constructor c's fields from r to s along sort_line (z. X {lvls} ps(z)).
@@ -302,10 +302,10 @@ static Id coerce_ctor_fields(Id r,Id s,Id sort,Data *sd,Id lvlchain,Id *ps_z,Id 
         if(nl) fline=subst_levels(fline,sd->levelatom,lvls,nl,d+1);
         fline=subst_params_fields_under(fline,f,ps_z,sd->nparam,fillers_out,0);
         cvals[f]=make_coe(r,s,fline,fargs[f]);
-        node_hint[cvals[f]]=hint;
+        t[cvals[f]].hint=hint;
         Id r1=walk(r,0,false,1,d+1);
         fillers_out[f]=make_coe(r1,var(0),walk(fline,1,false,1,d+1),walk(fargs[f],0,false,1,d+1));
-        node_hint[fillers_out[f]]=hint;
+        t[fillers_out[f]].hint=hint;
     }
     for(unsigned f=nterm;f<nf;f++) {
         cvals[f]=fargs[f];
@@ -716,7 +716,7 @@ static Id reduce_coe(Id x,unsigned d) {
                 Id use_lvl=clvl ? clvl : lvlchain;
                 unsigned clvls[FIELDS];
                 unsigned nclv=use_lvl ? collect_levels(use_lvl,clvls,FIELDS) : 0;
-                Id rebuilt=coerce_ctor_fields(r,s,lhead,sd,use_lvl,largs,v,fargs,d,fillers,node_hint[x]);
+                Id rebuilt=coerce_ctor_fields(r,s,lhead,sd,use_lvl,largs,v,fargs,d,fillers,t[x].hint);
                 if(!c->boundary) return rebuilt;
                 /* CH Lemma 6.17: backward fhcom s r correction along original faces. */
                 Id ps_s[FIELDS];
@@ -732,7 +732,7 @@ static Id reduce_coe(Id x,unsigned d) {
                     if(nclv) m_z=subst_levels(m_z,sd->levelatom,clvls,nclv,d+1);
                     Id tb=copy_hint(make_coe(var(0),s1,line_1,m_z),x);
                     Id hsn=node(HCOM_SYS,node(ENDS,phi_sub,tb),0);
-                    node_hint[hsn]=0xFFFDu;
+                    t[hsn].hint=0xFFFDu;
                     *ctail=hsn;
                     ctail=&t[*ctail].b;
                 }
@@ -753,16 +753,16 @@ static Id reduce_coe(Id x,unsigned d) {
             Id s1=walk(s,0,false,1,d+1);
             unsigned lvls[FIELDS];
             unsigned nl=lvlchain ? collect_levels(lvlchain,lvls,FIELDS) : 0;
-            mcoe_indices(var(0),s1,sd,ps_z1,idx_z,idx_out,lvls,nl,d+1,node_hint[x]);
+            mcoe_indices(var(0),s1,sd,ps_z1,idx_z,idx_out,lvls,nl,d+1,t[x].hint);
             Id ps_s1[FIELDS];
             for(unsigned j=0;j<sd->nparam;j++) ps_s1[j]=walk(ps_s[j],0,false,1,d+1);
             Id fcoe_line=build_sort_app(lhead,sd,lvlchain,ps_s1,idx_out);
             Id idx_chain=0;
             for(unsigned m=sd->nindex;m;m--) idx_chain=node(ENDS,idx_r[m-1],idx_chain);
             Id tc=make_tcoe(r,s,sort_line,idx_chain,arg);
-            node_hint[tc]=node_hint[x];
+            t[tc].hint=t[x].hint;
             Id fc=make_fcoe(r,s,fcoe_line,tc);
-            node_hint[fc]=node_hint[x];
+            t[fc].hint=t[x].hint;
             return fc;
         }
     }
@@ -778,9 +778,9 @@ static Id reduce_coe(Id x,unsigned d) {
         Id x_to_z=make_coe(s2,var(0),dom_under_xz,var(1));
         Id cod_under_z=walk(cod,2,false,1,d+1);
         Id cod_line=instantiate(cod_under_z,x_to_z);
-        uint16_t lh=node_hint[A];
+        uint16_t lh=t[A].hint;
         Id lam=node(LAM,(lh && lh<0xFFFEu) ? 4u*lh : 0,make_coe(r1,s1,cod_line,call));
-        if(!lh) node_hint[lam]=0xFFFFu;
+        if(!lh) t[lam].hint=0xFFFFu;
         return lam;
     }
     if(e.k==PATH) {
@@ -798,16 +798,16 @@ static Id reduce_coe(Id x,unsigned d) {
             Id fam_end_line=walk(fam_end,1,false,2,d+1);
             Id s2=walk(s1,0,false,1,d+1);
             Id face_body=make_coe(var(0),s2,fam_end_line,end_body);
-            node_hint[face_body]=node_hint[x] ? node_hint[x] : 0xFFFEu;
+            t[face_body].hint=t[x].hint ? t[x].hint : 0xFFFEu;
             Id phi=node(COF_EQ,var(0),node(POINT,side,0));
             sys=copy_hint(node(HCOM_SYS,node(ENDS,phi,face_body),sys),x);
         }
         Id cap_line=swap01(fam,0,d+1);
         Id cap_body=make_coe(r1,s1,cap_line,node(AT,arg1,var(0)));
-        node_hint[cap_body]=node_hint[x] ? node_hint[x] : 0xFFFEu;
+        t[cap_body].hint=t[x].hint ? t[x].hint : 0xFFFEu;
         /* Decide from the original boundary, before any restriction. */
         Id pl=node(PLAM,0,sys ? make_hcom(r1,s1,fam_s,sys,cap_body) : cap_body);
-        node_hint[pl]=0xFFFFu;
+        t[pl].hint=0xFFFFu;
         return pl;
     }
     if(e.k==CUBE) {
@@ -830,15 +830,15 @@ static Id reduce_coe(Id x,unsigned d) {
             Id phi_s=walk(pb.a,arity,true,s,d+1);
             Id u_body=move_to_0(pb.b,arity,d+1);
             Id tb=make_coe(var(0),s_a1,cap_line_1,u_body);
-            node_hint[tb]=0xFFFEu;
+            t[tb].hint=0xFFFEu;
             Id hsn=node(HCOM_SYS,node(ENDS,phi_s,tb),0);
-            node_hint[hsn]=0xFFFFu;
+            t[hsn].hint=0xFFFFu;
             *tail=hsn;
             tail=&t[*tail].b;
         }
-        node_hint[cap_coe]=node_hint[x] ? node_hint[x] : 0xFFFEu;
+        t[cap_coe].hint=t[x].hint ? t[x].hint : 0xFFFEu;
         Id pl=node(PLAM,e.a,make_hcom(r_a,s_a,A_s,nsys,cap_coe));
-        node_hint[pl]=0xFFFFu;
+        t[pl].hint=0xFFFFu;
         return pl;
     }
     if(e.k==VTYPE) {
@@ -961,7 +961,7 @@ static Id reduce_tcoe(Id x,unsigned d) {
         for(unsigned j=0;j<sd->nparam;j++) ps_s[j]=instantiate(pargs[j],s);
         unsigned lvls[FIELDS];
         unsigned nl=lvlchain ? collect_levels(lvlchain,lvls,FIELDS) : 0;
-        mcoe_indices(r,s,sd,pargs,e_in,e_out,lvls,nl,d+1,node_hint[x]);
+        mcoe_indices(r,s,sd,pargs,e_in,e_out,lvls,nl,d+1,t[x].hint);
         Id out_ty=build_sort_app(lhead,sd,lvlchain,ps_s,e_out);
         Id r1=walk(r,0,false,1,d+1), s1=walk(s,0,false,1,d+1);
         Id sl1=walk(sort_line,1,false,1,d+1), idx1=walk(idx_chain,0,false,1,d+1);
@@ -969,12 +969,12 @@ static Id reduce_tcoe(Id x,unsigned d) {
         for(Id cur=sys;cur;cur=t[cur].b) {
             Term pb=t[t[cur].a];
             Id tc=make_tcoe(r1,s1,sl1,idx1,pb.b);
-            node_hint[tc]=node_hint[x];
+            t[tc].hint=t[x].hint;
             *tail=copy_hint(node(HCOM_SYS,node(ENDS,pb.a,tc),0),cur);
             tail=&t[*tail].b;
         }
         Id ncap=make_tcoe(r,s,sort_line,idx_chain,cap);
-        node_hint[ncap]=node_hint[x];
+        t[ncap].hint=t[x].hint;
         return make_hcom(u,w,out_ty,nsys,ncap);
     }
     if(t[v].k==FCOE) {
@@ -990,16 +990,16 @@ static Id reduce_tcoe(Id x,unsigned d) {
         Id r1=walk(r,0,false,1,d+1), s1=walk(s,0,false,1,d+1);
         unsigned lvls[FIELDS];
         unsigned nl=lvlchain ? collect_levels(lvlchain,lvls,FIELDS) : 0;
-        mcoe_indices(r1,s1,sd,ps_z1,idx_in,idx_out,lvls,nl,d+1,node_hint[x]);
+        mcoe_indices(r1,s1,sd,ps_z1,idx_in,idx_out,lvls,nl,d+1,t[x].hint);
         Id ps_s1[FIELDS];
         for(unsigned j=0;j<sd->nparam;j++) ps_s1[j]=walk(instantiate(pargs[j],s),0,false,1,d+1);
         Id nfline=build_sort_app(lhead,sd,lvlchain,ps_s1,idx_out);
         Id nidx=0;
         for(unsigned m=sd->nindex;m;m--) nidx=node(ENDS,instantiate(idx_in[m-1],u),nidx);
         Id tc=make_tcoe(r,s,sort_line,nidx,inner);
-        node_hint[tc]=node_hint[x];
+        t[tc].hint=t[x].hint;
         Id fc=make_fcoe(u,w,nfline,tc);
-        node_hint[fc]=node_hint[v];
+        t[fc].hint=t[v].hint;
         return fc;
     }
     Id cargs_rev[FIELDS];
@@ -1025,7 +1025,7 @@ static Id reduce_tcoe(Id x,unsigned d) {
     Id fargs[FIELDS], fillers[FIELDS];
     for(unsigned i=0;i<c->fields;i++) fargs[i]=cargs_rev[arity-1-off-i];
     Id use_lvl=clvl ? clvl : lvlchain;
-    Id rebuilt=coerce_ctor_fields(r,s,lhead,sd,use_lvl,pargs,v,fargs,d,fillers,node_hint[x]);
+    Id rebuilt=coerce_ctor_fields(r,s,lhead,sd,use_lvl,pargs,v,fargs,d,fillers,t[x].hint);
     if(!sd->nindex) return rebuilt;
     /* L(z) = mcoe z s (z'. Δ[ps z']) J[x^z] */
     Id rargs[2*FIELDS], rhead=0;
@@ -1043,10 +1043,10 @@ static Id reduce_tcoe(Id x,unsigned d) {
         Jz[m]=subst_params_fields_under(jraw,c->fields,pargs,sd->nparam,fillers,0);
     }
     Id s1=walk(s,0,false,1,d+1);
-    mcoe_indices(var(0),s1,sd,ps_z1,Jz,L_out,lvls,nl,d+1,node_hint[x]);
+    mcoe_indices(var(0),s1,sd,ps_z1,Jz,L_out,lvls,nl,d+1,t[x].hint);
     Id fcoe_line=build_sort_app(lhead,sd,lvlchain,ps_s1,L_out);
     Id fc=make_fcoe(s,r,fcoe_line,rebuilt);
-    node_hint[fc]=node_hint[x];
+    t[fc].hint=t[x].hint;
     if(!c->boundary) return fc;
     /* CH Fig. 8 rule 4 (indexed path constructor with boundary). */
     Id ps_s[FIELDS], L_r[FIELDS];
@@ -1065,11 +1065,11 @@ static Id reduce_tcoe(Id x,unsigned d) {
         Id jy_chain=0;
         for(unsigned m=sd->nindex;m;m--) jy_chain=node(ENDS,Jz[m-1],jy_chain);
         Id tc=make_tcoe(var(0),s1,sort_line_1,jy_chain,m_y);
-        node_hint[tc]=node_hint[x];
+        t[tc].hint=t[x].hint;
         Id fcy=make_fcoe(var(0),r1,fcoe_line_1,tc);
-        node_hint[fcy]=node_hint[x];
+        t[fcy].hint=t[x].hint;
         Id hsn=node(HCOM_SYS,node(ENDS,phi_sub,fcy),0);
-        node_hint[hsn]=0xFFFDu;
+        t[hsn].hint=0xFFFDu;
         *ctail=hsn;
         ctail=&t[*ctail].b;
     }
@@ -1190,7 +1190,7 @@ static Id reduce_hcom(Id x,unsigned d) {
             Id phi=node(COF_EQ,var(0),node(POINT,side,0));
             Id body=walk(end,0,false,2,d+1);
             Id hsn=node(HCOM_SYS,node(ENDS,phi,body),0);
-            node_hint[hsn]=0xFFFFu;
+            t[hsn].hint=0xFFFFu;
             *tail=hsn;
             tail=&t[*tail].b;
         }
@@ -1219,7 +1219,7 @@ static Id reduce_hcom(Id x,unsigned d) {
             Term pb=t[t[cur].a];
             Id u_body=walk(pb.b,0,false,1,d+1);
             Id hsn=node(HCOM_SYS,node(ENDS,pb.a,u_body),0);
-            node_hint[hsn]=0xFFFFu;
+            t[hsn].hint=0xFFFFu;
             *tail=hsn;
             tail=&t[*tail].b;
         }
