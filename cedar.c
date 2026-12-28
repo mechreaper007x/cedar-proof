@@ -60,6 +60,17 @@ static int surface_fixity(const char *token) {
 static bool declared_infix_token(const char *token) {
     return surface && surface_fixity(token)>=0;
 }
+static bool surface_operator_at(const char *p,size_t *length) {
+    size_t best=0;
+    if(!surface) return false;
+    for(unsigned i=0;i<surface_fixity_count;i++) {
+        size_t n=strlen(surface_fixities[i].token);
+        if(n>best && !strncmp(p,surface_fixities[i].token,n)) best=n;
+    }
+    if(!best) return false;
+    *length=best;
+    return true;
+}
 static bool identifier(void) {
     if(tok[0]=='"' || operator_name_text(tok)) return true;
     if(!strcmp(tok,"Υ")) return false;
@@ -72,7 +83,9 @@ static void next(void) {
     while(*pos==' ') ++pos;
     char *start=pos;
     if(!*pos || !strncmp(pos,"--",2)) { tok[0]=0; return; }
-    if(!strncmp(pos,"→",3) || !strncmp(pos,"↦",3) || !strncmp(pos,"⟨",3) || !strncmp(pos,"⟩",3) || !strncmp(pos,"⊔",3) || !strncmp(pos,"∧",3) || !strncmp(pos,"∨",3) || !strncmp(pos,"⊤",3) || !strncmp(pos,"⊥",3) || !strncmp(pos,"≤",3)) pos+=3;
+    size_t operator_length=0;
+    if(surface_operator_at(pos,&operator_length)) pos+=operator_length;
+    else if(!strncmp(pos,"→",3) || !strncmp(pos,"↦",3) || !strncmp(pos,"⟨",3) || !strncmp(pos,"⟩",3) || !strncmp(pos,"⊔",3) || !strncmp(pos,"∧",3) || !strncmp(pos,"∨",3) || !strncmp(pos,"⊤",3) || !strncmp(pos,"⊥",3) || !strncmp(pos,"≤",3)) pos+=3;
     else if(!strncmp(pos,"λ",2) || !strncmp(pos,"×",2)) pos+=2;
     else if(!strncmp(pos,"ℕ",3) || !strncmp(pos,"ℤ",3) || !strncmp(pos,"ℓ",3)) pos+=3;
     else if(!strncmp(pos,"𝔹",4) || !strncmp(pos,"𝕀",4) || !strncmp(pos,"𝔽",4)) pos+=4;
@@ -214,21 +227,26 @@ static void surface_fixity_declaration(void) {
     else { need("infix"); associativity=0; }
     unsigned precedence=number();
     if(precedence>20) fail("operator precedence limit");
-    Name declared;
-    name(declared);
-    if(tok[0]) fail("extra fixity input");
-    char token[64];
-    if(!operator_spelling(declared,token) || strlen(token)!=1 ||
-       !strchr("+-*/%",token[0]))
-        fail("unsupported operator spelling");
-    if(surface_fixity(token)>=0) fail("duplicate fixity");
-    if(surface_fixity_count>=sizeof surface_fixities/sizeof surface_fixities[0])
-        fail("fixity limit");
-    SurfaceFixity *entry=&surface_fixities[surface_fixity_count++];
-    strcpy(entry->name,declared);
-    strcpy(entry->token,token);
-    entry->precedence=precedence;
-    entry->associativity=associativity;
+    if(!tok[0]) fail("missing operator name");
+    do {
+        Name declared;
+        name(declared);
+        char token[64];
+        if(!operator_spelling(declared,token) || !token[0] || strstr(token,"◌") ||
+           strstr(token,"--"))
+            fail("unsupported operator spelling");
+        for(const unsigned char *p=(const unsigned char *)token;*p;p++)
+            if(*p<0x80 && (isalnum(*p) || *p=='_' || isspace(*p)))
+                fail("unsupported operator spelling");
+        if(surface_fixity(token)>=0) fail("duplicate fixity");
+        if(surface_fixity_count>=sizeof surface_fixities/sizeof surface_fixities[0])
+            fail("fixity limit");
+        SurfaceFixity *entry=&surface_fixities[surface_fixity_count++];
+        strcpy(entry->name,declared);
+        strcpy(entry->token,token);
+        entry->precedence=precedence;
+        entry->associativity=associativity;
+    } while(tok[0]);
 }
 /* Level expressions: numerals, level variables in scope, successors
    with +, and joins with ⊔, parenthesized as needed. */
