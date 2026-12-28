@@ -69,7 +69,33 @@ int main(void) {
     }
 }
 C
+cat > guarded.rt <<'RT'
+#![total]
+fn flip(x: &mut bool) -> bool
+    ensures { ((x.old ≡ false) → (x.new ≡ true)) × ((x.old ≡ true) → (x.new ≡ false)) × (result ≡ x.new) }
+{ *x = *x == false; *x }
+fn guarded(x: &mut bool, gate: bool) -> bool
+    ensures { ((gate ≡ false) → (x.new ≡ x.old)) ×
+              ((gate ≡ true) → (((x.old ≡ false) → (x.new ≡ true)) × ((x.old ≡ true) → (x.new ≡ false)) × (result ≡ x.new))) × ((gate ≡ false) → (result ≡ false)) }
+{ gate && flip(x) }
+RT
+cat > guarded_oracle.c <<'C'
+#include <assert.h>
+#include <stdint.h>
+#include <stddef.h>
+int cedar_call(uint8_t *,size_t,uint8_t *);
+int main(void) {
+    for(unsigned x=0;x<2;x++) for(unsigned gate=0;gate<2;gate++) {
+        uint8_t s[]={(uint8_t)x,(uint8_t)gate}, out=2;
+        assert(cedar_call(s,2,&out));
+        assert(s[0]==(x^gate) && s[1]==gate && out==(gate && !x));
+    }
+}
+C
 test_exchange() {
+    ./finite --emit-c < guarded.rt > guarded.c
+    "$@" guarded.c guarded_oracle.c -o guarded_test
+    ./guarded_test
     local usage
     usage=$(./finite --emit-c --link exchange exchange.rt < exchange_main.rt 2>&1 > exchange.c) ||
         { echo "$usage" >&2; exit 1; }
@@ -77,6 +103,9 @@ test_exchange() {
     "$@" exchange.c exchange_oracle.c -o exchange_test
     ./exchange_test
     local prefix='#![total] fn set(x: &mut u8, v: u8) -> u8 { *x = v; v } fn run(y: &mut u8) -> u8'
+    link_failure 'conflicting compound update' 1 "$prefix { *y += set(y,0); *y }"
+    link_failure 'conflicting compound update' 1 "$prefix { *y -= if true { *y = 0; 0 } else { 0 }; *y }"
+    printf '%s\n' "$prefix { *y -= *y; set(y,0) }" | ./finite
     link_failure 'conflicting mutable borrow' 1 "$prefix { set(y, *y) }"
     link_failure 'conflicting mutable borrow' 1 "$prefix { set(y, set(y,1)) }"
     link_failure 'conflicting mutable borrow' 1 "$prefix { set(y, if true { *y = 1; 1 } else { 0 }) }"

@@ -118,6 +118,12 @@ static int local_init(void) {
 /* During argument parsing a slot passed exclusively to an earlier
    argument cannot be read, assigned or passed to another call. */
 static unsigned borrowed;
+/* Compound assignment reads its target before the RHS. Permit reads
+   but reject a second write until the update is complete. */
+static unsigned updating;
+static void check_write(int slot) {
+    if(updating & (1u<<slot)) invalid("conflicting compound update");
+}
 static int lookup(void) {
     if(local_init()) invalid("immutable local is not a reference");
     for(int i=0;i<nargs;i++) if(is(params[i].name)) {
@@ -192,6 +198,7 @@ static int call_expr(int index) {
             if(!isalpha((unsigned char)*tok)) invalid("expected mutable reference");
             int slot=lookup();
             if(!params[slot].mut) invalid("expected mutable reference");
+            check_write(slot);
             borrowed|=1u<<slot;
             args[i]=make(CUR,params[slot].type,slot,0,0);
         } else args[i]=expr(CODE,1);
@@ -308,7 +315,11 @@ static int statements(void) {
         if(is("=")||is("+=")||is("-=")) {
             Op op=is("=") ? SET : is("+=") ? ADD : SUB;
             next();
+            check_write(i);
+            unsigned outer=updating;
+            if(op!=SET) updating|=1u<<i;
             int rhs=expr(CODE,1);
+            updating=outer;
             expect(rhs,params[i].type);
             if(op!=SET) rhs=binary(op,make(CUR,params[i].type,i,0,0),rhs,false);
             need(";");
