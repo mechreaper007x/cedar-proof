@@ -311,6 +311,10 @@ static Id coerce_ctor_fields(Id r,Id s,Id sort,Data *sd,Id lvlchain,Id *ps_z,Id 
     }
     Id res=ctor;
     if(c->ndim) {
+        /* The application spine was peeled before field transport.
+           Restore explicit universe arguments before uniform parameters
+           so boundary reduction sees the same level instance. */
+        if(lvlchain) res=node(LAPPLY,ctor,lvlchain);
         for(unsigned j=0;j<sd->nparam;j++) res=app(res,instantiate(ps_z[j],s));
     }
     for(unsigned f=0;f<nf;f++) res=app(res,cvals[f]);
