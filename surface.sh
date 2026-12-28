@@ -70,7 +70,7 @@ awk -F '\t' '
     {suite[$2]++; result[$5]++}
     END {
         for(k in result) print "Surface probe",k,result[k]
-        if(result["symlink"]!=16 || NR!=2075 || suite["accept"]!=957 || suite["reject"]!=708 ||
+        if(result["negative-accepted"] || result["timeout"] || result["symlink"]!=16 || NR!=2075 || suite["accept"]!=957 || suite["reject"]!=708 ||
            suite["libraries"]!=355 || suite["report"]!=54) exit 1
     }
 ' surface.tsv

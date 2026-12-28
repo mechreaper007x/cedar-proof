@@ -444,6 +444,10 @@ static bool datatype(void) {
         }
         need("Type");
         unsigned lv_cur=level_expr();
+        /* Surface data declarations require room for the derived
+           no-confusion family one universe above the written level. */
+        if(surface && levels[lv_cur].c>=16777216u)
+            fail_at("LevelTooLarge",__func__,line,checking,"derived family exceeds universe limit");
         if(!has_level) { shared_level=lv_cur; has_level=true; }
         else if(lv_cur!=shared_level) fail_at("Parse",__func__,line,snames[0],"mutual sort level mismatch");
         for(unsigned k=0;k<ni;k++) {

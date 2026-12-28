@@ -4,6 +4,8 @@ static Name local[DEPTH],names[DEFINITIONS],sym_names[MAX_SYMS],tok;
 
 static unsigned count;
 static bool surface;
+static unsigned recursive_slots;
+static bool recursive_slot[DEPTH];
 static char buf[LINE], *pos;
 static bool is(const char *s) { return !strcmp(tok,s); }
 static bool letter(unsigned char c) { return isalpha(c) || c=='_'; }
@@ -676,6 +678,16 @@ static Id simple(unsigned env,unsigned d) {
             --skip;
         }
     }
+    if(recursive_slots && !skip && !strcmp(s,names[count])) {
+        Name field;
+        name(field);
+        for(unsigned i=env;i;i--) {
+            if(strcmp(local[i-1],field)) continue;
+            if(i>=env || i>=recursive_slots || !recursive_slot[i-1]) break;
+            return var(env-i-1);
+        }
+        fail("recursive call requires an immediate recursive field");
+    }
     {
         bool seen_ctor=false;
         for(unsigned i=count;i;i--) {
@@ -1132,7 +1144,9 @@ int main(int argc,char **argv) {
             more=read_line();
             continue;
         }
-        formation(type,0,0);
+        unsigned sort_level=formation(type,0,0);
+        if(surface && axiom && sort_level==LARGE)
+            fail_at("ExpectedType",__func__,line,checking,"axiom requires a type in a universe");
         used=mark;
         if(axiom) {
             fprintf(stderr,"assumption %s at line %u\n",names[count],line);

@@ -27,6 +27,15 @@ surface_reject 'axiom postulate : Type 0'
 surface_reject 'data Bool : Type 0 where' '  yes no : Bool' 'abbrev bad : Path Bool yes no' 'bad = ⟨i⟩ yes'
 surface_reject 'abbrev bad : Type 0' 'bad = Type 0'
 surface_reject 'abbrev bad : Type 0' 'bad = _'
+nat_cases() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' 'abbrev dbl : N → N' "$@"
+}
+[[ $(nat_cases 'dbl (s n) = s (s (dbl n))' 'dbl z = z' 'abbrev two : N' 'two = dbl (s z)' | ./cedar --surface --nf two) == 's (s z)' ]]
+for bad in 'dbl z = z' 'dbl (s n) = dbl z' 'dbl (s n) = dbl (s n)' 'dbl (s n) = Type 0'; do
+    rc=0
+    nat_cases 'dbl z = z' "$bad" | ./cedar --surface 2>/dev/null || rc=$?
+    [[ $rc == 1 ]]
+done
 # The opt-in record precedes the ordinary diagnostic and carries a rule.
 rc=0
 diag=$(printf '%s\n' 'T : Type 00' | ./cedar --diagnostic-tsv 2>&1) || rc=$?
