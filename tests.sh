@@ -46,6 +46,19 @@ for bad in 'dbl z = z' 'dbl (s n) = dbl z' 'dbl (s n) = dbl (s n)' 'dbl (s n) = 
     nat_cases 'dbl z = z' "$bad" | ./cedar --surface 2>/dev/null || rc=$?
     [[ $rc == 1 ]]
 done
+opaque_bit() {
+    printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' 'a : Bit' 'a = on' "$@"
+}
+[[ $(opaque_bit 'abbrev copy : Bit' 'copy = a' | ./cedar --surface --nf copy) == a ]]
+opaque_bit 'b : Path Bit a on' 'unfolding a' 'b = ⟨_⟩ on' \
+    'c : Path Bit a on' 'unfolding b' 'c = ⟨_⟩ on' | ./cedar --surface
+rc=0
+opaque_bit 'b : Path Bit a on' 'unfolding a' 'b = ⟨_⟩ on' \
+    'c : Path Bit a on' 'c = ⟨_⟩ on' | ./cedar --surface 2>/dev/null || rc=$?
+[[ $rc == 1 ]]
+rc=0
+printf '%s\n' 'axiom A : Type 0' 'b : Type 0' 'unfolding A' 'b = A' | ./cedar --surface --allow-axioms 2>/dev/null || rc=$?
+[[ $rc == 1 ]]
 # The opt-in record precedes the ordinary diagnostic and carries a rule.
 rc=0
 diag=$(printf '%s\n' 'T : Type 00' | ./cedar --diagnostic-tsv 2>&1) || rc=$?

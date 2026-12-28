@@ -1,3 +1,48 @@
+/* Only previously checked definitions may be opened. Use the kernel's
+   seal propositions so dependencies travel through abstract definitions.
+   Signature formation precedes this call, and the next declaration
+   always begins with a fresh cofibration context. */
+static void open_guard(Id guard,unsigned depth) {
+    step(depth);
+    if(t[guard].k==SYM) { cof_assume_sym(&cur_cof,t[guard].b); return; }
+    if(t[guard].k!=COF_AND) fail("invalid unfolding guard");
+    open_guard(t[guard].a,depth+1);
+    open_guard(t[guard].b,depth+1);
+}
+static Id surface_guard(bool transparent) {
+    Id guard=0;
+    if(take("unfolding")) {
+        unsigned n=0;
+        do {
+            if(++n>MAX_SYMS) fail("unfolding limit");
+            Name key;
+            name(key);
+            unsigned i=0;
+            while(i<count && strcmp(names[i],key)) ++i;
+            if(i==count) fail("unknown unfolding target");
+            if(t[globals[i]].k==GLOBAL) continue;
+            if(t[globals[i]].k!=SEALED) fail("expected definition to unfold");
+            Id dep=sealed_phi[i];
+            open_guard(dep,0);
+        } while(tok[0]);
+        if(!read_line() || buf[0]==' ') parse_error("missing definition");
+    }
+    if(transparent) {
+        /* Flatten and deduplicate nested abbreviation dependencies. */
+        for(unsigned i=0;i<sym_count;i++) {
+            if(!cof_is_sym_assumed(&cur_cof,i)) continue;
+            Id dep=node(SYM,0,i);
+            guard=guard ? node(COF_AND,guard,dep) : dep;
+        }
+        return guard;
+    }
+    if(sym_count>=MAX_SYMS) fail("symbol limit");
+    unsigned id=sym_count++;
+    sym_closure[id][id/64]|=UINT64_C(1)<<(id%64);
+    for(unsigned j=0;j<MAX_SYMS/64;j++) sym_closure[id][j]|=cur_cof.sym_assumed[j];
+    return node(SYM,0,id);
+}
+
 static void pattern_variable(unsigned n) {
     if(take("_")) { local[n][0]=0; return; }
     name(local[n]);

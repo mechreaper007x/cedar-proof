@@ -285,6 +285,7 @@ static void sym_name(Name out) {
     name(out);
 }
 static Id lookup_sym(void) {
+    if(surface) fail("internal symbol in surface input");
     Name sname;
     if(!identifier()) parse_error("expected symbol name");
     sym_name(sname);
@@ -1091,7 +1092,7 @@ int main(int argc,char **argv) {
         if(take("data")) { more=datatype(); continue; }
         if(take("record")) { more=record_decl(); continue; }
         bool transparent=surface && take("abbrev");
-        if(surface && !transparent && !is("axiom"))
+        if(surface && (is("unfolding") || is("unfoldable") || is("pub") || is("instance")))
             fail("unsupported surface declaration");
         if(!surface && take("symbol")) {
             if(sym_count>=MAX_SYMS) fail("symbol limit");
@@ -1158,6 +1159,7 @@ int main(int argc,char **argv) {
             continue;
         }
         if(!read_line() || buf[0]==' ') parse_error("missing definition");
+        Id guard=surface ? surface_guard(transparent) : 0;
         Name defn;
         name(defn);
         if(strcmp(defn,names[count])) fail("unexpected token");
@@ -1178,7 +1180,8 @@ int main(int argc,char **argv) {
         check(body,type,0,0);
         used=mark;
         global_body[count]=body;
-        globals[count]=node(GLOBAL,type,count);
+        sealed_phi[count]=guard;
+        globals[count]=node(guard ? SEALED : GLOBAL,type,count);
         ++count;
         lvlcount=savedLvl;
         more=read_line();
