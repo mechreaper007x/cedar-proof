@@ -35,7 +35,10 @@ while IFS= read -r -d '' path; do
                    if [[ $marker == @cedar ]]; then rule=$rule_name; break; fi
                done <<< "$output"
                if [[ $rule == - ]]; then echo "Missing diagnostic for $path" >&2; exit 1; fi
-               if [[ $kind == ResourceLimit || $output == *' limit'* || $output == *'arena exhausted'* ]]; then
+               # Universe bounds are language rules. Only legacy errors lack a typed category.
+               message=${output##*$'\n'}
+               if [[ $kind == ResourceLimit || ( $kind == Unclassified &&
+                   ( $message == *' limit ['* || $message == *'arena exhausted ['* ) ) ]]; then
                    probe=resource-limit
                elif [[ $suite == reject ]]; then
                    probe=negative-refusal
@@ -94,3 +97,14 @@ cubical/TheIntervalSolvesAnImplicitTypeTwin.antt no
 hits/InfinitaryFace.antt match
 signatures/Parametrized.antt match
 BASELINE
+while read -r source; do
+    awk -F '\t' -v path="$root/reject/$source" '
+        $1==path && $5=="negative-match" {found=1}
+        END {if(!found) {print "Surface diagnostic regression",path; exit 1}}
+    ' surface.tsv
+done <<'REJECTIONS'
+axioms/AnAxiomAtALine.antt
+hits/CornersDisagree.antt
+hits/PathConstructorFaceArity.antt
+signatures/DataAtTheLargestWrittenLevel.antt
+REJECTIONS
