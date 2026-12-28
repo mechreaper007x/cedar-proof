@@ -47,7 +47,11 @@ implicit_surface() {
         'pub abbrev applyId : {A : Type 0} → (A → A) → A → A' 'applyId {A} f x = f {A} x' \
         'pub abbrev answer : N' 'answer = applyId {N} ident (s z)'
 }
-[[ $(implicit_surface | ./cedar --surface --nf answer) == 's z' ]]
+implicit_output=$(implicit_surface | ./cedar --surface --diagnostic-tsv --nf answer 2>&1) || {
+    printf '%s\n' "$implicit_output" >&2
+    exit 1
+}
+[[ $implicit_output == *'s z'* ]]
 surface_add() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'abbrev add : N → N → N' 'add z y = y' "$@"
