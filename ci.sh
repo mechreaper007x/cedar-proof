@@ -11,9 +11,10 @@ int main(void) {
     /* Deep syntax does not consume a fresh binder at every node. */
     fuel=STEP_LIMIT;
     Id term=var(0);
-    for(unsigned i=0;i<DEPTH+32;i++) term=app(term,var(0));
+    enum { SPINE_LENGTH=TRAVERSAL_LIMIT-2 };
+    for(unsigned i=0;i<SPINE_LENGTH;i++) term=app(term,var(0));
     Id shifted=walk(term,0,false,1,0);
-    for(unsigned i=0;i<DEPTH+32;i++) {
+    for(unsigned i=0;i<SPINE_LENGTH;i++) {
         if(t[shifted].k!=APP || t[t[shifted].b].a!=1) return 4;
         shifted=t[shifted].a;
     }

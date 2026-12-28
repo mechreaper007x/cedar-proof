@@ -7,7 +7,7 @@
 #include <ctype.h>
 #include <stdbool.h>
 
-enum { NODES=1<<22, DEPTH=384, TRAVERSAL_LIMIT=640, STEP_LIMIT=4000000, LINE=65536, DEFINITIONS=8192 };
+enum { NODES=1<<22, DEPTH=640, TRAVERSAL_LIMIT=640, STEP_LIMIT=4000000, LINE=65536, DEFINITIONS=8192 };
 typedef uint32_t Id;
 enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, PATH, ENDS, PLAM, AT, CUBE, SUB, IN_S, OUT_S, PROOF_SORT, SYS, BOX, BOX_SYS, CAP, VTYPE, VIN, VPROJ, POINT, INTERVAL, PRETYPE, GLOBAL, SORT, CTOR, ELIM, PARAM, RSORT, LEVEL, LAPPLY, COF_TOP, COF_BOT, COF_EQ, COF_AND, COF_OR, COE, HCOM, HCOM_SYS, FCOE, TCOE, COF_TYPE, STAR, SYM, SEALED };
 enum DomSort { DOM_TERM=0, DOM_DIM=1, DOM_COF=2, DOM_PROOF=3 };
@@ -1876,9 +1876,10 @@ static bool sys_covered(Id sys,unsigned env,unsigned d) {
 static unsigned formation_mode(Id x,unsigned env,unsigned d,bool allow_pretype) {
     if(env>=DEPTH) fail("context limit");
     step(d);
-    if(t[x].k==LET) {
+    while(t[x].k==LET) {
+        step(d);
         (void)infer(t[x].a,env,d+1);
-        return formation_mode(instantiate(t[x].b,t[x].a),env,d+1,allow_pretype);
+        x=instantiate(t[x].b,t[x].a);
     }
     /* Consume a telescope in a single frame. Proof domains still go
        through infer, which checks each live clause independently. */

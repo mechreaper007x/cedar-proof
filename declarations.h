@@ -368,7 +368,7 @@ static bool datatype(void) {
                 if(!is_idx) break;
             }
             unsigned env=nparam+ni;
-            if(ni>=FIELDS || env>=DEPTH) fail("index limit");
+            if(ni>=MEMBER_LIMIT || env>=DEPTH) fail("index limit");
             char *saved=pos;
             Name savedTok;
             strcpy(savedTok,tok);
@@ -389,7 +389,7 @@ static bool datatype(void) {
                 else { pos=probe; strcpy(tok,probeTok); }
             }
             if(named) {
-                if(m>FIELDS-ni || m>DEPTH-env) fail("index limit");
+                if(m>MEMBER_LIMIT-ni || m>DEPTH-env) fail("index limit");
                 need(":");
                 Id type=expr(env,0);
                 need(")");
@@ -498,7 +498,7 @@ static bool datatype(void) {
         while(t[result].k==PI) {
             Id field=t[result].a;
             unsigned f=c->fields;
-            if(f==FIELDS) fail("field limit");
+            if(f==MEMBER_LIMIT) fail("field limit");
             if(t[head(field,0)].k==INTERVAL) {
                 seen_dim=true;
                 ++c->ndim;
@@ -754,7 +754,7 @@ static bool record_decl(void) {
         size_t spaces=strspn(buf," ");
         if(indent && spaces!=indent) fail("inconsistent field indentation");
         indent=spaces;
-        if(s->fields==FIELDS) fail("field limit");
+        if(s->fields==MEMBER_LIMIT) fail("field limit");
         Name field;
         name(field);
         unsigned env=s->nparam+s->fields;

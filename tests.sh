@@ -193,6 +193,15 @@ wide_data() {
     for ((i=0;i<$1;i++)); do printf 'Bit → '; done
     printf 'Many\n'
 }
+wide_params() {
+    printf 'data Params ('
+    for ((i=0;i<$1;i++)); do printf 'A%d ' "$i"; done
+    printf ': Type 0) : Type 0 where\n'
+}
+wide_params 160 | ./cedar
+rc=0
+wide_params 161 | ./cedar || rc=$?
+test "$rc" = 1
 wide_data 128 | ./cedar
 rc=0
 wide_data 129 | ./cedar || rc=$?
