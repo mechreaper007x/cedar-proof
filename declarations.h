@@ -310,11 +310,13 @@ static bool datatype(void) {
         if(count+g->nsorts>=DEFINITIONS) fail("definition limit");
         Name nm;
         name(nm);
+        checking=nm;
         for(unsigned i=0;i<count;i++)
             if(!strcmp(names[i],nm)) fail("duplicate definition");
         for(unsigned i=0;i<g->nsorts;i++)
             if(!strcmp(snames[i],nm)) fail("duplicate definition");
         strcpy(snames[g->nsorts],nm);
+        checking=snames[g->nsorts];
         if(g->nsorts==0 && is("{")) {
             Data tmp;
             tmp.nlevel=0;
@@ -406,7 +408,8 @@ static bool datatype(void) {
         else if(lv_cur!=shared_level) fail("mutual sort level mismatch");
         for(unsigned k=0;k<ni;k++) {
             unsigned lv=formation(sindextype[g->nsorts][k],nparam+k,0);
-            if(lv==LARGE || !level_leq(lv,lv_cur)) fail("index universe too large");
+            if(lv==LARGE) fail("pretype used as index type");
+            if(!level_leq(lv,lv_cur)) fail("index universe too large");
         }
         snindex[g->nsorts]=ni;
         slevel[g->nsorts]=lv_cur;
@@ -427,6 +430,7 @@ static bool datatype(void) {
     }
     if(tok[0]) fail("unexpected data header");
     if(pending_start!=g->nsorts) fail("missing mutual sort type");
+    checking="";
     ++group_count;
     for(unsigned si=0;si<g->nsorts;si++) {
         strcpy(names[count],snames[si]);
@@ -517,7 +521,8 @@ static bool datatype(void) {
                     if(scan_vars_set(doms[i],i,bad,nbad,0))
                         fail("external field mentions recursive field");
                     unsigned lv=formation(doms[i],nparam+f+i,0);
-                    if(lv==LARGE || !level_leq(lv,level)) fail("field universe too large");
+                    if(lv==LARGE) fail("pretype used as field type");
+                    if(!level_leq(lv,level)) fail("field universe too large");
                     ctx[nparam+f+i]=doms[i];
                 }
                 Id fargs[2*FIELDS];
@@ -548,7 +553,8 @@ static bool datatype(void) {
                 if(scan_vars_set(field,0,bad,nbad,0))
                     fail("external field mentions recursive field");
                 unsigned lv=formation(field,nparam+f,0);
-                if(lv==LARGE || !level_leq(lv,level)) fail("field universe too large");
+                if(lv==LARGE) fail("pretype used as field type");
+                if(!level_leq(lv,level)) fail("field universe too large");
             }
             ctx[nparam+f]=field;
             (void)cof_push_env(nparam+f);
@@ -741,7 +747,8 @@ static bool record_decl(void) {
         Id type=expr(env,0);
         if(tok[0]) fail("unexpected field input");
         unsigned field_level=formation(type,env,0);
-        if(field_level==LARGE || !level_leq(field_level,level)) fail("field universe too large");
+        if(field_level==LARGE) fail("pretype used as field type");
+        if(!level_leq(field_level,level)) fail("field universe too large");
         strcpy(local[env],field);
         ctx[env]=type;
         s->reclabel[s->fields]=intern_label(field);

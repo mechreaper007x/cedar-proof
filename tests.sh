@@ -8,6 +8,7 @@ for stem in BoxesDifferUnderTheSecondClauseOfASide AnEquationOutlivesItsDimensio
   test "$rc" = 1
 done
 ./cedar < upstream/antt/fixtures/accept/universe/CompositeDiagonalsUnderHypotheses.core.antt
+./cedar < upstream/antt/fixtures/accept/cubical/ExtCongruence.core.antt
 reject() {
   test "$#" -ge 1
   rc=0

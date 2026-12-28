@@ -16,11 +16,35 @@ while IFS= read -r -d '' path; do
             case "$header" in
                 '-- expect: reject [IllSorted] '*)
                     case "$message" in
+                        *": pretype used as field type [$target]"|*": pretype used as index type [$target]"|\
+                        *": dimension parameter type [$target]"|*": dimension index type [$target]"|\
                         *": pretype used as a term [$target]"|*": expected dimension [$target]"|*": expected term variable [$target]"|*": expected a type [$target]"|*": expected cofibration [$target]")
                             result=matched-sort-error ;;
                     esac ;;
                 '-- expect: reject [CofibrationNotEntailed] '*)
-                    if [[ $message == *": cofibration not entailed [$target]" ]]; then result=matched-entailment-error; fi ;;
+                    case "$message" in
+                        *": cofibration not entailed [$target]"|\
+                        *": uncovered system [$target]") result=matched-entailment-error ;;
+                    esac ;;
+                '-- expect: reject [ExtBoundaryScope] '*)
+                    case "$message" in
+                        *": extension face mentions ambient dimension [$target]"|\
+                        *": unsatisfiable extension face [$target]") result=matched-extension-scope-error ;;
+                    esac ;;
+                '-- expect: reject [InvalidSignature] '*)
+                    case "$message" in
+                        *": field universe too large [$target]"|\
+                        *": index universe too large [$target]"|\
+                        *": boundary external term mentions sort [$target]"|\
+                        *": boundary term outside grammar [$target]"|\
+                        *": recursive field arity in boundary [$target]"|\
+                        *": invalid boundary hcom arity [$target]"|\
+                        *": invalid boundary fcoe arity [$target]"|\
+                        *": invalid boundary face [$target]"|\
+                        *": unexpected lambda in boundary [$target]"|\
+                        *": dimension used as external term in boundary [$target]"|\
+                        *": expected function in boundary [$target]") result=matched-signature-error ;;
+                    esac ;;
                 '-- expect: reject [InvalidSeal] '*)
                     if [[ $message == *": invalid seal [$target]" ]]; then result=matched-seal-error; fi ;;
                 '-- expect: reject [DuplicateDefinition] '*)
@@ -36,7 +60,7 @@ while IFS= read -r -d '' path; do
                     if [[ $message == *": type mismatch [$target]" ]]; then result=matched-type-error; fi ;;
                 '-- expect: reject [BoundaryMismatch] '*)
                     case "$message" in
-                        *": path boundary mismatch [$target]"|*": hcom cap mismatch [$target]"|*": hcom tube mismatch [$target]"|*": system mismatch [$target]")
+                        *": path boundary mismatch [$target]"|*": hcom cap mismatch [$target]"|*": hcom tube mismatch [$target]"|*": system mismatch [$target]"|*": system type mismatch [$target]")
                             result=matched-boundary-error ;;
                     esac ;;
                 '-- expect: reject [ExpectedDataType] '*)

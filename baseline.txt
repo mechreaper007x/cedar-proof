@@ -1884,3 +1884,4 @@ positive-verdict-only	upstream/antt/fixtures/accept/universe/BoxesDifferUnderThe
 matched-type-error	upstream/antt/fixtures/reject/universe/BoxesDifferUnderTheSecondClauseOfASide.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/universe/CompositeDiagonalsUnderHypotheses.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/universe/AnEquationOutlivesItsDimensionAtACoercionTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/ExtCongruence.core.antt
