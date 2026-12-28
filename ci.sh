@@ -44,6 +44,36 @@ int main(int argc,char **argv) {
     used=mark;
     Id large=var(300);
     if(t[walk(large,260,false,1,0)].a!=301) return 16;
+    /* Independent oracle for the variable in a lambda chain. The right
+       child is always closed and should remain shared. */
+    for(unsigned depth=0;depth<=12;depth++) {
+        for(unsigned index=0;index<=300;index++) {
+            Id checkpoint=used;
+            Id tree=app(var(index),closed);
+            for(unsigned j=0;j<depth;j++) tree=node(LAM,0,tree);
+            for(unsigned cutoff=0;cutoff<=3;cutoff++) {
+                unsigned boundary=depth+cutoff;
+                for(unsigned sub=0;sub<=1;sub++) {
+                    fuel=STEP_LIMIT;
+                    Id result=walk(tree,cutoff,sub!=0,sub ? var(2) : 3,0);
+                    for(unsigned j=0;j<depth;j++) {
+                        if(t[result].k!=LAM) return 17;
+                        result=t[result].b;
+                    }
+                    if(t[result].k!=APP || t[result].b!=closed) return 18;
+                    unsigned want=index;
+                    if(index>=boundary) {
+                        if(!sub) want=index+3;
+                        else want=index==boundary ? boundary+2 : index-1;
+                    }
+                    Term got=t[t[result].a];
+                    if(got.k!=VAR || got.a!=want) return 19;
+                }
+            }
+            used=checkpoint;
+        }
+    }
+    fuel=STEP_LIMIT;
     /* Deep syntax does not consume a fresh binder at every node. */
     Id term=var(0);
     enum { SPINE_LENGTH=TRAVERSAL_LIMIT-2 };
