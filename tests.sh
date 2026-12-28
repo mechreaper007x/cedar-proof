@@ -44,8 +44,8 @@ nat_cases() {
 implicit_surface() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'pub abbrev ident : {A : Type 0} → A → A' 'ident {A} x = x' \
-        'pub abbrev applyId : {A : Type 0} → (A → A) → A → A' 'applyId {A} f x = f {A} x' \
-        'pub abbrev answer : N' 'answer = applyId {N} ident (s z)'
+        'pub abbrev applyId : {A : Type 0} → (A → A) → A → A' 'applyId {A} f x = f x' \
+        'pub abbrev answer : N' 'answer = applyId {N} (ident {N}) (s z)'
 }
 implicit_output=$(implicit_surface | ./cedar --diagnostic-tsv --surface --nf answer 2>&1) || {
     printf '%s\n' "$implicit_output" >&2
