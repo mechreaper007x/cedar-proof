@@ -64,8 +64,9 @@ static void surface_pattern(Id expected,unsigned n,bool implicit) {
         if(assignment) {
             Name label_name;
             name(label_name);
-            if(!t[expected].hint || t[expected].hint-1>=label_count ||
-               strcmp(labels[t[expected].hint-1],label_name))
+            unsigned label_id=(unsigned)t[expected].hint;
+            if(!label_id || label_id-1>=label_count ||
+               strcmp(labels[label_id-1],label_name))
                 fail("implicit argument name mismatch");
             need("=");
         }
