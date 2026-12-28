@@ -1971,7 +1971,9 @@ static bool sys_covered(Id sys,unsigned env,unsigned d) {
     }
     return cof_entails(&cur_cof,disj,env);
 }
-static unsigned formation_mode(Id x,unsigned env,unsigned d,bool allow_pretype) {
+enum FormationGoal { ANY_FORM, UNIVERSE_FORM, KAN_FORM };
+static unsigned formation_mode(Id x,unsigned env,unsigned d,enum FormationGoal goal) {
+    bool allow_pretype=goal==ANY_FORM;
     if(env>=DEPTH) fail("context limit");
     step(d);
     while(t[x].k==LET) {
@@ -1991,7 +1993,7 @@ static unsigned formation_mode(Id x,unsigned env,unsigned d,bool allow_pretype) 
             Id dom=t[x].a;
             enum DomSort ds=dom_sort(dom);
             if(!allow_pretype && ds!=DOM_TERM) fail("expected a type");
-            unsigned dl=ds==DOM_TERM ? formation_mode(dom,env,d+1,allow_pretype) : LARGE;
+            unsigned dl=ds==DOM_TERM ? formation_mode(dom,env,d+1,allow_pretype ? ANY_FORM : UNIVERSE_FORM) : LARGE;
             level=(dl==LARGE || level==LARGE) ? LARGE : level_join(level,dl);
             saved[env-base]=ctx[env];
             ctx[env]=ds==DOM_DIM ? 0 : dom;
@@ -1999,7 +2001,7 @@ static unsigned formation_mode(Id x,unsigned env,unsigned d,bool allow_pretype) 
             ++env;
             x=t[x].b;
         }
-        unsigned result=formation_mode(x,env,d+1,allow_pretype);
+        unsigned result=formation_mode(x,env,d+1,allow_pretype ? ANY_FORM : UNIVERSE_FORM);
         while(env>base) { --env; ctx[env]=saved[env-base]; }
         cur_cof=outer;
         return (level==LARGE || result==LARGE) ? LARGE : level_join(level,result);
@@ -2017,13 +2019,14 @@ static unsigned formation_mode(Id x,unsigned env,unsigned d,bool allow_pretype) 
         unsigned nprev=0;
         for(Id cur=x;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
             Term pb=t[t[cur].a];
+            if(!allow_pretype && t[pb.b].k==SUB) fail_at("IllSorted",__func__,line,checking,"pretype used as a term");
             unsigned cmark=cof_used;
             CofCtx *clauses=cof_alloc(MAX_DNF);
             unsigned nc=cof_dnf(&saved_cof,pb.a,env,clauses,MAX_DNF,d+1);
             if(!nc) walk_raw(pb.b,env,allow_pretype,d+1);
             for(unsigned ci=0;ci<nc;ci++) {
                 cur_cof=clauses[ci];
-                unsigned s=formation_mode(pb.b,env,d+1,allow_pretype);
+                unsigned s=formation_mode(pb.b,env,d+1,allow_pretype ? ANY_FORM : UNIVERSE_FORM);
                 if(!allow_pretype && s==LARGE) fail("expected a type");
                 if(!has_sort) { sort=s; has_sort=true; }
                 /* A sort disagreement on an overlap violates boundary
@@ -2055,11 +2058,12 @@ static unsigned formation_mode(Id x,unsigned env,unsigned d,bool allow_pretype) 
         if(!allow_pretype) fail("expected a type");
         return LARGE;
     }
+    if(ty.k!=U && goal==KAN_FORM) fail_at("NotKan",__func__,line,checking,"transport requires a Kan type");
     if(ty.k!=U) fail("expected a type or pretype");
     return ty.a;
 }
 static unsigned formation(Id x,unsigned env,unsigned d) {
-    return formation_mode(x,env,d,true);
+    return formation_mode(x,env,d,ANY_FORM);
 }
 static void dimension(Id r,unsigned env) {
     Term e=t[r];
@@ -2067,7 +2071,7 @@ static void dimension(Id r,unsigned env) {
         fail("expected dimension");
 }
 static unsigned universe(Id x,unsigned env,unsigned d) {
-    unsigned lv=formation_mode(x,env,d+1,false);
+    unsigned lv=formation_mode(x,env,d+1,UNIVERSE_FORM);
     if(lv==LARGE) fail("expected a type");
     return lv;
 }
@@ -2750,7 +2754,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
         dimension(rs.b,env);
         ctx[env]=0;
         CofCtx saved_cof=cof_push_env(env);
-        universe(ba.a,env+1,d+1);
+        if(formation_mode(ba.a,env+1,d+2,KAN_FORM)==LARGE) fail("expected a type");
         cur_cof=saved_cof;
         check(ba.b,instantiate(ba.a,rs.a),env,d+1);
         return instantiate(ba.a,rs.b);
@@ -2760,7 +2764,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
         dimension(rs.a,env);
         dimension(rs.b,env);
         Id ty=a_sc.a, sys=sc.a, cap=sc.b;
-        universe(ty,env,d+1);
+        if(formation_mode(ty,env,d+2,KAN_FORM)==LARGE) fail("expected a type");
         check(cap,ty,env,d+1);
         Id prev_phi[MAX_DNF], prev_body[MAX_DNF];
         unsigned nprev=0;
@@ -2815,6 +2819,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
     }
     case AT: {
         Term path=t[head_ep(infer(e.a,env,d+1),env,d+1)];
+        for(Id p=e.b;p && t[p].k==ENDS;p=t[p].b) dimension(t[p].a,env);
         if(path.k==CUBE) {
             if(path.a==0 && t[e.b].k!=ENDS) {
                 dimension(e.b,env);

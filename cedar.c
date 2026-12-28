@@ -289,7 +289,7 @@ static Id lookup_sym(void) {
         parse_error("unexpected argument after symbol");
     for(unsigned i=0;i<sym_count;i++) if(!strcmp(sym_names[i],sname)) return node(SYM,0,i);
     for(unsigned i=0;i<count;i++)
-        if(!strcmp(names[i],sname)) fail_at("ExpectedCofibration",__func__,line,checking,"ordinary name used as symbol");
+        if(!strcmp(names[i],sname) && t[globals[i]].k!=SORT && t[globals[i]].k!=RSORT) fail_at("ExpectedCofibration",__func__,line,checking,"ordinary name used as symbol");
     fail("unknown name");
 }
 static void add_sym_bound(unsigned id,Id psi) {
@@ -305,7 +305,12 @@ static void add_sym_bound(unsigned id,Id psi) {
 static Id cof_atom(unsigned env,unsigned d) {
     step(d);
     if(is("]")) parse_error("missing cofibration");
-    if(take("(")) { Id p=cof_expr(env,d+1); need(")"); return p; }
+    if(take("(")) {
+        Id p=cof_expr(env,d+1);
+        need(")");
+        if(take("=")) return node(COF_EQ,p,atom(env,d+1));
+        return p;
+    }
     if(take("⊤")) return node(COF_TOP,0,0);
     if(take("⊥")) return node(COF_BOT,0,0);
     if(take("Υ")) return lookup_sym();
@@ -331,7 +336,10 @@ static Id simple(unsigned env,unsigned d) {
     if(take("record")) return row_expr(env,d,true);
     step(d);
     if(take("(")) {
+        bool outer_let=in_let_type;
+        in_let_type=false;
         Id x=expr(env,d+1);
+        in_let_type=outer_let;
         need(")");
         return x;
     }
@@ -439,7 +447,7 @@ static Id simple(unsigned env,unsigned d) {
             next();
             family=expr(env+1,d+1);
             need(")");
-        } else family=walk(atom(env,d+1),0,false,1,0);
+        } else family=walk(v_arg(env,d+1),0,false,1,0);
         Id left=v_arg(env,d+1);
         Id right=v_arg(env,d+1);
         Id res=node(PATH,family,node(ENDS,left,right));
@@ -615,7 +623,12 @@ static Id simple(unsigned env,unsigned d) {
         return make_hcom(r,s,ty,sys,cap);
     }
     if(take("the")) {
-        Id type=atom(env,d+1);
+        Id type;
+        if(take("[")) {
+            Id phi=cof_expr(env,d+1);
+            need("]");
+            type=node(PROOF_SORT,phi,0);
+        } else type=atom(env,d+1);
         return node(ASC,type,v_arg(env,d+1));
     }
     if(take("elim")) {
@@ -800,7 +813,8 @@ static Id spine(unsigned env,unsigned d) {
         unsigned n=0;
         do {
         Id r;
-        if(is("0") || is("1")) r=node(POINT,number(),0);
+        if(is("(")) r=atom(env,d+1);
+        else if(is("0") || is("1")) r=node(POINT,number(),0);
         else {
             if(!identifier()) fail("expected dimension name");
             Name key;

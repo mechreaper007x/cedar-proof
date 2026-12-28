@@ -106,16 +106,15 @@ static void check_b_ext(Id x,MutualGroup *g,Id *bad_rec,unsigned nbad_rec,unsign
     if(nbad_rec && scan_vars_set(x,env_under+ndim,bad_rec,nbad_rec,0))
         fail("boundary external term mentions recursive field");
 }
-static void check_b_dim(Id x,unsigned ndim,unsigned env_under,BoundaryScope term_mask) {
+static void check_b_dim(Id x,unsigned ndim,unsigned env_under,BoundaryScope term_mask,bool tube_face) {
     if(t[x].k==POINT && t[x].a<=1) return;
     if(t[x].k==VAR) {
         if(t[x].a<env_under) {
-            if(boundary_term_at(term_mask,t[x].a)) fail("expected dimension in boundary");
-            return;
+            if(!boundary_term_at(term_mask,t[x].a)) return;
         }
         if(t[x].a<env_under+ndim) return;
     }
-    fail("expected dimension in boundary");
+    fail_at(tube_face ? "IllSorted" : "InvalidSignature",__func__,line,checking,"expected dimension in boundary");
 }
 /* B5 permits compound tube faces. The ordinary HCOM checker still
    checks each tube against the cap and against overlapping tubes. */
@@ -128,8 +127,8 @@ static void check_tube_face(Id phi,unsigned ndim,unsigned under,BoundaryScope ma
         check_tube_face(f.b,ndim,under,mask,d+1);
         return;
     case COF_EQ:
-        check_b_dim(f.a,ndim,under,mask);
-        check_b_dim(f.b,ndim,under,mask);
+        check_b_dim(f.a,ndim,under,mask,true);
+        check_b_dim(f.b,ndim,under,mask,true);
         return;
     case COF_TOP: case COF_BOT: return;
     default: fail("invalid boundary tube face");
@@ -160,8 +159,8 @@ static void check_boundary_term(Id m,Id expected_ty,Data *c,MutualGroup *g,unsig
     if(e.k==HCOM) {
         if(exp_pi) fail("expected function in boundary");
         Term rs=t[e.a], a_sc=t[e.b], sc=t[a_sc.b];
-        check_b_dim(rs.a,ndim,env_under,term_mask);
-        check_b_dim(rs.b,ndim,env_under,term_mask);
+        check_b_dim(rs.a,ndim,env_under,term_mask,false);
+        check_b_dim(rs.b,ndim,env_under,term_mask,false);
         Id hargs[2*FIELDS], hhead=0;
         unsigned hn=appl_args(a_sc.a,hargs,2*FIELDS,&hhead,NULL);
         if(t[hhead].k!=SORT || t[hhead].b!=want_sort) fail("invalid boundary hcom sort");
@@ -183,8 +182,8 @@ static void check_boundary_term(Id m,Id expected_ty,Data *c,MutualGroup *g,unsig
     if(e.k==FCOE) {
         if(exp_pi) fail("expected function in boundary");
         Term rs=t[e.a], ba=t[e.b];
-        check_b_dim(rs.a,ndim,env_under,term_mask);
-        check_b_dim(rs.b,ndim,env_under,term_mask);
+        check_b_dim(rs.a,ndim,env_under,term_mask,false);
+        check_b_dim(rs.b,ndim,env_under,term_mask,false);
         Id fargs[2*FIELDS], fhead=0;
         unsigned fn=appl_args(ba.a,fargs,2*FIELDS,&fhead,NULL);
         if(t[fhead].k!=SORT || t[fhead].b!=want_sort) fail("invalid boundary fcoe sort");
@@ -199,8 +198,8 @@ static void check_boundary_term(Id m,Id expected_ty,Data *c,MutualGroup *g,unsig
         return;
     }
     if(e.k==VAR || e.k==APP || e.k==CTOR || e.k==LAPPLY) {
-        Id args[2*FIELDS], hd=0;
-        unsigned n=appl_args(m,args,2*FIELDS,&hd,NULL);
+        Id args[2*FIELDS], hd=0,levels=0;
+        unsigned n=appl_args(m,args,2*FIELDS,&hd,&levels);
         if(t[hd].k==VAR) {
             if(t[hd].a<env_under+ndim) fail("invalid variable in boundary");
             unsigned rel=t[hd].a-(env_under+ndim);
@@ -225,7 +224,15 @@ static void check_boundary_term(Id m,Id expected_ty,Data *c,MutualGroup *g,unsig
             Data *c2=&data[g->ctors[cj]];
             if(g->sorts[g->ctor_owner[cj]]!=want_sort) fail("boundary constructor sort mismatch");
             unsigned off=c2->ndim ? nparam : 0;
-            if(n!=off+c2->fields) fail_at("InvalidSignature",__func__,line,checking,"boundary constructor arity");
+            if(n!=off+c2->fields) fail_at(c2->ndim ? "ConstructorArity" : "InvalidSignature",__func__,line,checking,"boundary constructor arity");
+            if(levels) {
+                unsigned actual[FIELDS];
+                unsigned nl=collect_levels(levels,actual,FIELDS);
+                if(nl!=g->nlevel) fail_at("InvalidSignature",__func__,line,checking,"boundary level arity");
+                for(unsigned j=0;j<nl;j++)
+                    if(actual[j]!=level_var(g->levelatom[j]))
+                        fail_at("InvalidSignature",__func__,line,checking,"boundary constructor levels");
+            }
             if(c2->ndim) {
                 for(unsigned j=0;j<nparam;j++)
                     if(!is_exact_param_var(args[j],j,nparam,nterm,ndim,env_under))
@@ -240,7 +247,7 @@ static void check_boundary_term(Id m,Id expected_ty,Data *c,MutualGroup *g,unsig
                     check_b_ext(args[off+f2],g,bad_rec,nbad_rec,env_under,ndim,term_mask);
             }
             for(unsigned f2=c2term;f2<c2->fields;f2++)
-                check_b_dim(args[off+f2],ndim,env_under,term_mask);
+                check_b_dim(args[off+f2],ndim,env_under,term_mask,false);
             return;
         }
     }
@@ -590,8 +597,8 @@ static bool datatype(void) {
                     Id phi=cof_expr(env,0);
                     need("↦");
                     Id mk=expr(env,0);
-                    check_cof(phi,env,0);
                     check_face_eq(phi,c->ndim,prev_phi,nprev);
+                    check_cof(phi,env,0);
                     {
                         unsigned nterm=c->fields-c->ndim;
                         Id bad_rec[FIELDS];
