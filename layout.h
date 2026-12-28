@@ -108,8 +108,12 @@ static bool read_line(void) {
     start=physical;
     strcpy(buf,pending);
     size_t lead=strspn(buf," ");
-    bool header=!strncmp(buf,"data ",5) || !strncmp(buf,"record ",7);
-    bool join=buf[0]!=' ' && strncmp(buf,"data ",5) && strncmp(buf,"record ",7) && buf[0]!='|';
+    bool public_data=!strncmp(buf,"pub data ",9);
+    bool public_record=!strncmp(buf,"pub record ",11);
+    bool header=!strncmp(buf,"data ",5) || !strncmp(buf,"record ",7) ||
+                public_data || public_record;
+    bool join=buf[0]!=' ' && !public_data && !public_record &&
+              strncmp(buf,"data ",5) && strncmp(buf,"record ",7) && buf[0]!='|';
     size_t n=strlen(buf);
     while(read_source() && (((join || (header && !ends_where(n))) && pending[0]==' ') || (lead>0 && strspn(pending," ")>lead))) {
         size_t len=strlen(pending);
