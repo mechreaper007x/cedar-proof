@@ -8,7 +8,8 @@ int main(int argc,char **argv) {
     uint8_t ret=0;
     if(strcmp(argv[1],"minimum")) {
         uint8_t sentinel=42;
-        assert(cedar_call(&sentinel,0,&ret) && ret==3 && sentinel==42);
+        int expected=!strcmp(argv[1],"dev") ? 1 : 3;
+        assert(cedar_call(&sentinel,0,&ret) && ret==expected && sentinel==42);
         assert(!cedar_call(&sentinel,1,&ret));
         printf("Compared upstream %s return value\n",argv[1]);
         return 0;

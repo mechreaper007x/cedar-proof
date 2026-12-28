@@ -10,6 +10,17 @@ static void lower(int id) {
     case OLD: printf(" v[%d]=slots[%d];\n",id,e.a); return;
     case CUR: printf(" v[%d]=state[%d];\n",id,e.a); return;
     case RET: printf(" v[%d]=v[%d];\n",id,body); return;
+    case CALL: {
+        Function *fn=&functions[e.a];
+        puts(" {");
+        for(int i=0;i<fn->arity;i++) lower(call_args[id][i]);
+        printf(" uint8_t args[%d]={0}, out=0;\n",PARAMS);
+        for(int i=0;i<fn->arity;i++)
+            printf(" args[%d]=(uint8_t)v[%d];\n",i,call_args[id][i]);
+        printf(" if(!cedar_fn_%d(args,%d,&out)) return 0;\n",e.a,fn->arity);
+        printf(" v[%d]=out;\n }\n",id);
+        return;
+    }
     case SET:
         lower(e.b);
         printf(" state[%d]=v[%d];\n",e.a,e.b);
@@ -37,9 +48,11 @@ static void lower(int id) {
         printf(" v[%d]=v[%d]%sv[%d];\n",id,e.a,signs[e.op],e.b);
     }
 }
-static void emit(void) {
-    puts("#include <stdint.h>\n#include <stddef.h>");
-    puts("int cedar_call(uint8_t *slots, size_t len, uint8_t *ret) {");
+static void emit_function(int index) {
+    select_function(index);
+    if(index+1==nfunctions) fputs("int cedar_call",stdout);
+    else printf("int cedar_fn_%d",index);
+    puts("(uint8_t *slots, size_t len, uint8_t *ret) {");
     printf(" if(!ret || !slots || len!=%d) return 0;\n",nargs);
     printf(" int state[%d]={0}, v[%d]={0};\n (void)state;\n",PARAMS,size+1);
     for(int i=0;i<nargs;i++) {
@@ -57,5 +70,9 @@ static void emit(void) {
     for(int i=0;i<nargs;i++) if(params[i].mut)
         printf(" slots[%d]=(uint8_t)state[%d];\n",i,i);
     printf(" *ret=(uint8_t)v[%d];\n return 1;\n}\n",body);
+}
+static void emit(void) {
+    puts("#include <stdint.h>\n#include <stddef.h>");
+    for(int i=0;i<nfunctions;i++) emit_function(i);
     if(fflush(stdout)||ferror(stdout)) die("write failed");
 }

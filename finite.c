@@ -1,5 +1,5 @@
 /* An experimental finite-domain frontend. No imported specs or axioms.
-   Each input is a value or a unique mutable slot. No aliasing or calls. */
+   Each input is a value or a unique mutable slot. Calls use earlier checked scalar functions. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -8,15 +8,38 @@
 #include <ctype.h>
 #include <inttypes.h>
 
-enum { PARAMS=6, MAX_TERMS=4096, MAX_STATES=1048576, MAX_DEPTH=128 };
+enum { PARAMS=6, MAX_FUNCTIONS=32, MAX_TERMS=4096, MAX_STATES=1048576, MAX_DEPTH=128 };
 typedef enum { BOOL, BYTE, PROP } Type;
-typedef enum { NUM, OLD, CUR, RET, ADD, SUB, EQ, LT, LE, GT, GE,
+typedef enum { NUM, OLD, CUR, RET, CALL, ADD, SUB, EQ, LT, LE, GT, GE,
                AND, OR, IMPL, IF, SET } Op;
 typedef struct { Op op; Type type; int a,b,c,depth; } Node;
 static Node ast[MAX_TERMS];
 static int size,nargs,depth,current,body,pre,post;
 static Type result;
-static struct { char name[64]; Type type; bool mut; int before,now; } params[PARAMS];
+typedef struct { char name[64]; Type type; bool mut; int before,now; } Param;
+typedef struct {
+    char name[64];
+    Param args[PARAMS];
+    Type output;
+    int arity,requires,ensures,code;
+    unsigned states;
+    /* Zero means excluded by the precondition, otherwise value + 1. */
+    uint16_t *values;
+} Function;
+static Function functions[MAX_FUNCTIONS];
+static int nfunctions;
+static Param *params;
+static int call_args[MAX_TERMS][PARAMS];
+
+static void select_function(int index) {
+    Function *fn=&functions[index];
+    params=fn->args;
+    nargs=fn->arity;
+    pre=fn->requires;
+    post=fn->ensures;
+    body=fn->code;
+    result=fn->output;
+}
 static char input[65536],tok[64],*p;
 
 /* Keep the command-line failure status stable. A parser miss alone
@@ -101,6 +124,25 @@ static int binary(Op op,int a,int b,bool spec) {
 enum Mode { CODE, PRE, POST };
 static int expr(enum Mode m,int min);
 static int block(void);
+static int call_expr(int index) {
+    Function *fn=&functions[index];
+    int args[PARAMS]={0}, height=1;
+    next();
+    need("(");
+    for(int i=0;i<fn->arity;i++) {
+        if(fn->args[i].mut) unsupported("reference argument in call");
+        if(i) need(",");
+        args[i]=expr(CODE,1);
+        expect(args[i],fn->args[i].type);
+        if(ast[args[i]].depth>=height) height=ast[args[i]].depth+1;
+    }
+    need(")");
+    if(height>MAX_DEPTH) exhausted("call expression depth");
+    int id=make(CALL,fn->output,index,0,0);
+    ast[id].depth=height;
+    memcpy(call_args[id],args,sizeof args);
+    return id;
+}
 static int primary(enum Mode m) {
     if(take("(")) { int v=expr(m,1); need(")"); return v; }
     if(m==CODE && take("if")) {
@@ -125,6 +167,12 @@ static int primary(enum Mode m) {
         return make(NUM,BYTE,v,0,0);
     }
     if(m==POST && take("result")) return make(RET,result,0,0,0);
+    if(m==CODE) {
+        bool shadowed=false;
+        for(int i=0;i<nargs;i++) if(is(params[i].name)) shadowed=true;
+        if(!shadowed) for(int i=0;i<nfunctions;i++)
+            if(is(functions[i].name)) return call_expr(i);
+    }
     bool deref=m==CODE && take("*");
     int i=lookup();
     Op op=CUR;
@@ -196,17 +244,20 @@ static int clause(enum Mode m) {
     need("}");
     return x;
 }
-static bool safety_only;
-static unsigned parse(void) {
-    size_t n=fread(input,1,sizeof input,stdin);
-    if(ferror(stdin)||n==sizeof input||memchr(input,0,n)) die("invalid input length");
-    p=input;
-    next();
-    bool explicit_safety=false;
+static bool safety_only,module_safety;
+static void parse_function(void) {
+    if(nfunctions==MAX_FUNCTIONS) exhausted("function limit");
+    Function *fn=&functions[nfunctions];
+    select_function(nfunctions);
+    bool explicit_safety=module_safety;
     while(take("#")) {
         bool module=take("!");
         need("[");
-        if(take("total") || take("never_panics")) explicit_safety=true;
+        if(module && nfunctions) invalid("late module attribute");
+        if(take("total") || take("never_panics")) {
+            explicit_safety=true;
+            if(module) module_safety=true;
+        }
         else if(module || !take("inline")) unsupported("unsupported attribute");
         need("]");
     }
@@ -217,6 +268,9 @@ static unsigned parse(void) {
         unsupported("top-level item");
     need("fn");
     ident();
+    for(int i=0;i<nfunctions;i++)
+        if(is(functions[i].name)) invalid("duplicate function");
+    strcpy(fn->name,tok);
     next();
     if(is("<")) unsupported("generic function");
     need("(");
@@ -247,8 +301,20 @@ static unsigned parse(void) {
     }
     body=block();
     expect(body,result);
-    if(tok[0]) die("trailing input");
-    return states;
+    fn->states=states;
+    fn->arity=nargs;
+    fn->output=result;
+    fn->requires=pre;
+    fn->ensures=post;
+    fn->code=body;
+    ++nfunctions;
+}
+static void parse(void) {
+    size_t n=fread(input,1,sizeof input,stdin);
+    if(ferror(stdin)||n==sizeof input||memchr(input,0,n)) die("invalid input length");
+    p=input;
+    next();
+    do parse_function(); while(tok[0]);
 }
 static int eval(int id,bool spec) {
     Node e=ast[id];
@@ -257,6 +323,20 @@ static int eval(int id,bool spec) {
     case CUR: return params[e.a].now;
     case OLD: return params[e.a].before;
     case RET: return current;
+    case CALL: {
+        /* Argument zero is the least significant digit, as in verify.
+           Evaluate arguments once, in source order, in the caller. */
+        Function *fn=&functions[e.a];
+        unsigned key=0, stride=1;
+        for(int i=0;i<fn->arity;i++) {
+            int value=eval(call_args[id][i],false);
+            key+=stride*(unsigned)value;
+            stride*=fn->args[i].type==BOOL ? 2u : 256u;
+        }
+        if(!fn->values || key>=fn->states) die("invalid call state");
+        if(!fn->values[key]) witness("callee precondition");
+        return (int)fn->values[key]-1;
+    }
     case SET:
         params[e.a].now=eval(e.b,false);
         return eval(e.c,false);
@@ -283,7 +363,14 @@ static int eval(int id,bool spec) {
     default: die("invalid expression");
     }
 }
-static void verify(unsigned states) {
+static void verify(int index) {
+    select_function(index);
+    Function *fn=&functions[index];
+    unsigned states=fn->states;
+    if(index+1<nfunctions) {
+        fn->values=calloc(states,sizeof *fn->values);
+        if(!fn->values) exhausted("call table allocation");
+    }
     unsigned valid=0;
     for(unsigned k=0;k<states;k++) {
         unsigned rem=k;
@@ -295,6 +382,7 @@ static void verify(unsigned states) {
         if(pre && !eval(pre,true)) continue;
         current=eval(body,false);
         if(!eval(post,true)) witness("postcondition");
+        if(fn->values) fn->values[k]=(uint16_t)(current+1);
         ++valid;
     }
     if(!valid) die("unsatisfiable precondition");
@@ -303,9 +391,10 @@ static void verify(unsigned states) {
 #include "lower.h"
 int main(int argc,char **argv) {
     if(argc>2 || (argc==2 && strcmp(argv[1],"--emit-c"))) die("usage: finite [--emit-c]");
-    unsigned states=parse();
-    verify(states);
-    if(safety_only) fprintf(stderr,"safety only: no functional postcondition\n");
+    parse();
+    for(int i=0;i<nfunctions;i++) verify(i);
+    for(int i=0;i<nfunctions;i++) free(functions[i].values);
+    if(safety_only) fprintf(stderr,"safety only: at least one function lacks a functional postcondition\n");
     if(argc==2) emit();
     return 0;
 }
