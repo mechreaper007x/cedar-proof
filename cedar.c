@@ -288,6 +288,8 @@ static Id lookup_sym(void) {
     if(is(".") || is("@") || is("{") || (identifier() && !is("in")))
         parse_error("unexpected argument after symbol");
     for(unsigned i=0;i<sym_count;i++) if(!strcmp(sym_names[i],sname)) return node(SYM,0,i);
+    for(unsigned i=0;i<count;i++)
+        if(!strcmp(names[i],sname)) fail_at("ExpectedCofibration",__func__,line,checking,"ordinary name used as symbol");
     fail("unknown name");
 }
 static void add_sym_bound(unsigned id,Id psi) {
@@ -698,6 +700,8 @@ static Id simple(unsigned env,unsigned d) {
         else found=globals[PRIM_EQUIV_IDX];
         goto resolved_name;
     }
+    for(unsigned i=0;i<sym_count;i++)
+        if(!strcmp(sym_names[i],s)) fail_at("ExpectedCofibration",__func__,line,checking,"symbol needs its prefix");
     fail("unknown name");
 resolved_name:
     if(t[found].k==SORT && is(".") && pos-buf>=2 && pos[-2]!=' ' && *pos!=' ') {
@@ -712,6 +716,7 @@ resolved_name:
                 if(t[globals[i-1]].k==CTOR && data[i-1].owner==found && !strcmp(names[i-1],cname))
                     return globals[i-1];
             }
+            fail_at("UnboundName",__func__,line,checking,"unknown constructor");
         }
         pos=dot_pos;
         strcpy(tok,dot_tok);

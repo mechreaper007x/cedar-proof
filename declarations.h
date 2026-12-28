@@ -225,7 +225,7 @@ static void check_boundary_term(Id m,Id expected_ty,Data *c,MutualGroup *g,unsig
             Data *c2=&data[g->ctors[cj]];
             if(g->sorts[g->ctor_owner[cj]]!=want_sort) fail("boundary constructor sort mismatch");
             unsigned off=c2->ndim ? nparam : 0;
-            if(n!=off+c2->fields) fail("boundary constructor arity");
+            if(n!=off+c2->fields) fail_at("InvalidSignature",__func__,line,checking,"boundary constructor arity");
             if(c2->ndim) {
                 for(unsigned j=0;j<nparam;j++)
                     if(!is_exact_param_var(args[j],j,nparam,nterm,ndim,env_under))
@@ -422,7 +422,7 @@ static bool datatype(void) {
         for(unsigned k=0;k<ni;k++) {
             unsigned lv=formation(sindextype[g->nsorts][k],nparam+k,0);
             if(lv==LARGE) fail("pretype used as index type");
-            if(!level_leq(lv,lv_cur)) fail("index universe too large");
+            if(!level_leq(lv,lv_cur)) fail_at("InvalidSignature",__func__,line,snames[0],"index universe too large");
         }
         snindex[g->nsorts]=ni;
         slevel[g->nsorts]=lv_cur;
@@ -551,16 +551,16 @@ static bool datatype(void) {
                     if(nlvx!=g->nlevel) fail("level argument arity");
                     for(unsigned i=0;i<nlvx;i++)
                         if(lvx[i]!=level_var(g->levelatom[i]))
-                            fail("level argument is not the declared parameter");
+                            fail_at("InvalidSignature",__func__,line,checking,"level argument is not the declared parameter");
                 }
                 for(unsigned j=0;j<nparam;j++)
                     if(t[fargs[j]].k!=VAR || t[fargs[j]].a!=k+f+nparam-1-j)
                         parse_error("non-uniform parameter argument");
                 for(unsigned m=0;m<ts->nindex;m++) {
                     if(scan_vars_set(fargs[nparam+m],k,bad,nbad,0))
-                        fail("index mentions recursive field");
+                        fail_at("NotStrictlyPositive",__func__,line,checking,"index mentions recursive field");
                     if(mentions_group(fargs[nparam+m],g,0))
-                        fail("index mentions its own sort");
+                        fail_at("NotStrictlyPositive",__func__,line,checking,"index mentions its own sort");
                 }
                 if(formation(target,nparam+f+k,0)==LARGE) fail("recursive field is a pretype");
                 field=wrap_field_levels_group(field,g,0);
@@ -615,7 +615,7 @@ static bool datatype(void) {
                             unsigned no=cof_dnf(&clauses[ci],prev_phi[pj],env,ov,MAX_DNF,0);
                             for(unsigned oi=0;oi<no;oi++) {
                                 cur_cof=ov[oi];
-                                if(!equal_at(prev_m[pj],mk,result,env,0)) fail("path boundary mismatch");
+                                if(!equal_at(prev_m[pj],mk,result,env,0)) fail_at("BoundaryMismatch",__func__,line,checking,"path boundary mismatch");
                             }
                             cof_used=omark;
                         }
@@ -650,7 +650,7 @@ static bool datatype(void) {
                     if(nlvx!=g->nlevel) fail("level argument arity");
                     for(unsigned i=0;i<nlvx;i++)
                         if(lvx[i]!=level_var(g->levelatom[i]))
-                            fail("level argument is not the declared parameter");
+                            fail_at("InvalidSignature",__func__,line,checking,"level argument is not the declared parameter");
                 }
             }
             for(unsigned j=0;j<nparam;j++)
@@ -662,15 +662,15 @@ static bool datatype(void) {
                 if(recursive_field_group(c,g,e)) bad[nbad++]=f-1-e;
             for(unsigned m=0;m<os->nindex;m++) {
                 if(scan_vars_set(rargs[nparam+m],0,bad,nbad,0))
-                    fail("result index mentions recursive field");
+                    fail_at("NotStrictlyPositive",__func__,line,checking,"result index mentions recursive field");
                 if(c->ndim) {
                     Id dbad[FIELDS];
                     for(unsigned k=0;k<c->ndim;k++) dbad[k]=k;
                     if(scan_vars_set(rargs[nparam+m],0,dbad,c->ndim,0))
-                        fail("result index mentions dimension");
+                        fail_at("NotStrictlyPositive",__func__,line,checking,"result index mentions dimension");
                 }
                 if(mentions_group(rargs[nparam+m],g,0))
-                    fail("result index mentions its own sort");
+                    fail_at("NotStrictlyPositive",__func__,line,checking,"result index mentions its own sort");
             }
             if(formation(result,nparam+f,0)==LARGE) fail("wrong constructor result");
             c->owner=globals[g->sorts[owner_pos]];

@@ -22,6 +22,22 @@ while IFS= read -r -d '' path; do
             if [[ -z $record ]]; then echo "Missing diagnostic for $path" >&2; exit 1; fi
             printf '%s\t%s\n' "$path" "$record" >> diagnostics.tsv
             IFS=$'\t' read -r kind at rule decl <<< "$record"
+            # A typed diagnostic is authoritative. Only legacy messages use the fallback below.
+            if [[ $kind != Unclassified && $kind != Parse ]]; then
+                if [[ $header == "-- expect: reject [$kind]" || ( -n $decl && $header == "-- expect: reject [$kind] $decl" ) ]]; then
+                    case "$kind" in
+                        DuplicateDefinition) result=matched-duplicate-error ;;
+                        InvalidSignature) result=matched-signature-error ;;
+                        UnboundName) result=matched-name-error ;;
+                        ExpectedCofibration) result=matched-cofibration-error ;;
+                        CannotInfer) result=matched-inference-error ;;
+                        BoundaryMismatch) result=matched-boundary-error ;;
+                        NotStrictlyPositive) result=matched-positivity-error ;;
+                        IllSorted) result=matched-sort-error ;;
+                        TypeMismatch) result=matched-type-error ;;
+                    esac
+                fi
+            else
             case "$header" in
                 '-- expect: reject [Parse]'|'-- expect: reject [Parse] '*)
                     if [[ $kind == Parse && ( $header == '-- expect: reject [Parse]' || $decl == "$target" ) ]]; then
@@ -170,7 +186,8 @@ while IFS= read -r -d '' path; do
                     if [[ $message == *": expected path [$target]" || $message == *": expected path type [$target]" || $message == *": wrong dimension count [$target]" ]]; then result=matched-path-error; fi ;;
                 '-- expect: reject [UnboundName] '*)
                     if [[ $message == *": unknown name [$target]" || $message == *": unknown level [$target]" ]]; then result=matched-name-error; fi ;;
-            esac ;;
+            esac
+            fi ;;
         *) result=execution-error ;;
     esac
     if [[ $result == rejection-unconfirmed ]]; then

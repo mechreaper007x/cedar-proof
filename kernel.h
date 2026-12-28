@@ -2582,7 +2582,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
         CofCtx saved_cof=cof_push_env(env);
         Id pargs[FIELDS], lhead=0, lvlchain=0;
         unsigned np=appl_args(si.a,pargs,FIELDS,&lhead,&lvlchain);
-        if(t[lhead].k!=SORT) fail("expected data type");
+        if(t[lhead].k!=SORT) fail_at("IllSorted",__func__,line,checking,"tcoe line requires a sort head");
         Data *sd=&data[t[lhead].b];
         if(!sd->nindex || np!=sd->nparam) fail("expected data type");
         unsigned lvls[FIELDS];
@@ -2923,12 +2923,17 @@ static Id infer(Id x,unsigned env,unsigned d) {
         while(n) {
             Id arg=args[--n];
             Term p=t[head_ep(ty,env,d+1)];
+            if(p.k!=PI && t[x].k==CTOR) fail_at("CannotInfer",__func__,line,checking,"constructor applied beyond its fields");
             if(p.k!=PI) fail("application of nonfunction");
             enum DomSort ds=dom_sort(p.a);
             if(ds==DOM_DIM) dimension(arg,env);
             else if(ds==DOM_COF) check_cof(arg,env,d+1);
             else if(ds==DOM_PROOF) {
-                if(t[arg].k!=STAR) fail("expected proof");
+                if(t[arg].k!=STAR) {
+                    if(t[arg].k==VAR && t[arg].a<env && t[ctx[env-1-t[arg].a]].k==PROOF_SORT)
+                        fail_at("IllSorted",__func__,line,checking,"proof variable used as argument");
+                    fail_at("TypeMismatch",__func__,line,checking,"expected proof");
+                }
                 if(!cof_entails(&cur_cof,t[head(p.a,0)].a,env)) fail("cofibration not entailed");
             } else check(arg,p.a,env,d+1);
             ty=instantiate(p.b,arg);
