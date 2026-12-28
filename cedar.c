@@ -986,7 +986,7 @@ static Id expr(unsigned env,unsigned d) {
         }
         return body;
     }
-    if(is("{") || (is("(") && !named_component(false))) {
+    if((surface && is("{")) || (is("(") && !named_component(false))) {
         bool implicit=is("{");
         char *saved=pos;
         next();
