@@ -25,6 +25,12 @@ Cedar checks a supported subset of the AnTT textual core. Its separate finite-do
 
 Exit 0 means this implementation checked all input declarations. Exit 1 covers diagnostics and limits. Treat any other exit as inconclusive. Axioms are disabled by default. The diagnostic mode `--allow-axioms` reports each declared assumption and marks the result conditional. No proof is supplied for such assumptions.
 
+### Diagnostic and memory reports
+
+Use `./cedar --diagnostic-tsv --stats --allow-axioms < file.core.antt` to reproduce the corpus runner. Both switches are optional and write to stderr. A failure emits an `@cedar` record with category, source line, C rule and escaped declaration before the human-readable message. The runner compares typed errors directly. For older `Unclassified` rules it checks a whitelist of exact messages and the declaration. Parse matches require an explicit parser error. Source validation checks UTF-8 before discarding comments. The range table in unicode_ranges.h combines the pinned AnTT Unicode 15.1 data with control and whitespace ranges. See LICENSE-UNICODE.
+
+Successful checks emit an `@stats` row. The metrics.tsv artifact records retained and peak term slots (both include sentinel zero), cumulative allocations including reused slots, peak reserved cofibration slots, maximum traversal depth and total charged steps. Arena counters measure logical usage. The separate cgroup peak includes compilation, other tools and the test harness.
+
 ## Implemented fragment
 
 - Dependent functions, numbered predicative universes, typed local bindings, ascriptions, transparent definitions and substitution with de Bruijn indices.
@@ -48,9 +54,9 @@ The report compatibility.tsv lists every pinned kernel accept/reject input. Clos
 
 Work remains on general inductive families, higher inductives, cubical composition, cofibrations and universe polymorphism. The full toolchain also needs elaboration, tactics, library replay, ownership checking, proof generation, a general compiler and a runtime. The current tests give no memory estimate for the full system. Dependent product and dimension-dependent path normal forms retain scoped binder names; both B6 indexed-family sidecars match the pinned reference.
 
-CI checks 2,189 individual outcomes in baseline.txt. The [reference run](https://github.com/mechreaper007x/cedar-proof/actions/runs/52345754145) accepted all 1,114 valid core fixtures, including 1,012 closed examples and 102 conditional on assumptions. All 92 checked normal forms matched. Cedar rejected all 1,177 invalid fixtures. The diagnostic and declaration matched for 1,075 of them. See unresolved.tsv in the compatibility artifact for the remaining 102. A resource limit never counts as a matching diagnostic.
+CI checks 2,291 individual outcomes in baseline.txt. The [reference run](https://github.com/mechreaper007x/cedar-proof/actions/runs/52351187468) accepted all 1,114 valid core fixtures, including 1,012 closed examples and 102 conditional on assumptions. All 92 checked normal forms matched. Cedar rejected all 1,177 invalid fixtures. All 1,177 rejections matched the requested category and each explicitly named declaration. The compatibility artifact contains unresolved.tsv with a header only. A resource limit never counts as a matching diagnostic.
 
-Compilation and testing peaked at 313,163,776 bytes with swap disabled and zero OOM kills. The bounded job ran for 69 seconds. The separate compiler sweep covered 1,245 unlinked program files. Five passed functional checks and one passed safety checks alone. Cedar reported 1,192 unsupported files and 47 unclassified refusals. The linked examples run separately.
+Compilation and testing peaked at 313,311,232 bytes with swap disabled and zero OOM kills. The bounded job ran for about 62 seconds. The separate compiler sweep covered 1,245 unlinked program files. Five passed functional checks and one passed safety checks alone. Cedar reported 1,192 unsupported files and 47 unclassified refusals. The linked examples run separately.
 
 Substitution stores a conservative bound on free variables in one byte per arena slot. The checker skips a subtree only when all its variables fall below the current cutoff. Unknown bounds use the ordinary traversal. The tests compare weakening and substitution against an independent index calculation for 31,304 combinations of binder depth, index, cutoff and operation.
 

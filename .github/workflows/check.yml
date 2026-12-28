@@ -29,6 +29,7 @@ jobs:
             compatibility.tsv
             unresolved.tsv
             diagnostics.tsv
+            metrics.tsv
             programs.tsv
             normal.tsv
             generated.c

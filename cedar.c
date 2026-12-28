@@ -1058,9 +1058,11 @@ int main(int argc,char **argv) {
         --argc;
         ++argv;
     }
+    bool stats=argc>1 && !strcmp(argv[1],"--stats");
+    if(stats) { --argc; ++argv; }
     bool open=argc==2 && !strcmp(argv[1],"--allow-axioms");
     bool nf=argc==3 && !strcmp(argv[1],"--nf");
-    if(argc!=1 && !open && !nf) fail("usage: cedar [--diagnostic-tsv] [--allow-axioms | --nf name]");
+    if(argc!=1 && !open && (!nf || stats)) fail("usage: cedar [--diagnostic-tsv] [--stats [--allow-axioms] | --allow-axioms | --nf name]");
     nondim_id=node(PRETYPE,0,0);
     init_prim();
     bool more=read_line();
@@ -1158,6 +1160,10 @@ int main(int argc,char **argv) {
     }
     if(!count) fail("empty module");
     if(nf) { print_nf(argv[2]); return 0; }
+    if(stats)
+        fprintf(stderr,"@stats\t%u\t%u\t%" PRIu64 "\t%u\t%u\t%" PRIu64 "\n",
+                used,metrics.peak_nodes,metrics.allocations,metrics.peak_cof,
+                metrics.depth,metrics.steps);
     if(assumptions) printf("Conditional on %u assumptions. ",assumptions);
     printf("Checked %u definitions, %u retained nodes\n",count,used);
     return 0;

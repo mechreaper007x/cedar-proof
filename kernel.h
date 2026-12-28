@@ -25,6 +25,10 @@ static Id used=1,ctx[DEPTH];
 static unsigned line, fuel, assumptions;
 static const char *checking="";
 static bool diagnostic_tsv;
+static struct {
+    uint64_t allocations,steps;
+    unsigned peak_nodes,peak_cof,depth;
+} metrics;
 static void diagnostic(const char *kind,const char *rule,unsigned at,const char *decl) {
     if(!diagnostic_tsv) return;
     fprintf(stderr,"@cedar\t%s\t%u\t%s\t",kind,at,rule);
@@ -49,6 +53,8 @@ static void spend_step(unsigned d,const char *site) {
         exit(1);
     }
     --fuel;
+    ++metrics.steps;
+    if(d>metrics.depth) metrics.depth=d;
 }
 #define step(d) spend_step((d),__func__)
 static Id node(enum Kind k, Id a, Id b) {
@@ -76,6 +82,8 @@ static Id node(enum Kind k, Id a, Id b) {
     default: break;
     }
     free_bound[used]=(uint8_t)bound;
+    ++metrics.allocations;
+    if(used+1>metrics.peak_nodes) metrics.peak_nodes=used+1;
     return used++;
 }
 static Id copy_hint(Id dst,Id src) {

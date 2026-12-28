@@ -24,6 +24,7 @@ static CofCtx *cof_alloc(unsigned n) {
     if(n>COF_POOL-cof_used) fail("cofibration limit");
     CofCtx *p=cof_pool+cof_used;
     cof_used+=n;
+    if(cof_used>metrics.peak_cof) metrics.peak_cof=cof_used;
     return p;
 }
 static void cof_init(CofCtx *c,unsigned env) {
