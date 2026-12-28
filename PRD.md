@@ -147,7 +147,7 @@ The following sequence is a proposed engineering plan. Each milestone needs sepa
 
 ### Current finite compiler boundary
 
-The finite compiler handles a single restricted function with bool and u8 values or independent mutable slots, up to six parameters and 1,048,576 tuples. It enumerates its supported domain. A safety-only claim is separate from a postcondition. The dispatch example and the byte-pair comparison have dedicated oracles. The upstream program survey contains unlinked files, including negative tests. It cannot supply a project-wide pass rate. A general verifier must cover programs outside this finite fragment without silently narrowing their inputs.
+The finite compiler handles up to 32 functions in source order with bool and u8 values or independent mutable slots, up to six parameters and 1,048,576 tuples per function. Immutable locals retain their initializer values. Calls require earlier verified functions with scalar arguments. Keep the last-caller table lifetime test, the mixed-radix call oracle, the mutation snapshot and the prover/dev cross-function regression. Imports, reference arguments to helpers, recursion and forward calls remain unsupported. It enumerates its supported domain. A safety-only claim is separate from a postcondition. The dispatch example and the byte-pair comparison have dedicated oracles. The upstream program survey contains unlinked files, including negative tests. It cannot supply a project-wide pass rate. A general verifier must cover programs outside this finite fragment without silently narrowing their inputs.
 
 ### Prioritizing the remaining kernel cases
 

@@ -7,20 +7,16 @@ expect_refusal() {
     [[ $message == "$kind:"* ]]
 }
 # Mixed input radices, nested calls and a partial helper returning 255.
-cat > calls.rt <<'RT'
-fn inc(x: u8) -> u8 requires { x < 255 } ensures { result ≡ x + 1 } { x + 1 }
-fn choose(flag: bool, x: u8) -> u8
-    ensures { ((flag ≡ true) → (result ≡ x)) × ((flag ≡ false) → (result ≡ 0)) }
-{ if flag { x } else { 0 } }
-pub fn run(x: u8, flag: bool) -> u8
-    ensures { ((x ≡ 255) → (result ≡ 0)) × ((x < 255) → ((flag ≡ true) → (result ≡ x + 1))) }
-{
-    let saved: u8 = x;
-    if x < 255 {
-        let saved = inc(saved);
-        choose(flag, saved)
-    } else { 0 }
-}
+cp examples/calls.rt calls.rt
+# Three consecutive tables, with two needed simultaneously. The first
+# helper is unused but still checked. A later caller reuses the second.
+cat > chain.rt <<'RT'
+#![total]
+fn unused(x: u8, y: u8) -> u8 { x }
+fn first(x: u8, y: u8) -> u8 { y }
+fn second(x: u8, y: u8) -> u8 { first(x,y) }
+fn third(x: u8, y: u8) -> u8 { second(x,y) }
+fn fourth(x: u8, y: u8) -> bool ensures { result ≡ true } { second(x,y) == third(x,y) }
 RT
 cat > calls_oracle.c <<'C'
 #include <assert.h>
@@ -63,6 +59,8 @@ int main(void) {
 C
 for cc in gcc clang; do
     "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic finite.c -o finite
+    usage=$(./finite < chain.rt 2>&1)
+    [[ "$usage" == *'peak call table bytes: 262144'* ]]
     ./finite --emit-c < calls.rt > calls.c
     "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic calls.c calls_oracle.c -o calls_test
     ./calls_test
@@ -104,6 +102,7 @@ printf '%s\n' 'fn inc(x: u8) -> u8 ensures { result ≡ x + 1 } { x + 1 }' | ./f
 test "$rc" = 2
 printf '%s\n' 'fn inc(x: u8) -> u8 requires { x < 255 } ensures { result ≡ x + 1 } { x + 1 }' | ./finite
 clang -std=c17 -fsanitize=address,undefined -fno-sanitize-recover=all finite.c -o finite
+./finite < chain.rt
 for sample in calls snapshot; do
     ./finite --emit-c < "$sample.rt" > "$sample.c"
     clang -std=c17 -fsanitize=address,undefined -fno-sanitize-recover=all "$sample.c" "${sample}_oracle.c" -o sample_test

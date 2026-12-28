@@ -22,12 +22,14 @@ typedef struct {
     Param args[PARAMS];
     Type output;
     int arity,requires,ensures,code;
+    int last_caller;  /* zero for an unused function, callers have higher indices */
     unsigned states;
     /* Zero means excluded by the precondition, otherwise value + 1. */
     uint16_t *values;
 } Function;
 static Function functions[MAX_FUNCTIONS];
-static int nfunctions;
+static int nfunctions,active;
+static size_t live_bytes,peak_bytes;
 static Param *params;
 static int call_args[MAX_TERMS][PARAMS];
 /* Each initializer owns one node, shared by its local reads. */
@@ -35,6 +37,7 @@ static struct { char name[64]; int init; } locals[MAX_DEPTH];
 static int nlocals,local_values[MAX_TERMS];
 
 static void select_function(int index) {
+    active=index;
     Function *fn=&functions[index];
     params=fn->args;
     nargs=fn->arity;
@@ -56,7 +59,7 @@ static _Noreturn void unsupported(const char *why) { refuse("unsupported",why); 
 static _Noreturn void exhausted(const char *why) { refuse("limit",why); }
 static _Noreturn void invalid(const char *why) { refuse("invalid-fragment",why); }
 static _Noreturn void witness(const char *why) {
-    fprintf(stderr,"counterexample: %s",why);
+    fprintf(stderr,"counterexample: %s in %s",why,functions[active].name);
     for(int i=0;i<nargs;i++) fprintf(stderr," %s=%d",params[i].name,params[i].before);
     fputc('\n',stderr);
     exit(2);
@@ -146,6 +149,7 @@ static int call_expr(int index) {
     }
     need(")");
     if(height>MAX_DEPTH) exhausted("call expression depth");
+    fn->last_caller=nfunctions;
     int id=make(CALL,fn->output,index,0,0);
     ast[id].depth=height;
     memcpy(call_args[id],args,sizeof args);
@@ -405,9 +409,11 @@ static void verify(int index) {
     select_function(index);
     Function *fn=&functions[index];
     unsigned states=fn->states;
-    if(index+1<nfunctions) {
+    if(fn->last_caller) {
         fn->values=calloc(states,sizeof *fn->values);
         if(!fn->values) exhausted("call table allocation");
+        live_bytes+=states*sizeof *fn->values;
+        if(live_bytes>peak_bytes) peak_bytes=live_bytes;
     }
     unsigned valid=0;
     for(unsigned k=0;k<states;k++) {
@@ -430,8 +436,20 @@ static void verify(int index) {
 int main(int argc,char **argv) {
     if(argc>2 || (argc==2 && strcmp(argv[1],"--emit-c"))) die("usage: finite [--emit-c]");
     parse();
-    for(int i=0;i<nfunctions;i++) verify(i);
-    for(int i=0;i<nfunctions;i++) free(functions[i].values);
+    for(int i=0;i<nfunctions;i++) {
+        verify(i);
+        /* Source-order calls form a DAG. Only direct callers use the
+           table because their own outputs are cached independently. */
+        for(int j=0;j<i;j++) {
+            Function *fn=&functions[j];
+            if(fn->last_caller!=i) continue;
+            live_bytes-=fn->states*sizeof *fn->values;
+            free(fn->values);
+            fn->values=NULL;
+        }
+    }
+    if(live_bytes) die("call table lifetime");
+    if(nfunctions>1) fprintf(stderr,"peak call table bytes: %zu\n",peak_bytes);
     if(safety_only) fprintf(stderr,"safety only: at least one function lacks a functional postcondition\n");
     if(argc==2) emit();
     return 0;

@@ -50,7 +50,7 @@ Work remains on general inductive families, higher inductives, cubical compositi
 
 CI checks 2,099 individual outcomes in baseline.txt. The [reference run](https://github.com/mechreaper007x/cedar-proof/actions/runs/52245535299) accepted all 1,114 valid core fixtures, including 1,012 closed examples and 102 conditional on assumptions. All 92 checked normal forms matched. Cedar rejected all 1,177 invalid fixtures. The diagnostic and declaration matched for 985 of them. See unresolved.tsv in the compatibility artifact for the remaining 192. A resource limit never counts as a matching diagnostic.
 
-Compilation and testing peaked at 311,754,752 bytes with swap disabled and zero OOM kills. The run took about 70 seconds inside the bounded service. The separate compiler sweep covered 1,245 unlinked program files. Two passed fragment verification, one passed safety checks alone and 1,242 were unsupported or invalid.
+Compilation and testing peaked at 311,754,752 bytes with swap disabled and zero OOM kills. The run took about 70 seconds inside the bounded service. The separate compiler sweep covered 1,245 unlinked program files. That run predates support for calls. The [call verification run](https://github.com/mechreaper007x/cedar-proof/actions/runs/52248092567) verified three program fragments and checked safety alone for one. It reported 1,187 unsupported files, two invalid fragment inputs and 52 unclassified refusals.
 
 ## Finite program compiler
 
@@ -59,7 +59,14 @@ Compilation and testing peaked at 311,754,752 bytes with swap disabled and zero 
     cc -std=c17 generated.c dispatch_oracle.c -o compare
     ./compare
 
-One function, bool and u8 value arguments or independent mutable slots, a scalar result, conditionals, assignments and checked arithmetic. At most six parameters and 1,048,576 input tuples. A function without an ensures clause needs an explicit safety attribute and is counted separately. The compiler enumerates the full domain and refuses larger functions. Exit 1 means invalid, unsupported or vacuous. Exit 2 reports a counterexample. The evaluator and code generator are separate from the AnTT core checker. They do not establish equivalence to upstream semantics.
+A file can contain up to 32 functions. Each takes up to six Boolean or byte values or independent mutable slots, with a maximum of 1,048,576 input tuples per function. Bodies support scalar returns, conditionals, checked arithmetic, assignments and immutable local bindings with lexical shadowing. A local stores the initializer's value once, including when a later statement changes its source.
+
+A function can call earlier functions with scalar parameters. Recursion, forward calls, reference arguments to helpers and cross-file imports remain unsupported. The verifier checks every function, including unused ones. For a called helper it caches the result of each admissible input tuple. A caller reaching an excluded tuple produces a counterexample. Each table uses two bytes per tuple and is released after its last caller. The compiler emits direct calls in C.
+
+    ./finite --emit-c < examples/calls.rt > calls.c
+    cc -std=c17 -c calls.c
+
+The last declaration provides `cedar_call`. Earlier declarations are numbered `cedar_fn_0`, `cedar_fn_1` and so on in source order. A function without an ensures clause needs an explicit safety attribute and is counted separately. The compiler enumerates the full domain and refuses larger functions. Exit 1 means invalid, unsupported or vacuous. Exit 2 reports a counterexample. The evaluator and code generator are separate from the AnTT core checker. They do not establish equivalence to upstream semantics.
 
 Generated cedar_call takes a writable byte array of the declared length and a distinct return slot. It returns zero on invalid calls and checks the precondition before committing mutations. CI compiles both implementations, exercises every dispatch input and admissible repeat call, and checks four mutated programs plus byte overflow.
 
@@ -67,7 +74,7 @@ programs.tsv inventories individual upstream test files without linking crates. 
 
 ## End-to-end checks
 
-The generated code uses straight-line statements, branches and local state instead of output tables. On success it commits updates to writable slots. It cannot certify the JavaScript service or its concurrency model. The upstream.sh checks build two original main functions and at_most with both native compilers. For at_most, the comparison covers all 65,536 byte pairs. The claims/never_panics example provides a safety claim only.
+The generated code uses straight-line statements, branches and local state instead of output tables. On success it commits updates to writable slots. It cannot certify the JavaScript service or its concurrency model. The upstream.sh checks build two original main functions, at_most and the two-function prover/dev example with both native compilers. For at_most, the comparison covers all 65,536 byte pairs. The claims/never_panics example provides a safety claim only.
 
 A finite compiler refusal exits with status 1. The survey distinguishes unsupported features, resource limits, errors in the finite fragment and unclassified parser failures. A counterexample exits with status 2. CI checks that refusals and counterexamples leave the generated C file empty.
 
