@@ -31,6 +31,16 @@ nat_cases() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' 'abbrev dbl : N → N' "$@"
 }
 [[ $(nat_cases 'dbl (s n) = s (s (dbl n))' 'dbl z = z' 'abbrev two : N' 'two = dbl (s z)' | ./cedar --surface --nf two) == 's (s z)' ]]
+surface_add() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'abbrev add : N → N → N' 'add z y = y' "$@"
+}
+[[ $(surface_add 'add (s x) y = s (add x y)' 'abbrev sum : N' 'sum = add (s z) (s (s z))' | ./cedar --surface --nf sum) == 's (s (s z))' ]]
+for bad in 'add (s x) y = add y x' 'add (s x) x = x' 'add (s x) y = add x' 'add (s x) z = x'; do
+    rc=0
+    surface_add "$bad" | ./cedar --surface 2>/dev/null || rc=$?
+    [[ $rc == 1 ]]
+done
 for bad in 'dbl z = z' 'dbl (s n) = dbl z' 'dbl (s n) = dbl (s n)' 'dbl (s n) = Type 0'; do
     rc=0
     nat_cases 'dbl z = z' "$bad" | ./cedar --surface 2>/dev/null || rc=$?

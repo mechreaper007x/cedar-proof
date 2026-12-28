@@ -74,3 +74,19 @@ awk -F '\t' '
            suite["libraries"]!=355 || suite["report"]!=54) exit 1
     }
 ' surface.tsv
+# Pin each successful check and any associated normal form independently.
+while read -r source normal; do
+    awk -F '\t' -v path="$root/accept/$source" -v normal="$normal" '
+        $1==path && $4==normal && $5=="closed-core" {found=1}
+        END {if(!found) {print "Surface regression",path; exit 1}}
+    ' surface.tsv
+done <<'BASELINE'
+core/AnUnderscoreInANameMarksNothing.antt match
+core/LevelAtTheBound.antt no
+core/SharedRowsUnderFailedAttempts.antt no
+cubical/DeadCodomain.antt no
+cubical/DeadSystemWithFaces.antt no
+cubical/TheIntervalSolvesAnImplicitTypeTwin.antt no
+hits/InfinitaryFace.antt match
+signatures/Parametrized.antt match
+BASELINE

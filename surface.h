@@ -1,3 +1,13 @@
+static void pattern_variable(unsigned n) {
+    if(take("_")) { local[n][0]=0; return; }
+    name(local[n]);
+    for(unsigned i=0;i<count;i++)
+        if(t[globals[i]].k==CTOR && !strcmp(names[i],local[n]))
+            fail("nested constructor pattern");
+    for(unsigned i=0;i<n;i++)
+        if(!strcmp(local[i],local[n])) fail("duplicate pattern variable");
+}
+
 /* Split on a monomorphic inductive argument. Every branch is a closed
    method, with an extra induction hypothesis after each recursive field.
    No reference to the definition being checked enters the kernel. */
@@ -25,15 +35,7 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g) {
         unsigned n=0;
         for(unsigned f=0;f<c->fields;f++) {
             if(n+2>DEPTH) fail("pattern depth limit");
-            if(take("_")) local[n][0]=0;
-            else {
-                name(local[n]);
-                for(unsigned i=0;i<count;i++)
-                    if(t[globals[i]].k==CTOR && !strcmp(names[i],local[n]))
-                        fail("nested constructor pattern");
-                for(unsigned i=0;i<n;i++)
-                    if(!strcmp(local[i],local[n])) fail("duplicate pattern variable");
-            }
+            pattern_variable(n);
             recursive_slot[n]=false;
             if(recursive_field_group(c,g,f)) {
                 if(c->domain[f]!=sort) fail("unsupported recursive field");
@@ -44,8 +46,20 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g) {
             ++n;
         }
         if(paren) need(")");
-        need("=");
+        /* The motive includes the remaining telescope. The induction
+           hypothesis therefore accepts the same trailing arguments as
+           the function. Only ordinary term binders are supported here. */
         recursive_slots=n;
+        Id rest=t[type].b;
+        while(!is("=")) {
+            if(n>=DEPTH) fail("clause depth limit");
+            if(t[rest].k!=PI || dom_sort(t[rest].a)!=DOM_TERM)
+                fail("expected ordinary clause argument");
+            pattern_variable(n);
+            ++n;
+            rest=t[rest].b;
+        }
+        need("=");
         Id method=expr(n,0);
         recursive_slots=0;
         if(tok[0]) fail("extra clause input");
@@ -88,15 +102,8 @@ static Id surface_clause(Id expected) {
         if(sort!=DOM_PROOF && is("=")) break;
         if(n>=DEPTH) fail("parameter limit");
         domains[n]=p.a;
-        if(sort==DOM_PROOF || take("_")) local[n][0]=0;
-        else {
-            name(local[n]);
-            for(unsigned i=0;i<count;i++)
-                if(t[globals[i]].k==CTOR && !strcmp(names[i],local[n]))
-                    fail("constructor pattern needs clause elaboration");
-            for(unsigned i=0;i<n;i++)
-                if(!strcmp(local[i],local[n])) fail("duplicate clause variable");
-        }
+        if(sort==DOM_PROOF) local[n][0]=0;
+        else pattern_variable(n);
         ++n;
         expected=p.b;
     }
