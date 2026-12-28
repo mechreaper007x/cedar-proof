@@ -10,8 +10,8 @@
 
 enum { PARAMS=6, MAX_FUNCTIONS=32, MAX_TERMS=4096, MAX_STATES=1048576, MAX_DEPTH=128 };
 typedef enum { BOOL, BYTE, PROP } Type;
-typedef enum { NUM, OLD, CUR, RET, CALL, ADD, SUB, EQ, LT, LE, GT, GE,
-               AND, OR, IMPL, IF, SET } Op;
+typedef enum { NUM, OLD, CUR, RET, CALL, LOCAL, ADD, SUB, EQ, LT, LE, GT, GE,
+               AND, OR, IMPL, IF, SET, BIND } Op;
 typedef struct { Op op; Type type; int a,b,c,depth; } Node;
 static Node ast[MAX_TERMS];
 static int size,nargs,depth,current,body,pre,post;
@@ -30,6 +30,9 @@ static Function functions[MAX_FUNCTIONS];
 static int nfunctions;
 static Param *params;
 static int call_args[MAX_TERMS][PARAMS];
+/* Each initializer owns one node, shared by its local reads. */
+static struct { char name[64]; int init; } locals[MAX_DEPTH];
+static int nlocals,local_values[MAX_TERMS];
 
 static void select_function(int index) {
     Function *fn=&functions[index];
@@ -94,9 +97,14 @@ static Type scalar(void) {
 }
 static void ident(void) {
     if(!isalpha((unsigned char)tok[0]) || is("result")||is("if")||is("else")||
-       is("true")||is("false")||is("fn")||is("mut")||is("pub")) die("identifier");
+       is("true")||is("false")||is("let")||is("fn")||is("mut")||is("pub")) die("identifier");
+}
+static int local_init(void) {
+    for(int i=nlocals;i;i--) if(is(locals[i-1].name)) return locals[i-1].init;
+    return 0;
 }
 static int lookup(void) {
+    if(local_init()) invalid("immutable local is not a reference");
     for(int i=0;i<nargs;i++) if(is(params[i].name)) { next(); return i; }
     die("unknown parameter");
 }
@@ -168,6 +176,11 @@ static int primary(enum Mode m) {
     }
     if(m==POST && take("result")) return make(RET,result,0,0,0);
     if(m==CODE) {
+        int init=local_init();
+        if(init) {
+            next();
+            return make(LOCAL,ast[init].type,init,0,0);
+        }
         bool shadowed=false;
         for(int i=0;i<nargs;i++) if(is(params[i].name)) shadowed=true;
         if(!shadowed) for(int i=0;i<nfunctions;i++)
@@ -208,6 +221,27 @@ static int expr(enum Mode m,int min) {
 }
 static int statements(void) {
     enter();
+    if(take("let")) {
+        if(take("mut")) unsupported("mutable local");
+        if(nlocals==MAX_DEPTH) exhausted("local limit");
+        ident();
+        char name[sizeof tok];
+        strcpy(name,tok);
+        next();
+        bool annotated=take(":");
+        Type declared=annotated ? scalar() : BOOL;
+        need("=");
+        int init=expr(CODE,1);
+        if(annotated) expect(init,declared);
+        need(";");
+        /* Shadow only after the initializer has read the outer scope. */
+        strcpy(locals[nlocals].name,name);
+        locals[nlocals++].init=init;
+        int rest=statements();
+        --nlocals;
+        --depth;
+        return make(BIND,ast[rest].type,init,rest,0);
+    }
     if(is("*")) {
         char *save=p;
         next();
@@ -323,6 +357,10 @@ static int eval(int id,bool spec) {
     case CUR: return params[e.a].now;
     case OLD: return params[e.a].before;
     case RET: return current;
+    case LOCAL: return local_values[e.a];
+    case BIND:
+        local_values[e.a]=eval(e.a,false);
+        return eval(e.b,false);
     case CALL: {
         /* Argument zero is the least significant digit, as in verify.
            Evaluate arguments once, in source order, in the caller. */

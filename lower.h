@@ -10,6 +10,12 @@ static void lower(int id) {
     case OLD: printf(" v[%d]=slots[%d];\n",id,e.a); return;
     case CUR: printf(" v[%d]=state[%d];\n",id,e.a); return;
     case RET: printf(" v[%d]=v[%d];\n",id,body); return;
+    case LOCAL: printf(" v[%d]=v[%d];\n",id,e.a); return;
+    case BIND:
+        lower(e.a);
+        lower(e.b);
+        printf(" v[%d]=v[%d];\n",id,e.b);
+        return;
     case CALL: {
         Function *fn=&functions[e.a];
         puts(" {");

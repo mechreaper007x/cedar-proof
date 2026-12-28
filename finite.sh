@@ -14,7 +14,13 @@ fn choose(flag: bool, x: u8) -> u8
 { if flag { x } else { 0 } }
 pub fn run(x: u8, flag: bool) -> u8
     ensures { ((x ≡ 255) → (result ≡ 0)) × ((x < 255) → ((flag ≡ true) → (result ≡ x + 1))) }
-{ if x < 255 { choose(flag, inc(x)) } else { 0 } }
+{
+    let saved: u8 = x;
+    if x < 255 {
+        let saved = inc(saved);
+        choose(flag, saved)
+    } else { 0 }
+}
 RT
 cat > calls_oracle.c <<'C'
 #include <assert.h>
@@ -33,15 +39,44 @@ int main(void) {
     assert(!cedar_fn_0(&arg,1,&result) && arg==255 && result==19);
 }
 C
+cat > snapshot.rt <<'RT'
+fn read_then_clear(slot: &mut u8) -> u8
+    ensures { (result ≡ slot.old) × (slot.new ≡ 0) }
+{
+    let before = *slot;
+    *slot = 0;
+    before
+}
+RT
+cat > snapshot_oracle.c <<'C'
+#include <assert.h>
+#include <stddef.h>
+#include <stdint.h>
+int cedar_call(uint8_t *,size_t,uint8_t *);
+int main(void) {
+    for(unsigned i=0;i<256;i++) {
+        uint8_t slot=(uint8_t)i, value=42;
+        assert(cedar_call(&slot,1,&value));
+        assert(slot==0 && value==i);
+    }
+}
+C
 for cc in gcc clang; do
     "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic finite.c -o finite
     ./finite --emit-c < calls.rt > calls.c
     "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic calls.c calls_oracle.c -o calls_test
     ./calls_test
+    ./finite --emit-c < snapshot.rt > snapshot.c
+    "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic snapshot.c snapshot_oracle.c -o snapshot_test
+    ./snapshot_test
     expect_refusal invalid-fragment '#![total] fn f() -> u8 { 0 } fn f() -> u8 { 1 }'
     expect_refusal invalid-fragment '#![total] fn f(x: u8) -> u8 { x } fn g() -> u8 { f(false) }'
     expect_refusal unsupported '#![total] fn f(x: &mut u8) -> u8 { *x } fn g() -> u8 { f(1) }'
     expect_refusal unclassified '#![total] fn f() -> u8 { f() }'
+    expect_refusal invalid-fragment '#[total] fn f() -> u8 { let x: bool = 1; x }'
+    expect_refusal invalid-fragment '#[total] fn f(x: &mut u8) -> u8 { let x = *x; *x = 0; x }'
+    expect_refusal unclassified '#[total] fn f(flag: bool) -> u8 { if flag { let x = 1; x } else { x } }'
+    expect_refusal unsupported '#[total] fn f() -> u8 { let mut x = 1; x }'
     expect_refusal unsupported 'use other::claim;'
     expect_refusal unsupported 'fn id<T>(a: T) -> T { a }'
     expect_refusal invalid-fragment '#[total] fn f(x: bool, x: u8) -> u8 { x }'
@@ -69,6 +104,11 @@ printf '%s\n' 'fn inc(x: u8) -> u8 ensures { result ≡ x + 1 } { x + 1 }' | ./f
 test "$rc" = 2
 printf '%s\n' 'fn inc(x: u8) -> u8 requires { x < 255 } ensures { result ≡ x + 1 } { x + 1 }' | ./finite
 clang -std=c17 -fsanitize=address,undefined -fno-sanitize-recover=all finite.c -o finite
+for sample in calls snapshot; do
+    ./finite --emit-c < "$sample.rt" > "$sample.c"
+    clang -std=c17 -fsanitize=address,undefined -fno-sanitize-recover=all "$sample.c" "${sample}_oracle.c" -o sample_test
+    ./sample_test
+done
 ./finite --emit-c < examples/dispatch.rt > generated.c
 clang -std=c17 -fsanitize=address,undefined -fno-sanitize-recover=all generated.c dispatch_oracle.c -o dispatch_oracle
 ./dispatch_oracle
