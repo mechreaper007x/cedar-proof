@@ -416,6 +416,7 @@ static Id apply_equiv(unsigned lvl,Id A,Id B) {
 }
 #include "inductive.h"
 static Id head_ep(Id x,unsigned env,unsigned d);
+static Id known_boundary(Id x,unsigned env,unsigned d);
 #include "cubical.h"
 static Id head(Id x,unsigned d) {
     while(t[x].k==APP || t[x].k==GLOBAL || t[x].k==SEALED || t[x].k==ASC || t[x].k==LET || t[x].k==PROJ || t[x].k==AT || t[x].k==LAPPLY || t[x].k==COE || t[x].k==FCOE || t[x].k==TCOE || t[x].k==HCOM || t[x].k==BOX || t[x].k==CAP || t[x].k==VTYPE || t[x].k==VIN || t[x].k==VPROJ || t[x].k==OUT_S || t[x].k==SYS) {
@@ -538,6 +539,18 @@ static Id head(Id x,unsigned d) {
         }
         if(t[x].k==AT) {
             step(d);
+            /* On a face the checked signature can determine an endpoint
+               without unfolding a recursive definition at a generic point. */
+            if(cur_cof.active) {
+                Id base=t[x].a;
+                while(t[base].k==APP) { step(d); base=t[base].a; }
+                if(t[base].k==GLOBAL) {
+                    Id mark=used;
+                    Id value=known_boundary(x,cur_cof.env,d+1);
+                    if(value) { x=value; continue; }
+                    used=mark;
+                }
+            }
             Id fn=head(t[x].a,d+1);
             if(t[fn].k!=PLAM) return fn==t[x].a ? x : node(AT,fn,t[x].b);
             unsigned n=1;
@@ -960,6 +973,26 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
     default: return 0;
     }
 }
+/* Return zero when the current equations do not force a component. */
+static Id known_boundary(Id x,unsigned env,unsigned d) {
+    Id ty=synth_neutral(t[x].a,env,d+1);
+    if(!ty) return 0;
+    Term path=t[head_ep(ty,env,d+1)];
+    Id r=t[x].b;
+    if(path.k==PATH && t[r].k!=ENDS) {
+        Term ends=t[path.b];
+        if(cof_dims_equal(&cur_cof,r,node(POINT,0,0),env)) return ends.a;
+        if(cof_dims_equal(&cur_cof,r,node(POINT,1,0),env)) return ends.b;
+    }
+    if(path.k==CUBE && (t[r].k==ENDS || !path.a)) {
+        for(Id cur=t[path.b].b;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
+            Term pb=t[t[cur].a];
+            Id phi=cube_at(pb.a,r,path.a+1);
+            if(cof_entails(&cur_cof,phi,env)) return cube_at(pb.b,r,path.a+1);
+        }
+    }
+    return 0;
+}
 static Id endpoint_step(Id x,unsigned env,unsigned d) {
     step(d);
     if(t[x].k==APP) {
@@ -1035,54 +1068,9 @@ static Id endpoint_step(Id x,unsigned env,unsigned d) {
         return x;
     }
     if(t[x].k!=AT) return x;
+    Id boundary=known_boundary(x,env,d);
+    if(boundary) return boundary;
     Id r=t[x].b;
-    if(t[r].k==ENDS) {
-        Id pty=synth_neutral(t[x].a,env,d+1);
-        if(pty) {
-            Term path=t[head_ep(pty,env,d+1)];
-            if(path.k==CUBE) {
-                Id csys=t[path.b].b;
-                if(csys) {
-                    for(Id cur=csys;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
-                        Term pb=t[t[cur].a];
-                        Id phi=cube_at(pb.a,r,path.a+1);
-                        if(cof_entails(&cur_cof,phi,env)) return cube_at(pb.b,r,path.a+1);
-                    }
-                }
-            }
-        }
-        Id ha=head(t[x].a,d+1);
-        Id r0=endpoint_step(ha,env,d+1);
-        if(r0!=ha) return node(AT,r0,r);
-        return x;
-    }
-    int side=-1;
-    if(cof_dims_equal(&cur_cof,r,node(POINT,0,0),env)) side=0;
-    else if(cof_dims_equal(&cur_cof,r,node(POINT,1,0),env)) side=1;
-    if(side>=0) {
-        Id pty=synth_neutral(t[x].a,env,d+1);
-        if(pty) {
-            Term path=t[head_ep(pty,env,d+1)];
-            if(path.k==PATH) {
-                Term ends=t[path.b];
-                Id end_val=side ? ends.b : ends.a;
-                if(end_val) return end_val;
-            }
-        }
-    }
-    {
-        Id pty=synth_neutral(t[x].a,env,d+1);
-        if(pty) {
-            Term path=t[head_ep(pty,env,d+1)];
-            if(path.k==CUBE && path.a==0 && t[path.b].b) {
-                for(Id cur=t[path.b].b;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
-                    Term pb=t[t[cur].a];
-                    Id phi=cube_at(pb.a,r,1);
-                    if(cof_entails(&cur_cof,phi,env)) return cube_at(pb.b,r,1);
-                }
-            }
-        }
-    }
     Id ha=head(t[x].a,d+1);
     Id r0=endpoint_step(ha,env,d+1);
     if(r0!=ha) return node(AT,r0,r);
