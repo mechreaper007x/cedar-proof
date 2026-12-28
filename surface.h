@@ -78,7 +78,7 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g) {
         if(ci==g->nctors) fail("wrong constructor in clause");
         if(methods[ci]) fail("duplicate constructor clause");
         Data *c=&data[g->ctors[ci]];
-        if(c->ndim || (c->fields && !paren)) fail("unsupported constructor pattern");
+        if(c->ndim) fail("unsupported constructor pattern");
         unsigned n=0;
         for(unsigned f=0;f<c->fields;f++) {
             if(n+2>DEPTH) fail("pattern depth limit");
