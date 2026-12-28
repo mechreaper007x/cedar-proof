@@ -275,7 +275,9 @@ static int primary(enum Mode m) {
     if(m==CODE) {
         if(deref!=(params[i].mut || params[i].shared)) invalid("reference mismatch");
     } else if(params[i].shared) {
-        unsupported("shared reference in contract");
+        /* Shared slots are immutable throughout the invocation, so
+           .now uses the same CUR node in both contract phases. */
+        if(!take(".") || !take("now")) invalid("expected .now on shared reference");
     } else if(params[i].mut) {
         need(".");
         if(take("old")) op=OLD;

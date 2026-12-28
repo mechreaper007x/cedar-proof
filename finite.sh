@@ -95,7 +95,11 @@ C
 cat > shared.rt <<'RT'
 #![total]
 pub fn same(a: &u8, b: &u8) -> bool { *a == *b }
-pub fn read(x: &u8) -> u8 { *x }
+pub fn read(x: &u8) -> u8 ensures { result ≡ x.now } { *x }
+pub fn successor(x: &u8) -> u8
+    requires { x.now < 255 }
+    ensures { result ≡ x.now + 1 }
+{ *x + 1 }
 pub fn pass(a: &u8, b: u8) -> u8 { if *a == b { b } else { *a } }
 pub fn clear(x: &mut u8) -> u8 { *x = 0; *x }
 RT
@@ -103,7 +107,7 @@ cat > shared_main.rt <<'RT'
 use lib::same;
 use lib::read;
 fn snapshot(x: &mut u8, y: &u8) -> u8
-    ensures { (result ≡ x.old) }
+    ensures { (result ≡ x.old) × (x.new ≡ y.now) }
 {
     let old = lib::pass(&*x, read(x));
     let ok = same(x, &*x) && same(y, y) && same(&old, x);
@@ -125,7 +129,35 @@ int main(void) {
     }
 }
 C
+cat > shared_bound.rt <<'RT'
+fn advance(x: &mut u8, allowed: &bool) -> u8
+    requires { (allowed.now ≡ true) × (x.old < 255) }
+    ensures { (result ≡ x.old + 1) × (x.new ≡ result) × (allowed.now ≡ true) }
+{
+    *x = lib::successor(&*x);
+    *x
+}
+RT
+cat > shared_bound_oracle.c <<'C'
+#include <assert.h>
+#include <stdint.h>
+#include <stddef.h>
+int cedar_call(uint8_t *,size_t,uint8_t *);
+int main(void) {
+    for(unsigned x=0;x<256;x++) for(unsigned flag=0;flag<=2;flag++) {
+        uint8_t s[]={(uint8_t)x,(uint8_t)flag}, out=42;
+        int accepted=cedar_call(s,2,&out);
+        assert(accepted==(flag==1 && x<255));
+        assert(s[1]==flag);
+        if(accepted) assert(s[0]==x+1 && out==x+1);
+        else assert(s[0]==x && out==42);
+    }
+}
+C
 test_shared() {
+    ./finite --emit-c --link lib shared.rt < shared_bound.rt > shared_bound.c
+    "$@" shared_bound.c shared_bound_oracle.c -o shared_bound_test
+    ./shared_bound_test
     ./finite --emit-c --link lib shared.rt < shared_main.rt > shared.c
     "$@" shared.c shared_oracle.c -o shared_test
     ./shared_test
@@ -136,7 +168,12 @@ test_shared() {
     link_failure 'expected mutable reference' 1 '#[total] fn bad(x: &u8) -> u8 { lib::clear(x) }' --link lib shared.rt
     link_failure 'expected shared reference' 1 '#[total] fn bad(x: u8) -> u8 { lib::read(x) }' --link lib shared.rt
     link_failure 'type mismatch' 1 '#[total] fn bad(x: &bool) -> u8 { lib::read(x) }' --link lib shared.rt
-    link_failure 'shared reference in contract' 1 'fn bad(x: &u8) -> u8 ensures { result ≡ x } { *x }'
+    for term in x x.old x.new; do
+        link_failure 'expected .now' 1 "fn bad(x: &u8) -> u8 ensures { result ≡ $term } { *x }"
+    done
+    link_failure 'invalid reference phase' 1 'fn bad(x: &mut u8) -> u8 ensures { result ≡ x.now } { *x }'
+    link_failure 'postcondition' 2 'fn bad(x: &u8) -> u8 ensures { result ≡ x.now } { 0 }'
+    link_failure 'callee precondition' 2 "$run { lib::successor(x) }" --link lib shared.rt
 }
 test_exchange() {
     test_shared "$@"
