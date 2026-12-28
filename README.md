@@ -92,7 +92,7 @@ fn inc(x: u8) -> u8
 { x + 1 }
 ```
 
-The first lambda argument in each predicate ignores the call context. Subsequent input names must match the declaration in order. The effect predicate takes anonymous arguments. Cedar also accepts `partial` with `any_effects` and still needs a return value for each admissible input to build the call table. A possible arithmetic panic in that case is reported as unsupported. Other effect policies and general lambda expressions remain outside the fragment.
+The first lambda argument in each predicate ignores the call context. Subsequent input names must match the declaration in order or use `_` to hide an unused binder. Hidden names cannot occur in that predicate. Total contracts accept `no_effects` and `panics_only_if ⊥` in the closed scalar fragment. Cedar rejects combinations of explicit specs and safety marks. Cedar also accepts `partial` with `any_effects` and still needs a return value for each admissible input to build the call table. A possible arithmetic panic in that case is reported as unsupported. Other effect policies and general lambda expressions remain outside the fragment.
 
 The compiler enumerates the full domain and refuses larger functions. Exit 1 means invalid, unsupported or vacuous. Exit 2 reports a counterexample. The evaluator and code generator are separate from the AnTT core checker. They do not establish equivalence to upstream semantics.
 

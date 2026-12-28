@@ -24,6 +24,12 @@ test_links() {
     local total='fn inc(x: u8) -> u8 spec { λ run. total (λ _ _. panics_only_if ⊥) (λ _ x. x < 255) run (λ _ x result. result ≡ x + 1) }'
     local partial='fn sample() -> u8 spec { λ run. partial (λ _. any_effects) (λ _. ⊤) run (λ _ result. result ≡ 3) }'
     printf '%s\n' "$total { x + 1 }" | ./finite
+    local divide='fn divide(x: u8, y: u8) -> u8 spec { λ run. total (λ _ _ _. no_effects) (λ _ _ y. 0 < y) run (λ _ x y result. result ≡ x / y) }'
+    printf '%s\n' "$divide { x / y }" | ./finite
+    link_failure 'anonymous parameter' 1 "${divide/0 < y/x < y} { x / y }"
+    link_failure 'anonymous result' 1 "${divide/y result./y _.} { x / y }"
+    link_failure 'spec binder mismatch' 1 "${divide/x y result/y x result} { x / y }"
+    link_failure 'beside safety mark' 1 "#[total] $divide { x / y }"
     link_failure 'postcondition' 2 "$total { x }"
     link_failure 'postcondition' 2 "$partial { 2 }"
     link_failure 'partial spec may panic' 1 "$partial { 255 + 1 }"

@@ -119,6 +119,9 @@ static int local_init(void) {
 /* During argument parsing a slot passed exclusively to an earlier
    argument cannot be read, assigned or passed to another call. */
 static unsigned borrowed,readers;
+/* During a spec predicate, anonymous binders hide the source names.
+   Bit PARAMS denotes the result binder. */
+static unsigned anonymous;
 /* Compound assignment reads its target before the RHS. Permit reads
    but reject a second write until the update is complete. */
 static unsigned updating;
@@ -129,6 +132,7 @@ static void check_write(int slot) {
 static int lookup(void) {
     if(local_init()) invalid("immutable local is not a reference");
     for(int i=0;i<nargs;i++) if(is(params[i].name)) {
+        if(anonymous & (1u<<i)) invalid("anonymous parameter in predicate");
         if(borrowed & (1u<<i)) invalid("conflicting mutable borrow");
         next();
         return i;
@@ -257,7 +261,10 @@ static int primary(enum Mode m) {
         next();
         return make(NUM,BYTE,v,0,0);
     }
-    if(m==POST && take("result")) return make(RET,result,0,0,0);
+    if(m==POST && take("result")) {
+        if(anonymous & (1u<<PARAMS)) invalid("anonymous result in predicate");
+        return make(RET,result,0,0,0);
+    }
     if(m==CODE) {
         if(qualified_name()) return call_expr(qualified_function());
         int init=local_init();
@@ -374,17 +381,25 @@ static int clause(enum Mode m) {
    Match binders positionally so no free name can leak in through lookup. */
 static void spec_lambda(bool effects) {
     need("("); need("λ"); need("_");
-    for(int i=0;i<nargs;i++) need(effects ? "_" : params[i].name);
+    for(int i=0;i<nargs;i++) {
+        if(take("_")) {
+            if(!effects) anonymous|=1u<<i;
+        } else if(!take(params[i].name)) invalid("spec binder mismatch");
+    }
 }
 static int spec_predicate(enum Mode phase) {
     spec_lambda(false);
-    if(phase==POST) need("result");
+    if(phase==POST) {
+        if(take("_")) anonymous|=1u<<PARAMS;
+        else need("result");
+    }
     need(".");
     int v;
     if(take("⊤")) v=make(NUM,PROP,1,0,0);
     else if(take("⊥")) v=make(NUM,PROP,0,0,0);
     else v=expr(phase,1);
     expect(v,PROP);
+    anonymous=0;
     need(")");
     return v;
 }
@@ -399,7 +414,9 @@ static void explicit_spec(Function *fn) {
     if(!take(".")) unsupported("effect binders");
     if(fn->partial) {
         if(!take("any_effects")) unsupported("partial effect policy");
-    } else if(!take("panics_only_if") || !take("⊥")) unsupported("total effect policy");
+    } else if(!take("no_effects") && !(take("panics_only_if") && take("⊥"))) {
+        unsupported("total effect policy");
+    }
     need(")");
     pre=spec_predicate(PRE);
     need("run");
@@ -411,11 +428,11 @@ static void parse_function(void) {
     if(nfunctions==MAX_FUNCTIONS) exhausted("function limit");
     Function *fn=&functions[nfunctions];
     select_function(nfunctions);
-    bool explicit_safety=module_safety;
+    bool explicit_safety=module_safety,marked=false;
     while(take("#")) {
         if(is("!")) invalid("late module attribute");
         need("[");
-        if(take("total") || take("never_panics")) explicit_safety=true;
+        if(take("total") || take("never_panics")) marked=explicit_safety=true;
         else if(!take("inline")) unsupported("unsupported attribute");
         need("]");
     }
@@ -455,7 +472,10 @@ static void parse_function(void) {
     need("->");
     result=scalar();
     if(take("requires")) pre=clause(PRE);
-    if(!pre && take("spec")) explicit_spec(fn);
+    if(!pre && take("spec")) {
+        if(marked || module_safety) unsupported("explicit spec beside safety mark");
+        explicit_spec(fn);
+    }
     else if(take("ensures")) post=clause(POST);
     else {
         if(!explicit_safety) unsupported("no supported specification");
