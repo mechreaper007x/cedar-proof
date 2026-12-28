@@ -47,7 +47,7 @@ implicit_surface() {
         'pub abbrev applyId : {A : Type 0} → (A → A) → A → A' 'applyId {A} f x = f {A} x' \
         'pub abbrev answer : N' 'answer = applyId {N} ident (s z)'
 }
-implicit_output=$(implicit_surface | ./cedar --surface --diagnostic-tsv --nf answer 2>&1) || {
+implicit_output=$(implicit_surface | ./cedar --diagnostic-tsv --surface --nf answer 2>&1) || {
     printf '%s\n' "$implicit_output" >&2
     exit 1
 }
