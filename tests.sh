@@ -153,7 +153,10 @@ test "$rc" = 1
 kernel_diagnostic() {
   local rc=0 output
   output=$(./cedar < "upstream/antt/fixtures/reject/$1.core.antt" 2>&1) || rc=$?
-  [[ $rc == 1 && $output == *": $2 [${3:-bad}]" ]]
+  if [[ $rc != 1 || $output != *": $2 [${3:-bad}]" ]]; then
+    printf 'diagnostic mismatch for %s: expected %s [%s], exit=%s, got: %s\n' "$1" "$2" "${3:-bad}" "$rc" "$output" >&2
+    return 1
+  fi
 }
 ./cedar < upstream/antt/fixtures/accept/cubical/ProofLambdaAgainstAFunctionOnTermsTwin.core.antt
 kernel_diagnostic cubical/ProofLambdaAgainstAFunctionOnTerms 'wrong binder sort'
