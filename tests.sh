@@ -10,6 +10,18 @@ diag=$(printf '%s\n' 'T : Type 16777217' | ./cedar --diagnostic-tsv 2>&1) || rc=
 rc=0
 diag=$(printf 'T\t: Type 0\n' | ./cedar --diagnostic-tsv 2>&1) || rc=$?
 [[ $rc == 1 && $diag == $'@cedar\tParse\t1\tread_source\t\n'* ]]
+# Invalid bytes must not disappear into comments or quoted names.
+for bytes in '\x80' '\xc0\xaf' '\xe0\x80\x80' '\xed\xa0\x80' '\xf0\x80\x80\x80' '\xf4\x90\x80\x80' '\xf0\x90'; do
+    rc=0
+    diag=$(printf '\n-- %b\n' "$bytes" | ./cedar --diagnostic-tsv 2>&1) || rc=$?
+    [[ $rc == 1 && $diag == $'@cedar\tParse\t2\tvalidate_source\t\nline 2: invalid UTF-8'* ]]
+done
+for bytes in '\x7f' '\xc2\xa0' '\xe2\x80\xae' '\xf0\x9d\x85\xb3' '\xd7\x90'; do
+    rc=0
+    diag=$(printf '{- "%b" -}\n' "$bytes" | ./cedar --diagnostic-tsv 2>&1) || rc=$?
+    [[ $rc == 1 && $diag == $'@cedar\tParse\t1\tvalidate_source\t\nline 1: forbidden source character'* ]]
+done
+{ printf '%s\n' '-- café ∧ 中文 𝔹'; cat examples/basic.antt; } | ./cedar
 # Equal transparent bodies may shortcut evaluation, but unequal
 # arguments still need the ordinary path boundary judgment.
 transparent_pair() {

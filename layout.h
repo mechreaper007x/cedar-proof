@@ -1,6 +1,41 @@
 /* One-line lookahead. Indented constructor blocks retain their layout. */
 static char pending[LINE];
 static unsigned physical, start, comment_depth;
+#include "unicode_ranges.h"
+static bool forbidden_scalar(uint32_t cp) {
+    size_t lo=0,hi=sizeof forbidden_ranges/sizeof forbidden_ranges[0];
+    while(lo<hi) {
+        size_t mid=lo+(hi-lo)/2;
+        if(cp<forbidden_ranges[mid][0]) hi=mid;
+        else if(cp>forbidden_ranges[mid][1]) lo=mid+1;
+        else return true;
+    }
+    return false;
+}
+/* Validate bytes before removing comments or interpreting escapes.
+   C0 controls have already been rejected by the input loop. */
+static void validate_source(const unsigned char *s,size_t n) {
+    for(size_t i=0;i<n;) {
+        uint32_t cp=s[i++];
+        if(cp<0x7f) continue;
+        if(cp>=0x80) {
+            if(cp<0xc2 || cp>0xf4) goto malformed;
+            unsigned extra=cp<0xe0 ? 1 : cp<0xf0 ? 2 : 3;
+            cp &= 0x7fU>>(extra+1);
+            for(unsigned j=0;j<extra;j++) {
+                if(i==n || (s[i]&0xc0)!=0x80) goto malformed;
+                cp=(cp<<6)|(s[i++]&0x3f);
+            }
+            if((extra==2 && cp<0x800) || (extra==3 && cp<0x10000) ||
+               (cp>=0xd800 && cp<=0xdfff) || cp>0x10ffff) goto malformed;
+        }
+        if(forbidden_scalar(cp))
+            fail_at("Parse",__func__,physical,"","forbidden source character");
+    }
+    return;
+malformed:
+    fail_at("Parse",__func__,physical,"","invalid UTF-8");
+}
 static bool read_source(void) {
     static char raw[LINE];
     for(;;) {
@@ -18,6 +53,7 @@ static bool read_source(void) {
             return false;
         }
         ++physical;
+        validate_source((const unsigned char *)raw,n);
         raw[n]=0;
         bool in_str=false;
         for(size_t i=0;i<n;) {
