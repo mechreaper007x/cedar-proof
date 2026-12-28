@@ -722,7 +722,7 @@ static Id reduce_coe(Id x,unsigned d) {
                     Id phi_sub=subst_params_fields(pb.a,c->fields,largs,sd->nparam,fargs);
                     Id m_z=subst_params_fields(pb.b,c->fields,largs,sd->nparam,fillers);
                     if(nclv) m_z=subst_levels(m_z,sd->levelatom,clvls,nclv,d+1);
-                    Id tb=make_coe(var(0),s1,line_1,m_z);
+                    Id tb=copy_hint(make_coe(var(0),s1,line_1,m_z),x);
                     Id hsn=node(HCOM_SYS,node(ENDS,phi_sub,tb),0);
                     node_hint[hsn]=0xFFFDu;
                     *ctail=hsn;
