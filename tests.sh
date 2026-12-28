@@ -141,6 +141,8 @@ diagnostic=$(transparent_pair high | ./cedar 2>&1) || rc=$?
 test "$rc" = 1
 [[ "$diagnostic" == *'path boundary mismatch [same]' ]]
 # Exercise the deepest accepted terms under GCC, Clang and sanitizers.
+PS4='+tests.sh:${LINENO}: '
+set -x
 ./cedar --allow-axioms < upstream/antt/fixtures/accept/core/ACodomainThatNamesManyArgumentsTwin.core.antt
 ./cedar --allow-axioms < upstream/antt/fixtures/accept/cubical/ADiagonalDoesNotCaptureALaterEquationTwin.core.antt
 ./cedar --allow-axioms < upstream/antt/fixtures/accept/kan-data/AFieldThatNamesManyParametersIsComposedByHcomTwin.core.antt
