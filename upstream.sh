@@ -20,6 +20,13 @@ for cc in gcc clang; do
         ./finite --emit-c < "$src" > "$kind.c"
         "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic "$kind.c" upstream_oracle.c -o compare
         ./compare "$kind"
+        if [[ $kind == total_spec || $kind == partial_spec ]]; then
+            # Keep the body intact, change only the promised value.
+            rc=0
+            message=$(sed 's/result ≡ 3/result ≡ 4/' "$src" |
+                ./finite --emit-c 2>&1 > rejected.c) || rc=$?
+            [[ $rc == 2 && ! -s rejected.c && $message == *'postcondition in main'* ]]
+        fi
     done
     ./finite --link helps "$base/linked/helps/src/lib.rt" --link bridge bridge.rt --emit-c < linked.rt > linked.c
     "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic linked.c upstream_oracle.c -o compare

@@ -98,7 +98,7 @@ The compiler enumerates the full domain and refuses larger functions. Exit 1 mea
 
 Generated cedar_call takes a writable byte array of the declared length and a distinct return slot. It returns zero on invalid calls and checks the precondition before committing mutations. CI compiles both implementations, exercises every dispatch input and admissible repeat call, and checks four mutated programs plus byte overflow.
 
-programs.tsv inventories individual upstream test files without linking crates. Each verdict reflects only this finite dialect. Some upstream files are intentionally invalid. This survey does not assign compatibility credit.
+programs.tsv inventories individual upstream test files without linking crates. Each verdict reflects only this finite dialect. Some upstream files are intentionally invalid. CI checks the claim category of each of six pinned programs individually. Both explicit specs are also tested with a false postcondition, which must give a counterexample and emit no C. The log groups the most frequent first diagnostics for the remaining programs. This survey does not assign compatibility credit.
 
 ## End-to-end checks
 
