@@ -578,3 +578,12 @@ reject 'badV : (A : Type 0) (B : 𝕀 → Type 0) (e : Equiv {0} A (B 0)) (i : �
   V i A (B 0) e → V i A (B i) e' 'badV = λ A B e (i : 𝕀) x. x'
 reject 'wrongEquiv : (A B : Type 0) (e f : Equiv {0} A B) (i : 𝕀) →
   V i A B e → V i A B f' 'wrongEquiv = λ A B e f (i : 𝕀) x. x'
+
+# A type projected from a subtype exposes a path only on its face.
+./cedar <<'EOF'
+left : (A : Type 0) (a b : A) (i : 𝕀) (T : Sub (Type 0) [i = 0 ↦ Path A a b]) (p : out_s T)
+  → [i = 0] → Path A (p @ 0) a
+left = λ A a b (i : 𝕀) T p. λ [i = 0]. ⟨_⟩ a
+EOF
+reject 'bad : (A : Type 0) (a b : A) (i : 𝕀) (T : Sub (Type 0) [i = 0 ↦ Path A a b]) (p : out_s T)
+  → [i = 0] → Path A (p @ 0) b' 'bad = λ A a b (i : 𝕀) T p. λ [i = 0]. ⟨_⟩ b'

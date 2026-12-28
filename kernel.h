@@ -845,6 +845,7 @@ static bool equal(Id x,Id y,unsigned d) {
     return equal(a.a,b.a,d+1) && equal(a.b,b.b,d+1);
 }
 static Id infer(Id x,unsigned env,unsigned d);
+static Id head_ep(Id x,unsigned env,unsigned d);
 /* Non-rechecking type synthesis for neutral terms. Never calls check()
    on arguments and returns 0 when the head type cannot be determined
    without an expected type (e.g. parameterized constructors or bare
@@ -894,14 +895,14 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
     case APP: {
         Id fty=synth_neutral(e.a,env,d+1);
         if(!fty) return 0;
-        Term p=t[head(fty,d+1)];
+        Term p=t[head_ep(fty,env,d+1)];
         if(p.k!=PI) return 0;
         return instantiate(p.b,e.b);
     }
     case PROJ: {
         Id rty=synth_neutral(e.a,env,d+1);
         if(!rty) return 0;
-        Id row=head(rty,d+1);
+        Id row=head_ep(rty,env,d+1);
         if(t[row].k==APP || t[row].k==RSORT || t[row].k==LAPPLY) {
             Id named=instantiate_record(row);
             if(named) row=named;
@@ -926,7 +927,7 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
     case OUT_S: {
         Id sty=synth_neutral(e.a,env,d+1);
         if(!sty) return 0;
-        sty=head(sty,d+1);
+        sty=head_ep(sty,env,d+1);
         return t[sty].k==SUB ? t[sty].a : 0;
     }
     case HCOM: case CAP: case VPROJ: {
@@ -935,7 +936,7 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
     case AT: {
         Id pty=synth_neutral(e.a,env,d+1);
         if(!pty) return 0;
-        Term path=t[head(pty,d+1)];
+        Term path=t[head_ep(pty,env,d+1)];
         if(path.k==PATH && t[e.b].k!=ENDS) return instantiate(path.a,e.b);
         if(path.k==CUBE) return cube_at(t[path.b].a,e.b,path.a+1);
         return 0;
@@ -988,7 +989,7 @@ static Id endpoint_step(Id x,unsigned env,unsigned d) {
     if(t[x].k==OUT_S) {
         Id sty=synth_neutral(t[x].a,env,d+1);
         if(sty) {
-            sty=head(sty,d+1);
+            sty=head_ep(sty,env,d+1);
             if(t[sty].k==SUB) {
                 Term pu=t[t[sty].b];
                 if(cof_entails(&cur_cof,pu.a,env)) return pu.b;
@@ -1004,7 +1005,7 @@ static Id endpoint_step(Id x,unsigned env,unsigned d) {
     if(t[r].k==ENDS) {
         Id pty=synth_neutral(t[x].a,env,d+1);
         if(pty) {
-            Term path=t[head(pty,d+1)];
+            Term path=t[head_ep(pty,env,d+1)];
             if(path.k==CUBE) {
                 Id csys=t[path.b].b;
                 if(csys) {
@@ -1027,7 +1028,7 @@ static Id endpoint_step(Id x,unsigned env,unsigned d) {
     if(side>=0) {
         Id pty=synth_neutral(t[x].a,env,d+1);
         if(pty) {
-            Term path=t[head(pty,d+1)];
+            Term path=t[head_ep(pty,env,d+1)];
             if(path.k==PATH) {
                 Term ends=t[path.b];
                 Id end_val=side ? ends.b : ends.a;
@@ -1038,7 +1039,7 @@ static Id endpoint_step(Id x,unsigned env,unsigned d) {
     {
         Id pty=synth_neutral(t[x].a,env,d+1);
         if(pty) {
-            Term path=t[head(pty,d+1)];
+            Term path=t[head_ep(pty,env,d+1)];
             if(path.k==CUBE && path.a==0 && t[path.b].b) {
                 for(Id cur=t[path.b].b;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
                     Term pb=t[t[cur].a];
