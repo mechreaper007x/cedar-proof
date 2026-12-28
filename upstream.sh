@@ -13,7 +13,7 @@ fn main(a: u8, b: u8) -> u8 ensures { result ≤ a × result ≤ b } { bound(a,b
 RT
 for cc in gcc clang; do
     "$cc" -std=c17 -Wall -Wextra -Werror -pedantic -O2 finite.c -o finite
-    for kind in total never_panics minimum dev; do
+    for kind in total never_panics total_spec partial_spec minimum dev; do
         src="$base/claims/$kind/src/main.rt"
         if [[ $kind == dev ]]; then src="$base/dev/src/lib.rt"; fi
         if [[ $kind == minimum ]]; then src="$base/linked/helps/src/lib.rt"; fi

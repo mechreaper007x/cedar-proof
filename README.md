@@ -81,7 +81,20 @@ RT
 
 The root can also call `helps::at_most(x,10)` directly. Only public functions in previously supplied modules are visible across files. Verification includes unused functions. Only reachable dependency helpers enter the generated C, with internal linkage. CI exercises a three-file chain against all 65,536 pairs of byte inputs.
 
-The last root declaration provides `cedar_call`. Earlier root declarations use `cedar_fn_N`, where N is the zero-based function index across all files. A function without an ensures clause needs an explicit safety attribute and is counted separately. The compiler enumerates the full domain and refuses larger functions. Exit 1 means invalid, unsupported or vacuous. Exit 2 reports a counterexample. The evaluator and code generator are separate from the AnTT core checker. They do not establish equivalence to upstream semantics.
+The last root declaration provides `cedar_call`. Earlier root declarations use `cedar_fn_N`, where N is the zero-based function index across all files. A function without an `ensures` or `spec` clause needs an explicit safety attribute and is counted separately.
+
+Explicit scalar contracts support the following restricted form.
+
+```text
+fn inc(x: u8) -> u8
+    spec { λ run. total (λ _ _. panics_only_if ⊥)
+           (λ _ x. x < 255) run (λ _ x result. result ≡ x + 1) }
+{ x + 1 }
+```
+
+The first lambda argument in each predicate ignores the call context. Subsequent input names must match the declaration in order. The effect predicate takes anonymous arguments. Cedar also accepts `partial` with `any_effects` and still needs a return value for each admissible input to build the call table. A possible arithmetic panic in that case is reported as unsupported. Other effect policies and general lambda expressions remain outside the fragment.
+
+The compiler enumerates the full domain and refuses larger functions. Exit 1 means invalid, unsupported or vacuous. Exit 2 reports a counterexample. The evaluator and code generator are separate from the AnTT core checker. They do not establish equivalence to upstream semantics.
 
 Generated cedar_call takes a writable byte array of the declared length and a distinct return slot. It returns zero on invalid calls and checks the precondition before committing mutations. CI compiles both implementations, exercises every dispatch input and admissible repeat call, and checks four mutated programs plus byte overflow.
 
@@ -89,7 +102,7 @@ programs.tsv inventories individual upstream test files without linking crates. 
 
 ## End-to-end checks
 
-The generated code uses straight-line statements, branches and local state instead of output tables. On success it commits updates to writable slots. It cannot certify the JavaScript service or its concurrency model. The upstream.sh checks build two original main functions, at_most and the two-function prover/dev example with both native compilers. For at_most, the comparison covers all 65,536 byte pairs. The claims/never_panics example provides a safety claim only.
+The generated code uses straight-line statements, branches and local state instead of output tables. On success it commits updates to writable slots. It cannot certify the JavaScript service or its concurrency model. The upstream.sh checks build four original main functions including claims/total_spec and claims/partial_spec, at_most and the two-function prover/dev example with both native compilers. For at_most, the comparison covers all 65,536 byte pairs. The claims/never_panics example provides a safety claim only.
 
 A finite compiler refusal exits with status 1. The survey distinguishes unsupported features, resource limits, errors in the finite fragment and unclassified parser failures. A counterexample exits with status 2. CI checks that refusals and counterexamples leave the generated C file empty.
 

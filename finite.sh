@@ -21,6 +21,17 @@ link_failure() {
     fi
 }
 test_links() {
+    local total='fn inc(x: u8) -> u8 spec { λ run. total (λ _ _. panics_only_if ⊥) (λ _ x. x < 255) run (λ _ x result. result ≡ x + 1) }'
+    local partial='fn sample() -> u8 spec { λ run. partial (λ _. any_effects) (λ _. ⊤) run (λ _ result. result ≡ 3) }'
+    printf '%s\n' "$total { x + 1 }" | ./finite
+    link_failure 'postcondition' 2 "$total { x }"
+    link_failure 'postcondition' 2 "$partial { 2 }"
+    link_failure 'partial spec may panic' 1 "$partial { 255 + 1 }"
+    link_failure 'overflow' 2 "$total { x + 2 }"
+    link_failure 'total effect policy' 1 "${total/⊥/⊤} { x + 1 }"
+    link_failure 'partial effect policy' 1 "${partial/any_effects/unknown} { 3 }"
+    link_failure 'unsatisfiable precondition' 1 "${partial/⊤/⊥} { 3 }"
+    link_failure 'unknown parameter' 1 "${partial/result ≡/other ≡} { 3 }"
     # The caller is shorter than its dependency. Any inherited suffix
     # would make the parser continue past the end of this function.
     printf '%s\n' '#[total] fn f() -> u8 { lib::plus(1) }' |

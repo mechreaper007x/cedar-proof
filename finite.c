@@ -22,7 +22,7 @@ typedef struct {
     Param args[PARAMS];
     Type output;
     int arity,requires,ensures,code;
-    bool exported;
+    bool exported,partial;
     int module;
     uint32_t calls;
     int last_caller;  /* zero for an unused function, callers have higher indices */
@@ -81,7 +81,7 @@ static void next(void) {
         p+=strcspn(p,"\n");
     }
     char *start=p;
-    const char *ops[]={"::","->","==","<=",">=","+=","-=","&&","||","≡","≤","≥","→","×",NULL};
+    const char *ops[]={"::","->","==","<=",">=","+=","-=","&&","||","≡","≤","≥","→","×","λ","⊤","⊥",NULL};
     if(!*p) { tok[0]=0; return; }
     if(isalnum((unsigned char)*p)||*p=='_') {
         do ++p; while(isalnum((unsigned char)*p)||*p=='_');
@@ -369,6 +369,42 @@ static int clause(enum Mode m) {
     need("}");
     return x;
 }
+/* Explicit specs bind the call context first, then the scalar inputs.
+   Match binders positionally so no free name can leak in through lookup. */
+static void spec_lambda(bool effects) {
+    need("("); need("λ"); need("_");
+    for(int i=0;i<nargs;i++) need(effects ? "_" : params[i].name);
+}
+static int spec_predicate(enum Mode phase) {
+    spec_lambda(false);
+    if(phase==POST) need("result");
+    need(".");
+    int v;
+    if(take("⊤")) v=make(NUM,PROP,1,0,0);
+    else if(take("⊥")) v=make(NUM,PROP,0,0,0);
+    else v=expr(phase,1);
+    expect(v,PROP);
+    need(")");
+    return v;
+}
+static void explicit_spec(Function *fn) {
+    for(int i=0;i<nargs;i++)
+        if(params[i].mut || params[i].shared || !strcmp(params[i].name,"run"))
+            unsupported("explicit spec needs scalar inputs distinct from run");
+    need("{"); need("λ"); need("run"); need(".");
+    fn->partial=take("partial");
+    if(!fn->partial && !take("total")) unsupported("spec modality");
+    spec_lambda(true);
+    if(!take(".")) unsupported("effect binders");
+    if(fn->partial) {
+        if(!take("any_effects")) unsupported("partial effect policy");
+    } else if(!take("panics_only_if") || !take("⊥")) unsupported("total effect policy");
+    need(")");
+    pre=spec_predicate(PRE);
+    need("run");
+    post=spec_predicate(POST);
+    need("}");
+}
 static bool safety_only,module_safety;
 static void parse_function(void) {
     if(nfunctions==MAX_FUNCTIONS) exhausted("function limit");
@@ -418,7 +454,8 @@ static void parse_function(void) {
     need("->");
     result=scalar();
     if(take("requires")) pre=clause(PRE);
-    if(take("ensures")) post=clause(POST);
+    if(!pre && take("spec")) explicit_spec(fn);
+    else if(take("ensures")) post=clause(POST);
     else {
         if(!explicit_safety) unsupported("no supported specification");
         safety_only=true;
@@ -483,6 +520,12 @@ static void link_module(const char *name,const char *path) {
     parse_file(src);
     if(fclose(src)) die("cannot close module");
 }
+static _Noreturn void panic_case(const char *why) {
+    /* The table requires a return value on every admissible input.
+       A partial contract alone does not promise that. */
+    if(functions[active].partial) unsupported("partial spec may panic");
+    witness(why);
+}
 static int eval(int id,bool spec) {
     Node e=ast[id];
     switch(e.op) {
@@ -530,10 +573,10 @@ static int eval(int id,bool spec) {
     case GT: return a>b;
     case GE: return a>=b;
     case ADD:
-        if(!spec && a+b>255) witness("overflow");
+        if(!spec && a+b>255) panic_case("overflow");
         return a+b;
     case SUB:
-        if(a<b) witness("underflow");
+        if(a<b) panic_case("underflow");
         return a-b;
     default: die("invalid expression");
     }
