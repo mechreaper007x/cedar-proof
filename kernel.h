@@ -1892,15 +1892,17 @@ static unsigned formation_mode(Id x,unsigned env,unsigned d,bool allow_pretype) 
         ctx[env]=saved_ctx;
         return level_join(a,b);
     }
-    Id hx=t[x].k==SYS ? x : head(x,d+1);
-    if(t[hx].k==SYS) {
-        if(!sys_covered(hx,env,d+1)) fail("uncovered system");
+    /* Only an explicit system needs clause-by-clause formation.
+       For applications infer the sort without evaluating the term:
+       a family may be cheap only once a face has been assumed. */
+    if(t[x].k==SYS) {
+        if(!sys_covered(x,env,d+1)) fail("uncovered system");
         unsigned sort=0;
         bool has_sort=false;
         CofCtx saved_cof=cur_cof;
         Id prev_phi[MAX_DNF], prev_ty[MAX_DNF];
         unsigned nprev=0;
-        for(Id cur=hx;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
+        for(Id cur=x;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
             Term pb=t[t[cur].a];
             unsigned cmark=cof_used;
             CofCtx *clauses=cof_alloc(MAX_DNF);
