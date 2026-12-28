@@ -2,6 +2,7 @@
 set -euo pipefail
 ulimit -c 0
 root=upstream/antt/fixtures/surface
+printf 'path\tkind\tline\trule\tdeclaration\tdiagnostic\n' > surface-diagnostics.tsv
 printf 'path\tsuite\texpectation\tnormal_form\tprobe\trule\n' > surface.tsv
 while IFS= read -r -d '' path; do
     rel=${path#"$root/"}
@@ -21,28 +22,29 @@ while IFS= read -r -d '' path; do
     nf=no
     if [[ -f ${path%.antt}.nf ]]; then nf=yes; fi
     probe=unprobed
-    if [[ $suite == reject ]]; then
-        rc=0
-        output=$(timeout 3 ./cedar --diagnostic-tsv --surface --allow-axioms < "$path" 2>&1) || rc=$?
-        case $rc in
-            0) probe=negative-accepted ;;
-            1) probe=negative-refusal ;;
-            124) probe=timeout ;;
-            *) echo "Abnormal exit $rc on $path" >&2; exit 1 ;;
-        esac
-    elif [[ $suite == accept && ( $expectation == accept || $expectation == accept-with-axioms ) ]]; then
+    if [[ $suite == reject || ( $suite == accept && ( $expectation == accept || $expectation == accept-with-axioms ) ) ]]; then
         opts=()
-        if [[ $expectation == accept-with-axioms ]]; then opts+=(--allow-axioms); fi
+        if [[ $suite == reject || $expectation == accept-with-axioms ]]; then opts+=(--allow-axioms); fi
         rc=0
         output=$(timeout 3 ./cedar --diagnostic-tsv --surface "${opts[@]}" < "$path" 2>&1) || rc=$?
         case $rc in
-            0) if [[ $output == *'Conditional on '* ]]; then probe=conditional-core
+            0) if [[ $suite == reject ]]; then probe=negative-accepted
+               elif [[ $output == *'Conditional on '* ]]; then probe=conditional-core
                else probe=closed-core; fi ;;
-            1) while IFS=$'\t' read -r marker kind line name rest; do
-                   if [[ $marker == @cedar ]]; then rule=$name; break; fi
+            1) while IFS=$'\t' read -r marker kind line rule_name decl; do
+                   if [[ $marker == @cedar ]]; then rule=$rule_name; break; fi
                done <<< "$output"
-               if [[ $output == *' limit'* || $output == *'arena exhausted'* ]]; then probe=resource-limit
-               else probe=core-refusal; fi ;;
+               if [[ $rule == - ]]; then echo "Missing diagnostic for $path" >&2; exit 1; fi
+               if [[ $kind == ResourceLimit || $output == *' limit'* || $output == *'arena exhausted'* ]]; then
+                   probe=resource-limit
+               elif [[ $suite == reject ]]; then
+                   probe=negative-refusal
+                   if [[ $kind != Unclassified && ( $header == "-- expect: reject [$kind]" ||
+                       ( -n $decl && $header == "-- expect: reject [$kind] $decl" ) ) ]]; then
+                       probe=negative-match
+                   fi
+               else probe=core-refusal; fi
+               printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$path" "$kind" "$line" "$rule" "$decl" "${output##*$'\n'}" >> surface-diagnostics.tsv ;;
             124) probe=timeout ;;
             *) echo "Abnormal exit $rc in surface probe $path" >&2; exit 1 ;;
         esac
@@ -66,7 +68,8 @@ while IFS= read -r -d '' path; do
 done < <(find "$root" \( -type f -o -type l \) -name '*.antt' -print0 | LC_ALL=C sort -z)
 awk -F '\t' '
     NR==1 {next}
-    NF!=6 || seen[$1]++ {exit 1}
+    NF!=6 || seen[$1]++ || $4=="timeout" || $4=="mismatch" {exit 1}
+    $2=="reject" && $5=="resource-limit" {exit 1}
     {suite[$2]++; result[$5]++}
     END {
         for(k in result) print "Surface probe",k,result[k]
@@ -86,6 +89,7 @@ core/LevelAtTheBound.antt no
 core/SharedRowsUnderFailedAttempts.antt no
 cubical/DeadCodomain.antt no
 cubical/DeadSystemWithFaces.antt no
+cubical/FacesOfAClosedSystemAreComparedWhereNothingIsBound.antt no
 cubical/TheIntervalSolvesAnImplicitTypeTwin.antt no
 hits/InfinitaryFace.antt match
 signatures/Parametrized.antt match

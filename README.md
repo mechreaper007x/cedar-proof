@@ -33,6 +33,12 @@ Successful checks emit an `@stats` row. The metrics.tsv artifact records retaine
 
 The term arena reserves 4,194,304 slots. Each slot uses 12 bytes including the tag, scope bound, display hint and two 32-bit payloads. This layout reserves 48 MiB instead of the earlier 60 MiB with separate metadata arrays. The [instrumented corpus](https://github.com/mechreaper007x/cedar-proof/actions/runs/52351641343) recorded a high of 2,293,576 simultaneous slots in CoeCompositeCofibrationVariableTube, which allocated 4,876,304 terms over the check. These figures exclude the stack, auxiliary tables and the rest of the toolchain.
 
+### Surface definitions and diagnostic coverage
+
+An unmarked definition is abstract. A line such as `unfolding a b` between the signature and the first clause opens those definitions for the body. Their dependencies are included transitively. A fresh context prevents that permission from reaching later declarations. An `abbrev` without dependencies is transparent. One with dependencies unfolds only where its dependencies are available. The internal limit is 256 abstract symbols.
+
+The [first scoped unfolding run](https://github.com/mechreaper007x/cedar-proof/actions/runs/52356453327) checked 9 of 877 positive surface probes. All three available normal forms for those nine matched. For negative probes, `negative-match` requires the requested diagnostic category and any named declaration. Other refusals remain unconfirmed. See surface-diagnostics.tsv for the failing rule and source line. A resource failure on a negative input fails the job.
+
 ### Experimental surface clauses
 
 Run `./cedar --surface --nf sum` with this example on standard input.
