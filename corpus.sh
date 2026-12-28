@@ -64,9 +64,14 @@ while IFS= read -r -d '' path; do
                         *": box annotation mismatch [$target]"|*": vin annotation mismatch [$target]" )
                             result=matched-annotation-error ;;
                     esac ;;
+                '-- expect: reject [ExpectedDimension] '*)
+                    case "$message" in
+                        *": expected dimension [$target]"|*": cofibration variable used as a term [$target]" )
+                            result=matched-dimension-error ;;
+                    esac ;;
                 '-- expect: reject [ExpectedCofibration] '*)
                     case "$message" in
-                        *": expected cofibration [$target]" )
+                        *": expected cofibration [$target]"|*": cofibration used as a term [$target]" )
                             result=matched-cofibration-error ;;
                     esac ;;
                 '-- expect: reject [ExpectedRecord] '*)
@@ -148,9 +153,9 @@ while IFS= read -r -d '' path; do
                 '-- expect: reject [ExpectedDataType] '*)
                     if [[ $message == *": expected data type [$target]" || $message == *": expected indexed data type [$target]" ]]; then result=matched-data-error; fi ;;
                 '-- expect: reject [ExpectedType] '*)
-                    if [[ $message == *": expected a type or pretype [$target]" ]]; then result=matched-formation-error; fi ;;
+                    if [[ $message == *": expected a type or pretype [$target]" || $message == *": system sort mismatch [$target]" ]]; then result=matched-formation-error; fi ;;
                 '-- expect: reject [ExpectedPath] '*)
-                    if [[ $message == *": expected path [$target]" || $message == *": expected path type [$target]" ]]; then result=matched-path-error; fi ;;
+                    if [[ $message == *": expected path [$target]" || $message == *": expected path type [$target]" || $message == *": wrong dimension count [$target]" ]]; then result=matched-path-error; fi ;;
                 '-- expect: reject [UnboundName] '*)
                     if [[ $message == *": unknown name [$target]" ]]; then result=matched-name-error; fi ;;
             esac ;;

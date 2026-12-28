@@ -2180,3 +2180,10 @@ matched-type-error	upstream/antt/fixtures/reject/core/TwoFieldsThatNameADimensio
 matched-type-error	upstream/antt/fixtures/reject/core/TwoEqualFieldsAtOtherArguments.core.antt
 matched-type-error	upstream/antt/fixtures/reject/core/TwoFieldsDifferAtTheSecondArgument.core.antt
 matched-type-error	upstream/antt/fixtures/reject/evaluation/ALongComputationThatAnIgnoredArgumentBegan.core.antt
+matched-formation-error	upstream/antt/fixtures/reject/cubical/SystemOfTypesOneSort.core.antt
+matched-formation-error	upstream/antt/fixtures/reject/cubical/SystemOfTypesWhoseDisjointFacesDifferInSort.core.antt
+matched-boundary-error	upstream/antt/fixtures/reject/cubical/SystemOfTypesUniverses.core.antt
+matched-path-error	upstream/antt/fixtures/reject/cubical/DimensionAbstractionOfTooFewDimensions.core.antt
+matched-dimension-error	upstream/antt/fixtures/reject/hits/DeadTubeInFieldTypeLive.core.antt
+matched-dimension-error	upstream/antt/fixtures/reject/cubical/ACofibrationVariableWhereATermIsWanted.core.antt
+matched-cofibration-error	upstream/antt/fixtures/reject/cubical/ACofibrationWhereATermIsWanted.core.antt

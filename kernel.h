@@ -2012,17 +2012,19 @@ static unsigned formation_mode(Id x,unsigned env,unsigned d,bool allow_pretype) 
                 unsigned s=formation_mode(pb.b,env,d+1,allow_pretype);
                 if(!allow_pretype && s==LARGE) fail("expected a type");
                 if(!has_sort) { sort=s; has_sort=true; }
-                else if(sort!=s) fail("system sort mismatch");
+                /* A sort disagreement on an overlap violates boundary
+                   agreement. Disjoint components must still share a sort. */
                 for(unsigned pj=0;pj<nprev;pj++) {
                     unsigned omark=cof_used;
                     CofCtx *ov=cof_alloc(MAX_DNF);
                     unsigned no=cof_dnf(&clauses[ci],prev_phi[pj],env,ov,MAX_DNF,d+1);
                     for(unsigned oi=0;oi<no;oi++) {
                         cur_cof=ov[oi];
-                        if(!equal_type(prev_ty[pj],pb.b,env,d+1)) fail("system type mismatch");
+                        if(sort!=s || !equal_type(prev_ty[pj],pb.b,env,d+1)) fail("system type mismatch");
                     }
                     cof_used=omark;
                 }
+                if(sort!=s) fail("system sort mismatch");
             }
             cof_used=cmark;
             cur_cof=saved_cof;
@@ -2454,6 +2456,8 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                serve as an element of a universe or an ordinary term. */
             if(t[actual].k==PRETYPE) fail("pretype used as a term");
             if(t[x].k==SYM) fail("cofibration symbol used as a term");
+            if(t[actual].k==COF_TYPE && t[x].k==VAR) fail("cofibration variable used as a term");
+            if(t[x].k>=COF_TOP && t[x].k<=COF_OR) fail("cofibration used as a term");
             fail(plain_constructor ? "expected data type" : "type mismatch");
         }
     }

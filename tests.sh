@@ -85,6 +85,14 @@ wrong = ⟨_⟩ next b
 ANTT
 ) || rc=$?
 [[ $rc == 1 && $msg == *'path boundary mismatch [wrong]' ]]
+./cedar < upstream/antt/fixtures/accept/cubical/SystemOfTypes.core.antt
+./cedar < upstream/antt/fixtures/accept/cubical/ACofibrationVariableWhereATermIsWantedTwin.core.antt
+./cedar < upstream/antt/fixtures/accept/cubical/ACofibrationWhereATermIsWantedTwin.core.antt
+kernel_diagnostic cubical/SystemOfTypesUniverses 'system type mismatch'
+kernel_diagnostic cubical/SystemOfTypesOneSort 'system sort mismatch'
+kernel_diagnostic cubical/SystemOfTypesWhoseDisjointFacesDifferInSort 'system sort mismatch' t
+kernel_diagnostic cubical/ACofibrationVariableWhereATermIsWanted 'cofibration variable used as a term'
+kernel_diagnostic cubical/ACofibrationWhereATermIsWanted 'cofibration used as a term'
 kernel_diagnostic universe/BoxExtraSide 'box annotation mismatch'
 kernel_diagnostic universe/VinAnnotationOtherEquiv 'vin annotation mismatch'
 # Run both sides of the face-sensitive examples under each compiler and sanitizers.
