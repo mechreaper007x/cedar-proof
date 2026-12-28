@@ -6,6 +6,32 @@ expect_refusal() {
     test ! -s refused.c
     [[ $message == "$kind:"* ]]
 }
+# A linked helper's precondition is checked in every reachable caller.
+cat > partial.rt <<'RT'
+fn hidden() -> u8 ensures { result ≡ 1 } { 1 }
+pub fn plus(x: u8) -> u8 requires { x < 255 } ensures { result ≡ x + 1 } { x + hidden() }
+RT
+link_failure() {
+    local expected=$1 code=$2 source=$3 message rc=0
+    shift 3
+    message=$(printf '%s\n' "$source" | ./finite --emit-c "$@" 2>&1 > refused.c) || rc=$?
+    test "$rc" = "$code"
+    test ! -s refused.c
+    [[ $message == *"$expected"* ]]
+}
+test_links() {
+    local caller='#[total] fn run(x: u8) -> u8 { lib::plus(x) }'
+    link_failure 'module not linked' 1 "$caller"
+    link_failure 'callee precondition' 2 "$caller" --link lib partial.rt
+    link_failure 'private function' 1 '#[total] fn run() -> u8 { lib::hidden() }' --link lib partial.rt
+    link_failure 'unknown module function' 1 'use lib::missing;' --link lib partial.rt
+    link_failure 'duplicate module' 1 "$caller" --link lib partial.rt --link lib partial.rt
+    link_failure 'duplicate import' 1 'use a::plus; use b::plus;' --link a partial.rt --link b partial.rt
+    link_failure 'unknown parameter' 1 '#[total] fn run() -> u8 { plus(0) }' --link lib partial.rt
+    link_failure 'no supported specification' 1 'fn run() -> u8 { 0 }' --link lib chain.rt
+    link_failure 'postcondition' 2 '#[total] fn run() -> u8 { 0 }' --link bad broken.rt
+}
+printf '%s\n' 'pub fn bad() -> u8 ensures { result ≡ 1 } { 0 }' > broken.rt
 # Mixed input radices, nested calls and a partial helper returning 255.
 cp examples/calls.rt calls.rt
 # Three consecutive tables, with two needed simultaneously. The first
@@ -59,6 +85,7 @@ int main(void) {
 C
 for cc in gcc clang; do
     "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic finite.c -o finite
+    test_links
     usage=$(./finite < chain.rt 2>&1)
     [[ "$usage" == *'peak call table bytes: 262144'* ]]
     ./finite --emit-c < calls.rt > calls.c
@@ -102,6 +129,7 @@ printf '%s\n' 'fn inc(x: u8) -> u8 ensures { result ≡ x + 1 } { x + 1 }' | ./f
 test "$rc" = 2
 printf '%s\n' 'fn inc(x: u8) -> u8 requires { x < 255 } ensures { result ≡ x + 1 } { x + 1 }' | ./finite
 clang -std=c17 -fsanitize=address,undefined -fno-sanitize-recover=all finite.c -o finite
+test_links
 ./finite < chain.rt
 for sample in calls snapshot; do
     ./finite --emit-c < "$sample.rt" > "$sample.c"

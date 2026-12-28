@@ -57,7 +57,7 @@ static void lower(int id) {
 static void emit_function(int index) {
     select_function(index);
     if(index+1==nfunctions) fputs("int cedar_call",stdout);
-    else printf("int cedar_fn_%d",index);
+    else printf("%sint cedar_fn_%d",index<first_local ? "static " : "",index);
     puts("(uint8_t *slots, size_t len, uint8_t *ret) {");
     printf(" if(!ret || !slots || len!=%d) return 0;\n",nargs);
     printf(" int state[%d]={0}, v[%d]={0};\n (void)state;\n",PARAMS,size+1);
@@ -79,6 +79,12 @@ static void emit_function(int index) {
 }
 static void emit(void) {
     puts("#include <stdint.h>\n#include <stddef.h>");
-    for(int i=0;i<nfunctions;i++) emit_function(i);
+    /* Only root functions have an external ABI. Walk the backwards
+       edges once to include exactly their linked dependencies. */
+    uint32_t needed=0;
+    for(int i=nfunctions-1;i>=0;i--)
+        if(i>=first_local || (needed & (UINT32_C(1)<<i))) needed|=functions[i].calls;
+    for(int i=0;i<nfunctions;i++)
+        if(i>=first_local || (needed & (UINT32_C(1)<<i))) emit_function(i);
     if(fflush(stdout)||ferror(stdout)) die("write failed");
 }

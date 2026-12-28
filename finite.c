@@ -22,6 +22,9 @@ typedef struct {
     Param args[PARAMS];
     Type output;
     int arity,requires,ensures,code;
+    bool exported;
+    int module;
+    uint32_t calls;
     int last_caller;  /* zero for an unused function, callers have higher indices */
     unsigned states;
     /* Zero means excluded by the precondition, otherwise value + 1. */
@@ -29,6 +32,11 @@ typedef struct {
 } Function;
 static Function functions[MAX_FUNCTIONS];
 static int nfunctions,active;
+/* Each file has its own unqualified names and safety defaults. Modules
+   are supplied in dependency order and never discovered from source. */
+static const char *module_names[MAX_FUNCTIONS];
+static int current_module,first_local;
+static bool imported[MAX_FUNCTIONS];
 static size_t live_bytes,peak_bytes;
 static Param *params;
 static int call_args[MAX_TERMS][PARAMS];
@@ -72,7 +80,7 @@ static void next(void) {
         p+=strcspn(p,"\n");
     }
     char *start=p;
-    const char *ops[]={"->","==","<=",">=","+=","-=","&&","||","≡","≤","≥","→","×",NULL};
+    const char *ops[]={"::","->","==","<=",">=","+=","-=","&&","||","≡","≤","≥","→","×",NULL};
     if(!*p) { tok[0]=0; return; }
     if(isalnum((unsigned char)*p)||*p=='_') {
         do ++p; while(isalnum((unsigned char)*p)||*p=='_');
@@ -135,6 +143,32 @@ static int binary(Op op,int a,int b,bool spec) {
 enum Mode { CODE, PRE, POST };
 static int expr(enum Mode m,int min);
 static int block(void);
+/* Leave the function token current so calls and use declarations
+   share the same visibility check. */
+static int qualified_function(void) {
+    int module=0;
+    for(int i=1;i<current_module;i++) if(is(module_names[i])) module=i;
+    if(!module) unsupported("module not linked");
+    next();
+    need("::");
+    ident();
+    for(int i=0;i<first_local;i++) {
+        if(functions[i].module!=module || !is(functions[i].name)) continue;
+        if(!functions[i].exported) invalid("private function");
+        return i;
+    }
+    invalid("unknown module function");
+}
+static bool qualified_name(void) {
+    if(!isalpha((unsigned char)tok[0])) return false;
+    char name[sizeof tok],*saved=p;
+    strcpy(name,tok);
+    next();
+    bool qualified=is("::");
+    p=saved;
+    strcpy(tok,name);
+    return qualified;
+}
 static int call_expr(int index) {
     Function *fn=&functions[index];
     int args[PARAMS]={0}, height=1;
@@ -149,6 +183,7 @@ static int call_expr(int index) {
     }
     need(")");
     if(height>MAX_DEPTH) exhausted("call expression depth");
+    functions[nfunctions].calls |= UINT32_C(1)<<index;
     fn->last_caller=nfunctions;
     int id=make(CALL,fn->output,index,0,0);
     ast[id].depth=height;
@@ -180,6 +215,7 @@ static int primary(enum Mode m) {
     }
     if(m==POST && take("result")) return make(RET,result,0,0,0);
     if(m==CODE) {
+        if(qualified_name()) return call_expr(qualified_function());
         int init=local_init();
         if(init) {
             next();
@@ -188,7 +224,7 @@ static int primary(enum Mode m) {
         bool shadowed=false;
         for(int i=0;i<nargs;i++) if(is(params[i].name)) shadowed=true;
         if(!shadowed) for(int i=0;i<nfunctions;i++)
-            if(is(functions[i].name)) return call_expr(i);
+            if((i>=first_local || imported[i]) && is(functions[i].name)) return call_expr(i);
     }
     bool deref=m==CODE && take("*");
     int i=lookup();
@@ -291,7 +327,7 @@ static void parse_function(void) {
     while(take("#")) {
         bool module=take("!");
         need("[");
-        if(module && nfunctions) invalid("late module attribute");
+        if(module && nfunctions!=first_local) invalid("late module attribute");
         if(take("total") || take("never_panics")) {
             explicit_safety=true;
             if(module) module_safety=true;
@@ -299,7 +335,8 @@ static void parse_function(void) {
         else if(module || !take("inline")) unsupported("unsupported attribute");
         need("]");
     }
-    take("pub");
+    fn->module=current_module;
+    fn->exported=take("pub");
     if(is("use") || is("trait") || is("mod") || is("const") || is("struct") ||
        is("macro_rules") || is("ghost") || is("unsafe") || is("asm") ||
        is("enum") || is("impl") || is("type") || is("extern"))
@@ -307,7 +344,7 @@ static void parse_function(void) {
     need("fn");
     ident();
     for(int i=0;i<nfunctions;i++)
-        if(is(functions[i].name)) invalid("duplicate function");
+        if((i>=first_local || imported[i]) && is(functions[i].name)) invalid("duplicate function");
     strcpy(fn->name,tok);
     next();
     if(is("<")) unsupported("generic function");
@@ -347,12 +384,36 @@ static void parse_function(void) {
     fn->code=body;
     ++nfunctions;
 }
-static void parse(void) {
-    size_t n=fread(input,1,sizeof input,stdin);
-    if(ferror(stdin)||n==sizeof input||memchr(input,0,n)) die("invalid input length");
+static void parse_file(FILE *src) {
+    size_t n=fread(input,1,sizeof input,src);
+    if(ferror(src)||n==sizeof input||memchr(input,0,n)) die("invalid input length");
+    first_local=nfunctions;
+    memset(imported,0,sizeof imported);
+    module_safety=false;
     p=input;
     next();
+    while(take("use")) {
+        int target=qualified_function();
+        for(int i=0;i<first_local;i++)
+            if(imported[i] && is(functions[i].name)) invalid("duplicate import");
+        imported[target]=true;
+        next();
+        need(";");
+    }
     do parse_function(); while(tok[0]);
+}
+static void link_module(const char *name,const char *path) {
+    if(current_module>=MAX_FUNCTIONS-1) exhausted("module limit");
+    if(!isalpha((unsigned char)*name) || strlen(name)>=sizeof tok) invalid("module name");
+    for(const char *s=name;*s;s++)
+        if(!isalnum((unsigned char)*s) && *s!='_') invalid("module name");
+    for(int i=1;i<=current_module;i++)
+        if(!strcmp(name,module_names[i])) invalid("duplicate module");
+    module_names[++current_module]=name;
+    FILE *src=fopen(path,"rb");
+    if(!src) die("cannot open module");
+    parse_file(src);
+    if(fclose(src)) die("cannot close module");
 }
 static int eval(int id,bool spec) {
     Node e=ast[id];
@@ -434,8 +495,16 @@ static void verify(int index) {
 }
 #include "lower.h"
 int main(int argc,char **argv) {
-    if(argc>2 || (argc==2 && strcmp(argv[1],"--emit-c"))) die("usage: finite [--emit-c]");
-    parse();
+    bool emit_c=false;
+    for(int i=1;i<argc;i++) {
+        if(!strcmp(argv[i],"--emit-c") && !emit_c) emit_c=true;
+        else if(!strcmp(argv[i],"--link") && i+2<argc) {
+            link_module(argv[i+1],argv[i+2]);
+            i+=2;
+        } else die("usage: finite [--emit-c] [--link NAME FILE]...");
+    }
+    ++current_module;
+    parse_file(stdin);
     for(int i=0;i<nfunctions;i++) {
         verify(i);
         /* Source-order calls form a DAG. Only direct callers use the
@@ -451,6 +520,6 @@ int main(int argc,char **argv) {
     if(live_bytes) die("call table lifetime");
     if(nfunctions>1) fprintf(stderr,"peak call table bytes: %zu\n",peak_bytes);
     if(safety_only) fprintf(stderr,"safety only: at least one function lacks a functional postcondition\n");
-    if(argc==2) emit();
+    if(emit_c) emit();
     return 0;
 }

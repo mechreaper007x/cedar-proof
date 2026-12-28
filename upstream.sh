@@ -1,5 +1,15 @@
 set -euo pipefail
 base=upstream/rattle/tests/prover
+# Link a real upstream helper through a private wrapper. Both files
+# declare at_most, so an accidental flat namespace would fail here.
+cat > bridge.rt <<'RT'
+fn at_most(x: u8, y: u8) -> u8 ensures { result ≤ y } { helps::at_most(x,y) }
+pub fn bound(x: u8, y: u8) -> u8 ensures { result ≤ y } { at_most(x,y) }
+RT
+cat > linked.rt <<'RT'
+use bridge::bound;
+fn main(a: u8, b: u8) -> u8 ensures { result ≤ a × result ≤ b } { bound(a,b) }
+RT
 for cc in gcc clang; do
     "$cc" -std=c17 -Wall -Wextra -Werror -pedantic -O2 finite.c -o finite
     for kind in total never_panics minimum dev; do
@@ -10,6 +20,9 @@ for cc in gcc clang; do
         "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic "$kind.c" upstream_oracle.c -o compare
         ./compare "$kind"
     done
+    ./finite --link helps "$base/linked/helps/src/lib.rt" --link bridge bridge.rt --emit-c < linked.rt > linked.c
+    "$cc" -std=c17 -O2 -Wall -Wextra -Werror -pedantic linked.c upstream_oracle.c -o compare
+    ./compare minimum
 done
 rc=0
 printf '%s\n' '#![never_panics]' 'fn main() -> u8 { 255 + 1 }' | ./finite || rc=$?
