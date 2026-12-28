@@ -135,7 +135,7 @@ while IFS= read -r -d '' path; do
                             result=matched-inference-error ;;
                     esac ;;
                 '-- expect: reject [IndexMismatch] '*)
-                    if [[ $message == *": constructor index mismatch [$target]" ]]; then result=matched-index-error; fi ;;
+                    if [[ $message == *": constructor index mismatch [$target]" || $message == *": tcoe index arity mismatch [$target]" ]]; then result=matched-index-error; fi ;;
                 '-- expect: reject [TypeMismatch] '*)
                     if [[ $message == *": type mismatch [$target]" ]]; then result=matched-type-error; fi ;;
                 '-- expect: reject [BoundaryMismatch] '*)

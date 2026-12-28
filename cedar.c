@@ -1021,19 +1021,20 @@ int main(int argc,char **argv) {
         if(take("data")) { more=datatype(); continue; }
         if(take("record")) { more=record_decl(); continue; }
         if(take("symbol")) {
-            Name sname;
-            sym_name(sname);
-            for(unsigned i=0;i<sym_count;i++) if(!strcmp(sym_names[i],sname)) fail("duplicate definition");
-            for(unsigned i=0;i<count;i++) if(!strcmp(names[i],sname)) fail("duplicate definition");
             if(sym_count>=MAX_SYMS) fail("symbol limit");
             unsigned id=sym_count;
+            char *sname=sym_names[id];
+            sym_name(sname);
+            checking=sname;
+            for(unsigned i=0;i<sym_count;i++) if(!strcmp(sym_names[i],sname)) fail("duplicate definition");
+            for(unsigned i=0;i<count;i++) if(!strcmp(names[i],sname)) fail("duplicate definition");
             Id bound=node(COF_TOP,0,0);
             if(take("≤")) {
                 bound=cof_expr(0,0);
                 if(!is_seal_cof(bound)) fail("invalid seal");
             }
             if(tok[0]) fail("extra signature input");
-            strcpy(sym_names[id],sname);
+            /* Publish only after checking the bound against earlier symbols. */
             sym_closure[id][id>>6] |= (1ULL<<(id&63));
             add_sym_bound(id,bound);
             ++sym_count;

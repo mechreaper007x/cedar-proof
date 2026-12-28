@@ -2517,7 +2517,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
             if(t[cur].k!=ENDS || ni>=FIELDS) fail("index limit");
             e_in[ni++]=t[cur].a;
         }
-        if(ni!=sd->nindex) fail("index mismatch");
+        if(ni!=sd->nindex) fail("tcoe index arity mismatch");
         for(unsigned j=0;j<sd->nparam;j++) {
             ps_r[j]=instantiate(pargs[j],rs.a);
             ps_s[j]=instantiate(pargs[j],rs.b);

@@ -37,7 +37,7 @@ test "$rc" = 1
 kernel_diagnostic() {
   local rc=0 output
   output=$(./cedar < "upstream/antt/fixtures/reject/$1.core.antt" 2>&1) || rc=$?
-  [[ $rc == 1 && $output == *": $2 [bad]" ]]
+  [[ $rc == 1 && $output == *": $2 [${3:-bad}]" ]]
 }
 ./cedar < upstream/antt/fixtures/accept/cubical/ProofLambdaAgainstAFunctionOnTermsTwin.core.antt
 kernel_diagnostic cubical/ProofLambdaAgainstAFunctionOnTerms 'wrong binder sort'
@@ -47,6 +47,11 @@ kernel_diagnostic universe/ABoxWhoseEndsMeetAtAnotherType 'type mismatch'
 kernel_diagnostic universe/ABoxAtACompositeTypeOfOtherEnds 'expected composite type'
 kernel_diagnostic universe/AVinAtAnEndAgainstAVType 'expected V type'
 kernel_diagnostic universe/AVinAtAnEndAgainstNoVType 'type mismatch'
+kernel_diagnostic sealed/ABoundThatIsFalse 'invalid seal' υc
+kernel_diagnostic sealed/ABoundWithADisjunction 'invalid seal' υc
+kernel_diagnostic sealed/ASymbolDeclaredTwice 'duplicate definition' υa
+kernel_diagnostic indexed-families/TcoeIndexArity 'tcoe index arity mismatch'
+kernel_diagnostic indexed-families/TcoeWithAnIndexTooMany 'tcoe index arity mismatch'
 kernel_diagnostic universe/BoxExtraSide 'box annotation mismatch'
 kernel_diagnostic universe/VinAnnotationOtherEquiv 'vin annotation mismatch'
 # Run both sides of the face-sensitive examples under each compiler and sanitizers.
