@@ -32,6 +32,17 @@ test "$rc" = 1
 ./cedar < upstream/antt/fixtures/accept/evaluation/AClosureOverHundredsOfVariablesKeepsEachTwin.core.antt
 ./cedar < upstream/antt/fixtures/accept/evaluation/ALongComparisonDiffersAtItsEndTwin.core.antt
 ./cedar < upstream/antt/fixtures/accept/evaluation/AWideClosureIsMadeWhileItsVariablesAre.core.antt
+# Check the exact origin of each error. Payload failures must still
+# use their ordinary diagnostics after the annotation check succeeds.
+kernel_diagnostic() {
+  local rc=0 output
+  output=$(./cedar < "upstream/antt/fixtures/reject/$1.core.antt" 2>&1) || rc=$?
+  [[ $rc == 1 && $output == *": $2 [bad]" ]]
+}
+./cedar < upstream/antt/fixtures/accept/cubical/ProofLambdaAgainstAFunctionOnTermsTwin.core.antt
+kernel_diagnostic cubical/ProofLambdaAgainstAFunctionOnTerms 'wrong binder sort'
+kernel_diagnostic universe/BoxExtraSide 'box annotation mismatch'
+kernel_diagnostic universe/VinAnnotationOtherEquiv 'vin annotation mismatch'
 # Run both sides of the face-sensitive examples under each compiler and sanitizers.
 for stem in BoxesDifferUnderTheSecondClauseOfASide AnEquationOutlivesItsDimensionAtACoercion; do
   ./cedar < "upstream/antt/fixtures/accept/universe/${stem}Twin.core.antt"

@@ -2097,3 +2097,17 @@ matched-type-error	upstream/antt/fixtures/reject/hits/RecursiveFaceAtWrongIndex.
 matched-type-error	upstream/antt/fixtures/reject/hits/TheFirstConstructorsBoundaryIsTyped.core.antt
 matched-type-error	upstream/antt/fixtures/reject/indexed-families/IndexIllTyped.core.antt
 matched-unknown-field-error	upstream/antt/fixtures/reject/theory/P3AProjectionThatTheTypeHasNot.core.antt
+matched-annotation-error	upstream/antt/fixtures/reject/universe/BoxSidesEndpointsNotACover.core.antt
+matched-annotation-error	upstream/antt/fixtures/reject/universe/ABoxAtACompositeTypeOfOtherData.core.antt
+matched-annotation-error	upstream/antt/fixtures/reject/universe/BoxExtraSide.core.antt
+matched-annotation-error	upstream/antt/fixtures/reject/universe/ABoxAgainstADefinitionThatIsACompositeTypeAtItsEnds.core.antt
+matched-annotation-error	upstream/antt/fixtures/reject/universe/ABoxOfWhichAFaceHoldsAgainstACompositeTypeAtItsEnds.core.antt
+matched-annotation-error	upstream/antt/fixtures/reject/universe/BoxTubeAnnotationOtherLine.core.antt
+matched-annotation-error	upstream/antt/fixtures/reject/universe/VinAnnotationOtherEquiv.core.antt
+matched-annotation-error	upstream/antt/fixtures/reject/universe/BoxMissingSide.core.antt
+matched-function-error	upstream/antt/fixtures/reject/theory/J4ATermBinderWhereACofibrationIsBound.core.antt
+matched-function-error	upstream/antt/fixtures/reject/cubical/TermBinderAtTheInterval.core.antt
+matched-function-error	upstream/antt/fixtures/reject/cubical/ProofLambdaAgainstAFunctionOnTerms.core.antt
+matched-function-error	upstream/antt/fixtures/reject/cubical/ALambdaOverADimensionAtAFunctionType.core.antt
+matched-function-error	upstream/antt/fixtures/reject/cubical/LambdaAgainstAFunctionOnProofs.core.antt
+matched-function-error	upstream/antt/fixtures/reject/cubical/ALambdaOverACofibrationAtAFunctionType.core.antt

@@ -52,8 +52,13 @@ while IFS= read -r -d '' path; do
                     esac ;;
                 '-- expect: reject [ExpectedFunction] '*)
                     case "$message" in
-                        *": expected function type [$target]" )
+                        *": expected function type [$target]"|*": wrong binder sort [$target]" )
                             result=matched-function-error ;;
+                    esac ;;
+                '-- expect: reject [AnnotationMismatch] '*)
+                    case "$message" in
+                        *": box annotation mismatch [$target]"|*": vin annotation mismatch [$target]" )
+                            result=matched-annotation-error ;;
                     esac ;;
                 '-- expect: reject [ExpectedCofibration] '*)
                     case "$message" in

@@ -2186,7 +2186,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         Id r=ra.a, A=ra.b, B=b_eu.a, ev=e_uv.a, u=uv.a, v=uv.b;
         Id Vin=make_vtype(r,A,B,ev);
         (void)universe(Vin,env,d+1);
-        if(!equal_type(Vin,V,env,d+1)) fail("type mismatch");
+        if(!equal_type(Vin,V,env,d+1)) fail("vin annotation mismatch");
         check(v,B,env,d+1);
         unsigned cmark=cof_used;
         CofCtx saved_cof=cur_cof;
@@ -2217,7 +2217,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         }
         Id F_box=make_hcom(rs.a,rs.b,node(U,lvl,0),hsys,A);
         (void)universe(F_box,env,d+1);
-        if(!equal_type(F_box,F,env,d+1)) fail("type mismatch");
+        if(!equal_type(F_box,F,env,d+1)) fail("box annotation mismatch");
         check(u0,A,env,d+1);
         CofCtx saved_cof=cur_cof;
         Id prev_phi[MAX_DNF], prev_u[MAX_DNF];
