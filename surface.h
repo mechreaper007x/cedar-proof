@@ -100,7 +100,9 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g) {
             if(n>=DEPTH) fail("clause depth limit");
             if(t[rest].k!=PI || dom_sort(t[rest].a)!=DOM_TERM)
                 fail("expected ordinary clause argument");
+            bool implicit=take("{");
             pattern_variable(n);
+            if(implicit) need("}");
             ++n;
             rest=t[rest].b;
         }
@@ -147,8 +149,10 @@ static Id surface_clause(Id expected) {
         if(sort!=DOM_PROOF && is("=")) break;
         if(n>=DEPTH) fail("parameter limit");
         domains[n]=p.a;
+        bool implicit=take("{");
         if(sort==DOM_PROOF) local[n][0]=0;
         else pattern_variable(n);
+        if(implicit) need("}");
         ++n;
         expected=p.b;
     }

@@ -41,6 +41,13 @@ nat_cases() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' 'abbrev dbl : N → N' "$@"
 }
 [[ $(nat_cases 'dbl (s n) = s (s (dbl n))' 'dbl z = z' 'abbrev two : N' 'two = dbl (s z)' | ./cedar --surface --nf two) == 's (s z)' ]]
+implicit_surface() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'pub abbrev ident : {A : Type 0} → A → A' 'ident {A} x = x' \
+        'pub abbrev applyId : {A : Type 0} → (A → A) → A → A' 'applyId {A} f x = f {A} x' \
+        'pub abbrev answer : N' 'answer = applyId {N} ident (s z)'
+}
+[[ $(implicit_surface | ./cedar --surface --nf answer) == 's z' ]]
 surface_add() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'abbrev add : N → N → N' 'add z y = y' "$@"

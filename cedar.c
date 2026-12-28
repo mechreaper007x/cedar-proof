@@ -791,16 +791,34 @@ static Id level_args(Id head) {
 }
 static bool looks_like_level_args(void) {
     char *p=pos;
+    bool saw=false;
     while(*p==' ') ++p;
     if(*p=='}') return false;
-    unsigned depth=0;
-    while(*p && !(*p=='}' && depth==0)) {
-        if(*p=='(' || *p=='{' || *p=='[') ++depth;
-        else if(*p==')' || *p=='}' || *p==']') { if(depth) --depth; }
-        else if((*p==':' || *p==';') && depth==0) return false;
-        ++p;
+    while(*p && *p!='}') {
+        if(*p==' ') { ++p; continue; }
+        if(isdigit((unsigned char)*p)) {
+            saw=true;
+            do { ++p; } while(isdigit((unsigned char)*p));
+            continue;
+        }
+        if(strchr("()+,",*p)) { ++p; continue; }
+        if(*p=='+') { ++p; continue; }
+        if(!strncmp(p,"⊔",3)) { p+=3; continue; }
+        char *q=p;
+        while(*q && *q!=' ' && *q!='}' && *q!='(' && *q!=')' && *q!='+' && *q!=',') {
+            if(!strncmp(q,"⊔",3)) break;
+            ++q;
+        }
+        if(q==p) return false;
+        size_t n=(size_t)(q-p);
+        bool level=false;
+        for(unsigned i=0;i<lvlcount;i++)
+            if(strlen(lvlname[i])==n && !memcmp(lvlname[i],p,n)) { level=true; break; }
+        if(!level) return false;
+        saw=true;
+        p=q;
     }
-    return true;
+    return saw && *p=='}';
 }
 static Id spine(unsigned env,unsigned d) {
     bool paren=is("(");
@@ -812,8 +830,14 @@ static Id spine(unsigned env,unsigned d) {
         if(!allow_levels || t[root].k==PROJ) parse_error("levels require a name");
         x=level_args(x);
     }
-    while(is("(") || is("{") || is("0") || is("1") || is("*") || is("⊤") || is("⊥") || (identifier() && !is("in")) || (is("[") && t[root].k!=SORT && t[root].k!=U)) {
-        Id arg=is("[") ? v_arg(env,d+1) : atom(env,d+1);
+    while(is("(") || (is("{") && (!surface || !looks_like_level_args())) || is("0") || is("1") || is("*") || is("⊤") || is("⊥") || (identifier() && !is("in")) || (is("[") && t[root].k!=SORT && t[root].k!=U)) {
+        Id arg;
+        if(is("[")) arg=v_arg(env,d+1);
+        else if(surface && is("{")) {
+            next();
+            arg=expr(env,d+1);
+            need("}");
+        } else arg=atom(env,d+1);
         if(t[arg].k==CTOR && !data[t[arg].b].ndim && data[t[arg].b].fields) fail("constructor arity");
         x=app(x,arg);
         args++;
@@ -962,7 +986,9 @@ static Id expr(unsigned env,unsigned d) {
         }
         return body;
     }
-    if(is("(") && !named_component(false)) {
+    if(is("{") || (is("(") && !named_component(false))) {
+        bool implicit=take("{");
+        if(!implicit) need("(");
         char *saved=pos;
         next();
         unsigned width=0;
@@ -973,7 +999,7 @@ static Id expr(unsigned env,unsigned d) {
         if(width && take(":")) {
             if(width>=DEPTH-env) fail("parameter group limit");
             Id domain=expr(env,d+1);
-            need(")");
+            need(implicit ? "}" : ")");
             char *after=pos;
             Name token;
             strcpy(token,tok);
@@ -1008,7 +1034,7 @@ static Id expr(unsigned env,unsigned d) {
             return body;
         }
         pos=saved;
-        strcpy(tok,"(");
+        strcpy(tok,implicit ? "{" : "(");
     }
     Name binder;
     Id x=component(env,d,binder);
