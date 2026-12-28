@@ -37,10 +37,7 @@ static Id wrap_sort_levels_group(Id x,MutualGroup *g,unsigned d) {
     if(g->nlevel && t[x].k==SORT) {
         for(unsigned j=0;j<g->nsorts;j++) {
             if(t[x].b==g->sorts[j]) {
-                Id chain=0;
-                for(unsigned i=g->nlevel;i--;)
-                    chain=node(ENDS,node(LEVEL,level_var(g->levelatom[i]),0),chain);
-                return node(LAPPLY,x,chain);
+                return at_group_levels(x,g);
             }
         }
     }
@@ -560,6 +557,7 @@ static bool datatype(void) {
         }
         if(take("[")) {
             if(!c->ndim) fail("boundary on point constructor");
+            result=wrap_sort_levels_group(result,g,0);
             unsigned env=nparam+c->fields;
             Id *btail=&boundary;
             Id prev_phi[MAX_DNF], prev_m[MAX_DNF];

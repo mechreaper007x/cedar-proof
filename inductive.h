@@ -278,6 +278,14 @@ static Id bdry_dep(Id m,Data *c,MutualGroup *g,unsigned nparam,unsigned nterm,un
     if(e.k==LAM) return node(LAM,e.a,bdry_dep(e.b,c,g,nparam,nterm,previous,env_under+1,d+1));
     return lift_ctor_under(m,c,g,nterm,previous,2,env_under);
 }
+/* Level lists are stored last argument first, as in level_args. */
+static Id at_group_levels(Id head,MutualGroup *g) {
+    if(!g->nlevel) return head;
+    Id chain=0;
+    for(unsigned i=0;i<g->nlevel;i++)
+        chain=node(ENDS,node(LEVEL,level_var(g->levelatom[i]),0),chain);
+    return node(LAPPLY,head,chain);
+}
 static Id branch_group(MutualGroup *g,unsigned ci) {
     Id ctor=globals[g->ctors[ci]];
     Data *c=&data[g->ctors[ci]];
@@ -313,7 +321,7 @@ static Id branch_group(MutualGroup *g,unsigned ci) {
         Id mot_line=var((M-1-owner_pos)+previous+slots+ndim);
         for(unsigned m=0;m<nindex;m++)
             mot_line=app(mot_line,lift_ctor_under(rargs[nparam+m],c,g,total,previous,2,ndim));
-        Id cval=ctor;
+        Id cval=at_group_levels(ctor,g);
         for(unsigned p=0;p<nparam;p++) cval=app(cval,var(slots+previous+M+nparam-1-p+ndim));
         for(unsigned f=0;f<total;f++)
             cval=app(cval,var(ndim+slots-1-(f+rec_before_group(c,g,f))));
@@ -379,13 +387,7 @@ static Id eliminator(Id sort,unsigned level) {
     Id result=var((M-1-tpos)+B+nindex+1);
     for(unsigned m=0;m<nindex;m++) result=app(result,var(nindex-m));
     result=app(result,var(0));
-    Id scrutBase=sort;
-    if(g->nlevel) {
-        Id chain=0;
-        for(unsigned i=g->nlevel;i--;)
-            chain=node(ENDS,node(LEVEL,level_var(g->levelatom[i]),0),chain);
-        scrutBase=node(LAPPLY,sort,chain);
-    }
+    Id scrutBase=at_group_levels(sort,g);
     {
         unsigned above=nparam+M+B+nindex;
         Id scrutDom=scrutBase;
@@ -401,13 +403,7 @@ static Id eliminator(Id sort,unsigned level) {
         unsigned sp=j-1;
         Id ssort=globals[g->sorts[sp]];
         Data *sj=&data[g->sorts[sp]];
-        Id sBase=ssort;
-        if(g->nlevel) {
-            Id chain=0;
-            for(unsigned i=g->nlevel;i--;)
-                chain=node(ENDS,node(LEVEL,level_var(g->levelatom[i]),0),chain);
-            sBase=node(LAPPLY,ssort,chain);
-        }
+        Id sBase=at_group_levels(ssort,g);
         Id mt=node(U,level,0);
         unsigned above=nparam+sp+sj->nindex;
         Id sDom=sBase;
@@ -565,6 +561,7 @@ static Id reduce_case(Id x,unsigned d) {
         args[arity++]=t[v].b;
         v=t[v].a;
     }
+    if(t[v].k==LAPPLY) v=t[v].a;
     if(t[v].k!=CTOR) return x;
     unsigned ci=B;
     for(unsigned j=0;j<B;j++) if(g->ctors[j]==t[v].b) { ci=j; break; }
@@ -608,7 +605,12 @@ static Id reduce_case(Id x,unsigned d) {
             Id dhead;
             appl_args(target,dargs,2*FIELDS,&dhead,NULL);
             for(unsigned m=0;m<ts->nindex;m++) {
-                Id idx=subst_params_fields_under(dargs[s->nparam+m],i,eargs,s->nparam,fargs,k);
+                Id index=dargs[s->nparam+m];
+                if(g->nlevel) {
+                    if(!got_levels) { extract_elim_levels(t[base].a,s,g,lvls,&motive_lvl); got_levels=true; }
+                    index=subst_levels(index,g->levelatom,lvls,g->nlevel,d+1);
+                }
+                Id idx=subst_params_fields_under(index,i,eargs,s->nparam,fargs,k);
                 ih=app(ih,idx);
             }
             Id recapp=k ? walk(arg,0,false,k,0) : arg;

@@ -1857,3 +1857,6 @@ positive-verdict-only	upstream/antt/fixtures/accept/universe/CoeCompositeOwnFace
 positive-verdict-only	upstream/antt/fixtures/accept/universe/CoversAndCofibrationVariables.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/universe/StuckProjectionsWhoseDataAgreeOnlyUnderTheFace.core.antt
 positive-verdict-only	upstream/antt/fixtures/accept/universe/VArgumentsUnderFaceOnly.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/TypeOfAStuckCoeMetAsAHypothesisTwin.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/TypeOfAStuckCoercionAndComposition.core.antt
+positive-verdict-only	upstream/antt/fixtures/accept/cubical/TypeOfAStuckVariableFollowsTheContext.core.antt

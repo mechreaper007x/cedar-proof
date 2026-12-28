@@ -587,3 +587,17 @@ left = λ A a b (i : 𝕀) T p. λ [i = 0]. ⟨_⟩ a
 EOF
 reject 'bad : (A : Type 0) (a b : A) (i : 𝕀) (T : Sub (Type 0) [i = 0 ↦ Path A a b]) (p : out_s T)
   → [i = 0] → Path A (p @ 0) b' 'bad = λ A a b (i : 𝕀) T p. λ [i = 0]. ⟨_⟩ b'
+
+# The expected family in a face must carry both levels, in declaration order.
+level_face() {
+    cat <<EOF
+data Loop {u v} (A : Type u) (B : Type v) : Type (u ⊔ v) where
+  base : Loop A B
+  edge : (i : 𝕀) → Loop A B [i = 0 ↦ base]
+  next : (j : 𝕀) → Loop A B [j = 0 ↦ edge {$1} A B j]
+EOF
+}
+level_face 'u, v' | ./cedar
+rc=0
+level_face 'v, u' | ./cedar || rc=$?
+test "$rc" = 1
