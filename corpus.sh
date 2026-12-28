@@ -15,6 +15,66 @@ while IFS= read -r -d '' path; do
             header=$(head -n1 "$path")
             target=${header#*] }
             case "$header" in
+                '-- expect: reject [LevelArity] '*)
+                    case "$message" in
+                        *": level argument arity [$target]"|*": eliminator level arity [$target]" )
+                            result=matched-level-arity-error ;;
+                    esac ;;
+                '-- expect: reject [LevelTooLarge] '*)
+                    case "$message" in
+                        *": universe limit [$target]" )
+                            result=matched-level-size-error ;;
+                    esac ;;
+                '-- expect: reject [MetaInKernel] '*)
+                    case "$message" in
+                        *": metavariable in core [$target]" )
+                            result=matched-meta-error ;;
+                    esac ;;
+                '-- expect: reject [UnknownField] '*)
+                    case "$message" in
+                        *": unknown field [$target]" )
+                            result=matched-unknown-field-error ;;
+                    esac ;;
+                '-- expect: reject [InvalidRecordType] '*)
+                    case "$message" in
+                        *": duplicate label [$target]" )
+                            result=matched-record-type-error ;;
+                    esac ;;
+                '-- expect: reject [FieldMismatch] '*)
+                    case "$message" in
+                        *": wrong field [$target]"|*": incomplete record [$target]" )
+                            result=matched-field-error ;;
+                    esac ;;
+                '-- expect: reject [AmbiguousName] '*)
+                    case "$message" in
+                        *": ambiguous name [$target]" )
+                            result=matched-ambiguous-name-error ;;
+                    esac ;;
+                '-- expect: reject [ExpectedFunction] '*)
+                    case "$message" in
+                        *": expected function type [$target]" )
+                            result=matched-function-error ;;
+                    esac ;;
+                '-- expect: reject [ExpectedCofibration] '*)
+                    case "$message" in
+                        *": expected cofibration [$target]" )
+                            result=matched-cofibration-error ;;
+                    esac ;;
+                '-- expect: reject [ExpectedRecord] '*)
+                    case "$message" in
+                        *": expected record [$target]"|*": expected record type [$target]" )
+                            result=matched-record-error ;;
+                    esac ;;
+                '-- expect: reject [ConstructorArity] '*)
+                    case "$message" in
+                        *": boundary constructor arity [$target]" )
+                            result=matched-constructor-arity-error ;;
+                    esac ;;
+                '-- expect: reject [NotStrictlyPositive] '*)
+                    case "$message" in
+                        *": field mentions its own sort [$target]"|*": external field mentions recursive field [$target]" )
+                            result=matched-positivity-error ;;
+                    esac ;;
                 '-- expect: reject [IllSorted] '*)
                     case "$message" in
                         *": pretype used as field type [$target]"|*": pretype used as index type [$target]"|\
@@ -29,11 +89,21 @@ while IFS= read -r -d '' path; do
                     esac ;;
                 '-- expect: reject [ExtBoundaryScope] '*)
                     case "$message" in
-                        *": extension face mentions ambient dimension [$target]"|\
+                        *": extension face mentions non-dimension [$target]"|*": extension face mentions ambient dimension [$target]"|\
                         *": unsatisfiable extension face [$target]") result=matched-extension-scope-error ;;
                     esac ;;
                 '-- expect: reject [InvalidSignature] '*)
                     case "$message" in
+                        *": duplicate parameter name [$target]"|\
+                        *": duplicate record name [$target]"|\
+                        *": duplicate boundary face [$target]"|\
+                        *": boundary hcom parameter mismatch [$target]"|\
+                        *": boundary fcoe parameter mismatch [$target]"|\
+                        *": invalid boundary hcom sort [$target]"|\
+                        *": invalid boundary tube face [$target]"|\
+                        *": boundary constructor parameter mismatch [$target]"|\
+                        *": boundary external term mentions recursive field [$target]"|\
+                        *": external variable used as boundary term [$target]"|\
                         *": field universe too large [$target]"|\
                         *": index universe too large [$target]"|\
                         *": boundary external term mentions sort [$target]"|\
@@ -65,11 +135,11 @@ while IFS= read -r -d '' path; do
                             result=matched-boundary-error ;;
                     esac ;;
                 '-- expect: reject [ExpectedDataType] '*)
-                    if [[ $message == *": expected data type [$target]" ]]; then result=matched-data-error; fi ;;
+                    if [[ $message == *": expected data type [$target]" || $message == *": expected indexed data type [$target]" ]]; then result=matched-data-error; fi ;;
                 '-- expect: reject [ExpectedType] '*)
                     if [[ $message == *": expected a type or pretype [$target]" ]]; then result=matched-formation-error; fi ;;
                 '-- expect: reject [ExpectedPath] '*)
-                    if [[ $message == *": expected path [$target]" ]]; then result=matched-path-error; fi ;;
+                    if [[ $message == *": expected path [$target]" || $message == *": expected path type [$target]" ]]; then result=matched-path-error; fi ;;
                 '-- expect: reject [UnboundName] '*)
                     if [[ $message == *": unknown name [$target]" ]]; then result=matched-name-error; fi ;;
             esac ;;

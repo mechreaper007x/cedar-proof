@@ -480,7 +480,7 @@ static bool datatype(void) {
         if(g->nctors>=CASES) fail("constructor limit");
         if(count==DEFINITIONS) fail("definition limit");
         name(names[count]);
-        checking=names[count];
+        checking=g->nsorts==1 ? names[g->sorts[0]] : names[count];
         for(unsigned j=0;j<g->nctors;j++)
             if(!strcmp(names[g->ctors[j]],names[count])) fail("duplicate definition");
         need(":");
@@ -492,6 +492,7 @@ static bool datatype(void) {
         CofCtx ctor_saved_cof=cur_cof;
         Id type=expr(nparam,0);
         const char *owner=signature_owner(type,g);
+        checking=owner;
         Id boundary=0;
         Id result=type;
         bool seen_dim=false;
@@ -533,7 +534,6 @@ static bool datatype(void) {
                         fail("external field mentions recursive field");
                     unsigned lv=formation(doms[i],nparam+f+i,0);
                     if(lv==LARGE || !level_leq(lv,level)) {
-                        checking=owner;
                         fail(lv==LARGE ? "pretype used as field type" : "field universe too large");
                     }
                     ctx[nparam+f+i]=doms[i];
@@ -567,7 +567,6 @@ static bool datatype(void) {
                     fail("external field mentions recursive field");
                 unsigned lv=formation(field,nparam+f,0);
                 if(lv==LARGE || !level_leq(lv,level)) {
-                    checking=owner;
                     fail(lv==LARGE ? "pretype used as field type" : "field universe too large");
                 }
             }
@@ -589,7 +588,6 @@ static bool datatype(void) {
                     need("↦");
                     Id mk=expr(env,0);
                     check_cof(phi,env,0);
-                    checking=owner;
                     check_face_eq(phi,c->ndim,prev_phi,nprev);
                     {
                         unsigned nterm=c->fields-c->ndim;
@@ -600,7 +598,6 @@ static bool datatype(void) {
                         check_boundary_term(mk,result,c,g,nparam,nterm,c->ndim,bad_rec,nbad_rec,0,(BoundaryScope){{0}},0);
                     }
                     if(mentions_ctor_from(mk,g,g->nctors,0)) fail("boundary mentions later constructor");
-                    checking=names[count];
                     unsigned cmark=cof_used;
                     CofCtx bsaved=cur_cof;
                     CofCtx *clauses=cof_alloc(MAX_DNF);

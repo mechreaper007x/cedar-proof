@@ -64,6 +64,7 @@ static void next(void) {
     } else if(isdigit((unsigned char)*pos)) {
         do { ++pos; } while(isdigit((unsigned char)*pos) || letter(*pos));
     } else if(strchr("():=.{};@[]|+,*",*pos)) ++pos;
+    else if(*pos=='?') fail("metavariable in core");
     else fail("unsupported token");
     size_t n=(size_t)(pos-start);
     if(n>=sizeof tok) fail("token too long");
