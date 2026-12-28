@@ -43,7 +43,7 @@ nat_cases() {
 [[ $(nat_cases 'dbl (s n) = s (s (dbl n))' 'dbl z = z' 'abbrev two : N' 'two = dbl (s z)' | ./cedar --surface --nf two) == 's (s z)' ]]
 implicit_surface() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
-        'pub abbrev ident : {A : Type 0} → A → A' 'ident {A} x = x' \
+        'pub abbrev ident : {A : Type 0} → A → A' 'ident {A = T} x = x' \
         'pub abbrev applyId : {A : Type 0} → (A → A) → A → A' 'applyId {A} f x = f x' \
         'pub abbrev answer : N' 'answer = applyId {N} (ident {N}) (s z)'
 }
@@ -52,6 +52,7 @@ implicit_output=$(implicit_surface | ./cedar --diagnostic-tsv --surface --nf ans
     exit 1
 }
 [[ $implicit_output == *'s z'* ]]
+if printf '%s\n' 'abbrev ident : {A : Type 0} → A → A' 'ident {B = T} x = x' | ./cedar --surface 2>/dev/null; then exit 1; fi
 infix_surface() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'infixl 6 ◌+◌ ◌++◌' 'infixr 7 ◌*◌' \

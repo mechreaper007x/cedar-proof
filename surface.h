@@ -52,6 +52,26 @@ static void pattern_variable(unsigned n) {
     for(unsigned i=0;i<n;i++)
         if(!strcmp(local[i],local[n])) fail("duplicate pattern variable");
 }
+static void surface_pattern(Id expected,unsigned n,bool implicit) {
+    if(implicit && identifier()) {
+        char *saved=pos;
+        Name first;
+        strcpy(first,tok);
+        next();
+        bool assignment=take("=");
+        pos=saved;
+        strcpy(tok,first);
+        if(assignment) {
+            Name label_name;
+            name(label_name);
+            if(!t[expected].hint || t[expected].hint-1>=label_count ||
+               strcmp(labels[t[expected].hint-1],label_name))
+                fail("implicit argument name mismatch");
+            need("=");
+        }
+    }
+    pattern_variable(n);
+}
 
 /* Split on a monomorphic inductive argument. Every branch is a closed
    method, with an extra induction hypothesis after each recursive field.
@@ -159,7 +179,7 @@ static Id surface_clause(Id expected) {
         domains[n]=p.a;
         bool implicit=take("{");
         if(sort==DOM_PROOF) local[n][0]=0;
-        else pattern_variable(n);
+        else surface_pattern(expected,n,implicit);
         if(implicit) need("}");
         if(surface_infix_lhs && sort==DOM_TERM && !implicit && visible++==0) {
             int op=surface_fixity_for_name(names[count]);
