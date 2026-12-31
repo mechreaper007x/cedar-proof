@@ -35,7 +35,7 @@ The term arena reserves 4,194,304 slots. Each slot uses 12 bytes including the t
 
 ### Surface definitions and diagnostic coverage
 
-An unmarked definition is abstract. A line such as `unfolding a b` between the signature and the first clause opens those definitions for the body. Their dependencies are included transitively. A fresh context prevents that permission from reaching later declarations. An `abbrev` without dependencies is transparent. One with dependencies unfolds only where its dependencies are available. The internal limit is 256 abstract symbols.
+An unmarked definition is abstract. A line such as `unfolding a b` between the signature and the first clause opens those definitions for the body. Their dependencies are included transitively. A fresh context prevents that permission from reaching later declarations. An `abbrev` without dependencies is transparent. One with dependencies unfolds only where its dependencies are available. The internal limit is 256 abstract symbols. Once the entire module passes, `--surface --nf` unfolds all checked definitions for display. This happens after proof checking.
 
 The [bounded surface run](https://github.com/mechreaper007x/cedar-proof/actions/runs/53023530818) checked 12 of 877 positive surface fixtures successfully. All four available normal forms matched. Cedar refused all 707 negative fixtures and matched the expected category and declaration for 5 of them. The other 702 reasons remain unconfirmed. No probe hit a resource limit. The complete job peaked at 316,858,368 bytes including compilation. CI fails if any probed surface input hits a resource limit. See the surface diagnostics artifact for the failing rule and line of each refusal.
 

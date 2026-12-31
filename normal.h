@@ -746,9 +746,13 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
 static void print_nf(const char *key) {
     fuel=STEP_LIMIT;
     cof_init(&cur_cof,0);
+    /* Display runs after the last judgment. Surface normal forms
+       compute through abstract definitions, including the target. */
+    if(surface) for(unsigned j=0;j<sym_count;j++) cof_assume_sym(&cur_cof,j);
     for(unsigned i=0;i<count;i++) {
         if(strcmp(names[i],key)) continue;
-        if(t[globals[i]].k!=GLOBAL) fail("normalization requires a definition");
+        if(t[globals[i]].k!=GLOBAL && !(surface && t[globals[i]].k==SEALED))
+            fail("normalization requires a definition");
         Id id=head(globals[i],0);
         Id ty=t[globals[i]].a;
         unsigned env=0;

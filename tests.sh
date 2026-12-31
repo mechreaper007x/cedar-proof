@@ -144,7 +144,9 @@ done
 opaque_bit() {
     printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' 'a : Bit' 'a = on' "$@"
 }
-[[ $(opaque_bit 'abbrev copy : Bit' 'copy = a' | ./cedar --surface --nf copy) == a ]]
+[[ $(opaque_bit 'abbrev copy : Bit' 'copy = a' | ./cedar --surface --nf copy) == on ]]
+[[ $(opaque_bit | ./cedar --surface --nf a) == on ]]
+if opaque_bit 'bad : Path Bit a on' 'bad = ⟨_⟩ on' | ./cedar --surface --nf a 2>/dev/null; then exit 1; fi
 opaque_bit 'b : Path Bit a on' 'unfolding a' 'b = ⟨_⟩ on' \
     'c : Path Bit a on' 'unfolding b' 'c = ⟨_⟩ on' | ./cedar --surface
 rc=0

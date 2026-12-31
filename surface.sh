@@ -98,6 +98,8 @@ cubical/DeadSystemWithFaces.antt no
 cubical/FacesOfAClosedSystemAreComparedWhereNothingIsBound.antt no
 cubical/TheIntervalSolvesAnImplicitTypeTwin.antt no
 hits/InfinitaryFace.antt match
+opaque/ANameThatUnfoldsEverywhereIsIdleOnALine.antt no
+opaque/ANormalFormUnfoldsWhatIsAbstract.antt match
 signatures/Parametrized.antt match
 BASELINE
 while read -r source; do
