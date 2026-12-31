@@ -62,6 +62,14 @@ implicit_data() {
 implicit_data 'abbrev same : Eq {N} z z' 'same = rf' | ./cedar --surface
 if implicit_data 'abbrev wrong : Eq {N} z (s z)' 'wrong = rf' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if implicit_data | ./cedar 2>/dev/null; then exit 1; fi
+surface_paths() {
+    printf '%s\n' 'data Bit : Type 0 where' '  on off : Bit' \
+        'abbrev Paths : (A : Type 0) → A → A → Type 0' \
+        'Paths A a b = (i : 𝕀) → A [ i = 1 ↦ b | i = 0 ↦ a ]' "$@"
+}
+surface_paths 'abbrev ok : Paths Bit on on' 'ok = ⟨i⟩ on' | ./cedar --surface
+if surface_paths 'abbrev bad : Paths Bit on off' 'bad = ⟨i⟩ on' | ./cedar --surface 2>/dev/null; then exit 1; fi
+surface_reject 'data Bit : Type 0 where' '  on : Bit' 'abbrev bad : Type 0' 'bad = (i : 𝕀) → Bit [ i = 0 ↦ on | i = 0 ↦ on ]'
 infix_surface() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'infixl 6 ◌+◌ ◌++◌' 'infixr 7 ◌*◌' \

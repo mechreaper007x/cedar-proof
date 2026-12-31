@@ -914,6 +914,35 @@ static Id insert_uniform(Id x,Data *sort,unsigned *args,unsigned env) {
     }
     return x;
 }
+/* An endpoint list belongs to the enclosing dimension binder.
+   Leave ordinary system arguments and constructor boundaries alone. */
+static unsigned path_env;
+static bool path_faces(unsigned env) {
+    if(!env || env!=path_env || !is("[")) return false;
+    char *saved=pos;
+    next();
+    bool matches=is(local[env-1]);
+    if(matches) { next(); matches=is("="); }
+    pos=saved;
+    strcpy(tok,"[");
+    return matches;
+}
+static Id surface_path(Id family,unsigned env,unsigned d) {
+    Id ends[2]={0};
+    need("[");
+    do {
+        need(local[env-1]);
+        need("=");
+        if(!is("0") && !is("1")) parse_error("expected path endpoint");
+        unsigned side=number();
+        if(ends[side]) parse_error("duplicate path endpoint");
+        need("↦");
+        Id value=expr(env,d+1);
+        ends[side]=instantiate(value,node(POINT,side,0));
+    } while(take("|"));
+    need("]");
+    return node(PATH,family,node(ENDS,ends[0],ends[1]));
+}
 static Id spine(unsigned env,unsigned d) {
     bool paren=is("(");
     bool allow_levels=!paren;
@@ -928,7 +957,7 @@ static Id spine(unsigned env,unsigned d) {
         ? &data[t[root].b] : NULL;
     x=insert_uniform(x,sort,&args,env);
     while(!(surface && declared_infix_token(tok)) &&
-          (is("(") || (is("{") && (!surface || !looks_like_level_args())) || is("0") || is("1") || is("*") || is("⊤") || is("⊥") || (identifier() && !is("in")) || (is("[") && t[root].k!=SORT && t[root].k!=U))) {
+          (is("(") || (is("{") && (!surface || !looks_like_level_args())) || is("0") || is("1") || is("*") || is("⊤") || is("⊥") || (identifier() && !is("in")) || (is("[") && !path_faces(env) && t[root].k!=SORT && t[root].k!=U))) {
         Id arg;
         if(is("[")) arg=v_arg(env,d+1);
         else if(surface && is("{")) {
@@ -1164,7 +1193,13 @@ static Id expr(unsigned env,unsigned d) {
                     strcpy(tok,braces ? "{" : "(");
                 }
             }
+            unsigned outer_path=path_env;
+            bool dimension=surface && !implicit && width==1 && t[domain].k==INTERVAL &&
+                local[env][0] && (!group_count || groups[group_count-1].complete);
+            if(dimension) path_env=env+1;
             Id body=expr(env+width,d+1);
+            path_env=outer_path;
+            if(dimension && is("[")) return surface_path(body,env+1,d);
             while(width) {
                 --width;
                 Id p=pi(width ? walk(domain,0,false,width,0) : domain,body);
