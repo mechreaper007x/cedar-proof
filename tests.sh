@@ -61,6 +61,20 @@ omitted_surface() {
 }
 [[ $(omitted_surface | ./cedar --surface --nf out) == 'z' ]]
 surface_reject 'abbrev explicit : (A : Type 0) → A → A' 'explicit {A} x = x'
+mutual_surface() {
+    printf '%s\n' 'mutual' '  data Even : Type 0 where' '    base : Even' \
+        '    stepE : Odd → Even' '  data Odd : Type 0 where' '    stepO : Even → Odd' "$@"
+}
+[[ $(mutual_surface 'abbrev two : Even' 'two = stepE (stepO base)' | ./cedar --surface --nf two) == 'stepE (stepO base)' ]]
+mutual_surface 'mutual' '  data Tree (A : Type 0) : Type 0 where' \
+    '    tree : Forest A → Tree A' '  data Forest (A : Type 0) : Type 0 where' \
+    '    empty : Forest A' '    more : Tree A → Forest A' | ./cedar --surface
+surface_reject 'mutual' '  data A : Type 0 where' '    a : B' '  data B : Type 0 where'
+surface_reject 'mutual' '  data A (X : Type 0) : Type 0 where' '  data B (X : Type 1) : Type 0 where'
+surface_reject 'mutual' '  data A : Type 0 where' '    bad : (B → A) → A' '  data B : Type 0 where'
+rc=0
+after_block=$(mutual_surface 'abbrev broken : Unknown' | ./cedar --surface 2>&1) || rc=$?
+[[ $rc == 1 && $after_block == *'line 7:'* ]]
 implicit_data() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'data Eq {A : Type 0} (x : A) : A → Type 0 where' '  rf : Eq x x' \

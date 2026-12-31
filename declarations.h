@@ -697,6 +697,8 @@ static bool datatype(void) {
             for(unsigned si=0;si<g->nsorts;si++)
                 if(rhead==globals[g->sorts[si]]) { owner_pos=si; break; }
             if(owner_pos>=g->nsorts) fail_at("Parse",__func__,line,snames[0],"wrong constructor result");
+            if(declared_owner!=MAX_GROUP_SORTS && declared_owner!=owner_pos)
+                parse_error("constructor belongs to another mutual sort");
             Data *os=&data[g->sorts[owner_pos]];
             unsigned f=c->fields;
             if(rn!=nparam+os->nindex) parse_error("wrong constructor result");

@@ -103,9 +103,100 @@ static bool ends_where(size_t n) {
     while(n && buf[n-1]==' ') --n;
     return n>5 && buf[n-6]==' ' && !memcmp(buf+n-5,"where",5);
 }
+/* Buffer a surface block until all sort headers are known. Replay
+   constructors in source order with their declared sort and line. */
+static char block_text[LINE],block_header[LINE],block_params[LINE];
+static unsigned block_line[CASES],block_sort[CASES],block_count,block_next;
+static size_t block_offset;
+static unsigned declared_owner=MAX_GROUP_SORTS;
+static void mutual_data_block(void) {
+    unsigned sorts=0;
+    size_t indent=0,field_indent=0,bytes=0;
+    block_count=block_next=0;
+    block_offset=0;
+    block_header[0]=0;
+    while(read_source() && pending[0]==' ') {
+        line=physical;
+        size_t lead=strspn(pending," ");
+        if(!indent) indent=lead;
+        if(lead<indent) parse_error("inconsistent mutual indentation");
+        if(lead>indent) {
+            if(field_indent && lead!=field_indent) parse_error("unsupported constructor layout");
+            field_indent=lead;
+            size_t len=strlen(pending+lead)+1;
+            if(block_count>=CASES || len>LINE-bytes) fail("mutual block limit");
+            memcpy(block_text+bytes,pending+lead,len);
+            bytes+=len;
+            block_line[block_count]=physical;
+            block_sort[block_count++]=sorts-1;
+            continue;
+        }
+        if(sorts>=MAX_GROUP_SORTS) fail("mutual sort limit");
+        field_indent=0;
+        strcpy(buf,pending+lead);
+        size_t n=strlen(buf);
+        while(n && buf[n-1]==' ') --n;
+        if(!ends_where(n)) parse_error("expected mutual data header");
+        buf[n-6]=0;
+        pos=buf;
+        next();
+        (void)take("pub");
+        need("data");
+        if(!identifier()) parse_error("expected mutual sort");
+        Name key;
+        strcpy(key,tok);
+        char *params=pos;
+        while(*params==' ') ++params;
+        next();
+        while(is("(") || is("{")) {
+            unsigned nesting=1;
+            next();
+            while(nesting) {
+                if(!tok[0]) parse_error("incomplete mutual parameters");
+                if(is("(") || is("{")) ++nesting;
+                if(is(")") || is("}")) --nesting;
+                next();
+            }
+        }
+        if(!is(":")) parse_error("expected mutual sort type");
+        char *colon=pos-1;
+        *colon=0;
+        if(!sorts) strcpy(block_params,params);
+        else if(strcmp(block_params,params)) fail("mutual parameter lists differ");
+        for(next();tok[0];next())
+            if(is("|") || is("where")) parse_error("unsupported mutual header");
+        size_t used_len=strlen(block_header);
+        int wrote=snprintf(block_header+used_len,LINE-used_len,"%s%s %s: %s",
+            sorts ? " | " : "data ",key,sorts ? "" : block_params,colon+1);
+        if(wrote<0 || (size_t)wrote>=LINE-used_len) fail("mutual header limit");
+        ++sorts;
+    }
+    if(!sorts) parse_error("empty mutual block");
+    if(strlen(block_header)+7>LINE) fail("mutual header limit");
+    strcpy(buf,block_header);
+    strcat(buf," where");
+    line=start;
+    pos=buf;
+    next();
+}
 static bool read_line(void) {
+    declared_owner=MAX_GROUP_SORTS;
+    if(block_next<block_count) {
+        line=start=block_line[block_next];
+        declared_owner=block_sort[block_next++];
+        buf[0]=' ';
+        strcpy(buf+1,block_text+block_offset);
+        block_offset+=strlen(buf);
+        pos=buf;
+        next();
+        return true;
+    }
     if(!pending[0] && !read_source()) return false;
     start=physical;
+    if(surface && !strncmp(pending,"mutual",6) && !pending[6+strspn(pending+6," ")]) {
+        mutual_data_block();
+        return true;
+    }
     strcpy(buf,pending);
     size_t lead=strspn(buf," ");
     bool public_data=!strncmp(buf,"pub data ",9);
