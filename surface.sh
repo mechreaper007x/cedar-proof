@@ -91,6 +91,8 @@ clauses/Plus.antt match
 core/AnOperatorThatTwoTypesShareFirst.antt no
 core/AnOperatorThatTwoTypesShareSecond.antt no
 core/AnUnderscoreInANameMarksNothing.antt match
+core/ALevelsSolutionRenewsTheBudgetOfAttempts.antt no
+core/ASolutionRenewsTheBudgetOfAttempts.antt no
 core/ImplicitSolvedBeforeItsLevel.antt match
 core/ImplicitsAliasedBeforeSolved.antt match
 core/LevelAtTheBound.antt no
@@ -121,6 +123,8 @@ while read -r source; do
     ' surface.tsv
 done <<'REJECTIONS'
 axioms/AnAxiomAtALine.antt
+core/ACaseThatHandsBackAFieldForcesNothing.antt
+core/AnEliminatorIntoATypeWithOneElementForcesNothing.antt
 hits/CornersDisagree.antt
 hits/PathConstructorFaceArity.antt
 signatures/DataAtTheLargestWrittenLevel.antt

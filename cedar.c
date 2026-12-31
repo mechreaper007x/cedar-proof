@@ -997,15 +997,20 @@ static Id operand_type(Id x,unsigned env);
 static Id argument_candidate(Id formal,Id actual,bool level,unsigned target,unsigned d) {
     step(d);
     if(!actual) return 0;
-    Term f=t[formal],a=t[actual];
-    if(!level && f.k==VAR && f.a==target) return actual;
-    if(f.k!=a.k) return 0;
-    if(f.k==APP) {
-        Id left=argument_candidate(f.a,a.a,level,target,d+1);
-        return left ? left : argument_candidate(f.b,a.b,level,target,d+1);
+    /* Unfold aliases at the outer type only. A function inside a
+       parameter need not be injective, even if both calls look alike. */
+    Id fs[FIELDS],as[FIELDS],fh,ah,fl,al;
+    unsigned n=appl_args(head(formal,d+1),fs,FIELDS,&fh,&fl);
+    if(t[fh].k!=SORT && t[fh].k!=RSORT) return 0;
+    if(n!=appl_args(head(actual,d+1),as,FIELDS,&ah,&al) || fh!=ah) return 0;
+    if(level && fl && al && !t[fl].b && !t[al].b && t[t[fl].a].a==target) return al;
+    for(unsigned i=0;i<n;i++) {
+        Term f=t[fs[i]],a=t[as[i]];
+        if(!level && f.k==VAR && f.a==target) return as[i];
+        if(level && f.k==LAPPLY && a.k==LAPPLY && f.a==a.a &&
+           t[f.a].k==SORT && !t[f.b].b && !t[a.b].b && t[t[f.b].a].a==target)
+            return a.b;
     }
-    if(level && f.k==LAPPLY && f.a==a.a && !t[f.b].b && !t[a.b].b &&
-       t[t[f.b].a].a==target) return a.b;
     return 0;
 }
 /* A direct Type l domain determines a single declared level. */
@@ -1156,7 +1161,7 @@ static Id spine(unsigned env,unsigned d) {
             Id value=atom(env,d+1);
             Id formal=t[t[f.a].b].a;
             Id candidate=argument_candidate(formal,operand_type(value,env),false,0,d+1);
-            if(!candidate) fail("cannot resolve blank from next argument");
+            if(!candidate) fail_at("Unsolved",__func__,line,checking,"cannot resolve blank from next argument");
             x=app(app(infer_call_level(x,candidate,env),candidate),value);
             args=2;
             continue;
