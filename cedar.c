@@ -1017,6 +1017,83 @@ static Id higher_call(Id fn,Id callback,Id value,unsigned env) {
     Id call=app(app(infer_call_level(fn,a,env),a),b);
     return app(app(call,callback),value);
 }
+/* For {A [B]} -> (A -> ... -> B) -> A -> B, read the value
+   before elaborating a parenthesized lambda. Every callback input
+   must be the same type and the kernel rechecks the complete call. */
+static Id lambda_call(Id fn,unsigned env,unsigned d) {
+    if(!is("(")) return 0;
+    Term f=t[fn];
+    if(f.k!=GLOBAL && f.k!=PARAM && f.k!=SEALED) return 0;
+    unsigned hidden=implicit_prefix[f.b];
+    if(hidden!=1 && hidden!=2) return 0;
+    Id sig=f.a;
+    for(unsigned j=0;j<hidden;j++) {
+        if(t[t[sig].a].k!=U) return 0;
+        sig=t[sig].b;
+    }
+    if(t[sig].k!=PI) return 0;
+    Id cb=t[sig].a,rest=t[sig].b;
+    if(t[rest].k!=PI || t[t[rest].a].k!=VAR || t[t[rest].a].a!=hidden ||
+       t[t[rest].b].k!=VAR || t[t[rest].b].a!=2) return 0;
+    unsigned width=0;
+    while(t[cb].k==PI) {
+        Term input=t[t[cb].a];
+        if(input.k!=VAR || input.a!=hidden-1+width) return 0;
+        ++width;
+        cb=t[cb].b;
+    }
+    if(!width || t[cb].k!=VAR || t[cb].a!=width) return 0;
+    if(env>=DEPTH || width>=DEPTH-env) fail("callback depth limit");
+    char *open=pos;
+    next();
+    if(!take("λ")) { pos=open; strcpy(tok,"("); return 0; }
+    char *begin=pos;
+    Name first;
+    strcpy(first,tok);
+    unsigned nesting=1;
+    while(nesting) {
+        step(d);
+        if(!tok[0]) parse_error("unfinished callback");
+        if(is("(")) ++nesting;
+        if(is(")")) --nesting;
+        next();
+    }
+    if(!is("(") && (!identifier() || is("in") || declared_infix_token(tok))) {
+        pos=open; strcpy(tok,"("); return 0;
+    }
+    Id value=atom(env,d+1);
+    Id a=operand_type(value,env);
+    if(!a) fail("cannot infer callback input");
+    Name last;
+    strcpy(last,tok);
+    char *end=pos;
+    pos=begin;
+    strcpy(tok,first);
+    for(unsigned j=0;j<width;j++) {
+        if(take("_")) local[env+j][0]=0;
+        else name(local[env+j]);
+        surface_domain[env+j]=walk(a,0,false,j,0);
+    }
+    need(".");
+    Id body=expr(env+width,d+1);
+    need(")");
+    Id call=app(infer_call_level(fn,a,env),a);
+    if(hidden==2) {
+        Id b=operand_type(body,env+width);
+        if(!b) fail("cannot infer callback result");
+        for(unsigned j=0;j<width;j++) b=instantiate(b,value);
+        call=app(call,b);
+    }
+    while(width) {
+        unsigned slot=env+--width;
+        surface_domain[slot]=0;
+        Id hint=local[slot][0] ? intern_label(local[slot])+1 : 0;
+        body=node(LAM,4*hint,body);
+    }
+    pos=end;
+    strcpy(tok,last);
+    return app(app(call,body),value);
+}
 static Id spine(unsigned env,unsigned d) {
     bool paren=is("(");
     bool allow_levels=!paren;
@@ -1024,6 +1101,10 @@ static Id spine(unsigned env,unsigned d) {
     unsigned args=0;
     Id root=x;
     bool infer_pair=false;
+    if(surface && !paren) {
+        Id applied=lambda_call(root,env,d+1);
+        if(applied) { x=applied; args=2; allow_levels=false; }
+    }
     if(is("{") && looks_like_level_args()) {
         if(!allow_levels || t[root].k==PROJ) parse_error("levels require a name");
         x=level_args(x);
