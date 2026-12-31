@@ -981,6 +981,19 @@ static Id surface_path(Id family,unsigned env,unsigned d) {
     need("]");
     return node(PATH,family,node(ENDS,ends[0],ends[1]));
 }
+static Id operand_type(Id x,unsigned env);
+/* A direct Type l domain determines a single declared level. */
+static Id infer_call_level(Id fn,Id type,unsigned env) {
+    Term f=t[fn];
+    if(f.k!=GLOBAL && f.k!=PARAM && f.k!=SEALED) return fn;
+    Data *decl=&data[f.b];
+    if(decl->nlevel!=1 || t[f.a].k!=PI) return fn;
+    Term domain=t[t[f.a].a];
+    if(domain.k!=U || domain.a!=level_var(decl->levelatom[0])) return fn;
+    Id kind=operand_type(type,env);
+    if(!kind || t[kind].k!=U) fail("cannot infer call level");
+    return node(LAPPLY,fn,node(ENDS,node(LEVEL,t[kind].a,0),0));
+}
 static Id spine(unsigned env,unsigned d) {
     bool paren=is("(");
     bool allow_levels=!paren;
@@ -996,6 +1009,7 @@ static Id spine(unsigned env,unsigned d) {
     x=insert_uniform(x,sort,&args,env);
     while(!(surface && declared_infix_token(tok)) &&
           (is("(") || (is("{") && (!surface || !looks_like_level_args())) || is("0") || is("1") || is("*") || is("⊤") || is("⊥") || (identifier() && !is("in")) || (is("[") && !path_faces(env) && t[root].k!=SORT && t[root].k!=U))) {
+        bool written_implicit=is("{");
         Id arg;
         if(is("[")) arg=v_arg(env,d+1);
         else if(surface && is("{")) {
@@ -1004,6 +1018,16 @@ static Id spine(unsigned env,unsigned d) {
             need("}");
         } else arg=atom(env,d+1);
         if(t[arg].k==CTOR && !data[t[arg].b].ndim && data[t[arg].b].fields) fail("constructor arity");
+        if(surface && !args && !paren &&
+           (t[root].k==GLOBAL || t[root].k==PARAM || t[root].k==SEALED)) {
+            unsigned index=t[root].b;
+            if(leading_type[index] && !written_implicit) {
+                Id type=operand_type(arg,env);
+                if(!type) fail("cannot infer call domain");
+                x=app(infer_call_level(x,type,env),type);
+            } else if(written_implicit || !implicit_prefix[index])
+                x=infer_call_level(x,arg,env);
+        }
         x=app(x,arg);
         args++;
         x=insert_uniform(x,sort,&args,env);
@@ -1060,6 +1084,7 @@ static Id infix_function(const SurfaceFixity *fixity) {
    Only use directly scoped variables and monomorphic closed heads. */
 static Id operand_type(Id x,unsigned env) {
     Term e=t[x];
+    if(e.k==U) return node(U,level_shift(e.a,1),0);
     if(e.k==APP) {
         Id args[FIELDS],base,levels_arg;
         unsigned n=appl_args(x,args,FIELDS,&base,&levels_arg);
@@ -1089,15 +1114,7 @@ static Id operator_application(Id fn,Id left,Id right,unsigned env) {
         Id type=operand_type(left,env);
         if(!type) type=operand_type(right,env);
         if(!type) fail("cannot infer operator domain");
-        Data *decl=&data[f.b];
-        if(decl->nlevel) {
-            Id kind=operand_type(type,env);
-            if(!kind || t[kind].k!=U || decl->nlevel!=1 ||
-               t[t[f.a].a].a!=level_var(decl->levelatom[0]))
-                fail("cannot infer operator level");
-            fn=node(LAPPLY,fn,node(ENDS,node(LEVEL,t[kind].a,0),0));
-        }
-        fn=app(fn,type);
+        fn=app(infer_call_level(fn,type,env),type);
     }
     return app(app(fn,left),right);
 }
@@ -1132,6 +1149,16 @@ static Id infix_expression(unsigned env,unsigned d,uint64_t minimum,Name binder)
 static Id expr(unsigned env,unsigned d) {
     step(d);
     if(env>=DEPTH) fail("binder limit");
+    if(surface && take("unfold")) {
+        Name key;
+        name(key);
+        unsigned i=0;
+        while(i<count && strcmp(names[i],key)) ++i;
+        if(i==count || (t[globals[i]].k!=PARAM && t[globals[i]].k!=GLOBAL))
+            fail("unsupported local unfolding target");
+        need("in");
+        return expr(env,d+1);
+    }
     if(take("⟨")) {
         unsigned n=env;
         do {

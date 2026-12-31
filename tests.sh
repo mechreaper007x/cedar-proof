@@ -156,9 +156,17 @@ rc=0
 opaque_bit 'b : Path Bit a on' 'unfolding a' 'b = ⟨_⟩ on' \
     'c : Path Bit a on' 'c = ⟨_⟩ on' | ./cedar --surface 2>/dev/null || rc=$?
 [[ $rc == 1 ]]
-rc=0
-printf '%s\n' 'axiom A : Type 0' 'b : Type 0' 'unfolding A' 'b = A' | ./cedar --surface --allow-axioms 2>/dev/null || rc=$?
-[[ $rc == 1 ]]
+idle=$(printf '%s\n' 'axiom A : Type 0' 'b : Type 0' 'unfolding A' 'b = A' \
+    'abbrev c : unfold A in Type 0' 'c = A' | ./cedar --surface --allow-axioms)
+[[ $idle == *'Conditional on 1 assumptions.'* ]]
+surface_reject 'abbrev b : unfold missing in Type 0' 'b = Type 0'
+prefix_level() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' \
+        'abbrev ident {l} : {A : Type l} → A → A' 'ident x = x' "$@"
+}
+[[ $(prefix_level 'abbrev result : N' 'result = ident z' | ./cedar --surface --nf result) == z ]]
+prefix_level 'abbrev high : Type 0' 'high = ident N' | ./cedar --surface
+if prefix_level 'abbrev wrong : Type 0' 'wrong = ident {0} {Type 0} N' | ./cedar --surface 2>/dev/null; then exit 1; fi
 # The opt-in record precedes the ordinary diagnostic and carries a rule.
 rc=0
 diag=$(printf '%s\n' 'T : Type 00' | ./cedar --diagnostic-tsv 2>&1) || rc=$?

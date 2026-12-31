@@ -20,7 +20,7 @@ static Id surface_guard(bool transparent) {
             unsigned i=0;
             while(i<count && strcmp(names[i],key)) ++i;
             if(i==count) fail("unknown unfolding target");
-            if(t[globals[i]].k==GLOBAL) continue;
+            if(t[globals[i]].k==GLOBAL || t[globals[i]].k==PARAM) continue;
             if(t[globals[i]].k!=SEALED) fail("expected definition to unfold");
             Id dep=sealed_phi[i];
             open_guard(dep,0);
