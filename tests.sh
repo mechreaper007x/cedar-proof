@@ -199,8 +199,15 @@ fixed_prefix() {
 [[ $(fixed_prefix 'plus a (s b) = s (plus a b)' 'abbrev value : N' 'value = plus (s z) (s z)' | ./cedar --surface --nf value) == 's (s z)' ]]
 [[ $(fixed_prefix 'plus a (s b) = s (plus a b)' 'infixl 6 ◌+◌' 'abbrev ◌+◌ : N → N → N' \
     'a + z = a' 'x + s y = s (x + y)' 'abbrev value : N' 'value = s z + s z' | ./cedar --surface --nf value) == 's (s z)' ]]
-if fixed_prefix 'plus a (s b) = plus b b' | ./cedar --surface 2>/dev/null; then exit 1; fi
-if fixed_prefix 'plus a (s b) = (λ a. plus a b) z' | ./cedar --surface 2>/dev/null; then exit 1; fi
+for rhs in 'plus b b' 'let a : N = z in plus a b'; do
+    rc=0
+    diagnostic=$(fixed_prefix "plus a (s b) = $rhs" | ./cedar --surface 2>&1) || rc=$?
+    [[ $rc == 1 && $diagnostic == *'recursive prefix changed'* ]]
+done
+rc=0
+diagnostic=$(fixed_prefix 'plus a (s b) = s (plus a b)' 'infixl 6 ◌+◌' 'abbrev ◌+◌ : N → N → N' \
+    'a + z = a' 'x + s y = y + y' | ./cedar --surface 2>&1) || rc=$?
+[[ $rc == 1 && $diagnostic == *'recursive prefix changed'* ]]
 # The opt-in record precedes the ordinary diagnostic and carries a rule.
 rc=0
 diag=$(printf '%s\n' 'T : Type 00' | ./cedar --diagnostic-tsv 2>&1) || rc=$?
