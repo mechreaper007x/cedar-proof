@@ -44,6 +44,15 @@ named = Path low
 abbrev shadow : Bit → Bit
 shadow PathP = PathP
 ANTT
+# Compare the optimized prefix with a direct constructor expression.
+nested_nf() {
+    printf '%s\n' 'data Nat : Type 0 where' '  zero : Nat' '  suc : Nat → Nat' \
+        'abbrev bump : Nat → Nat → Nat' 'bump _ n = suc n' \
+        'abbrev answer : Nat' "answer = $1" | ./cedar --surface --nf answer
+}
+direct=$(nested_nf 'suc (suc (suc zero))')
+repeated=$(nested_nf 'bump zero (bump zero (bump zero (zero)))')
+[[ -n $direct && $direct == "$repeated" ]]
 # Exercise nested application parsing without a deep kernel check.
 # The unresolved leaf must still be diagnosed before the depth limit.
 nested=$(printf 'wrap Bit (%.0s' {1..1200})

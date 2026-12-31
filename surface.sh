@@ -102,6 +102,7 @@ cubical/DeadCodomain.antt no
 cubical/DeadSystemWithFaces.antt no
 cubical/FacesOfAClosedSystemAreComparedWhereNothingIsBound.antt no
 cubical/TheIntervalSolvesAnImplicitTypeTwin.antt no
+cubical/TheNormalFormOfAnAbstractDefinitionFiresFaces.antt match
 hits/InfinitaryFace.antt match
 opaque/ANameThatUnfoldsEverywhereIsIdleOnALine.antt no
 opaque/ANormalFormUnfoldsWhatIsAbstract.antt match
