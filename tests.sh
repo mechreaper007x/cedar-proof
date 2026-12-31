@@ -33,6 +33,12 @@ abbrev constantLine : (x : Bit) → (i : 𝕀) → Bit [ i = 0 ↦ x | i = 1 ↦
 constantLine x _ = x
 abbrev first : Bit → Bit → Bit → Bit
 first x _ _ = x
+abbrev Path : Bit → Bit
+Path x = x
+abbrev named : Bit
+named = Path low
+abbrev shadow : Bit → Bit
+shadow PathP = PathP
 ANTT
 surface_reject() {
     local rc=0

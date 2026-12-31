@@ -454,6 +454,14 @@ static Id cof_expr(unsigned env,unsigned d) {
     while(take("∨")) p=node(COF_OR,p,cof_and(env,d+1));
     return p;
 }
+/* Surface declarations and binders can use core path syntax names.
+   Leave the token intact for ordinary scoped lookup in that case. */
+static bool surface_bound_name(unsigned env) {
+    if(!surface) return false;
+    for(unsigned i=0;i<env;i++) if(is(local[i])) return true;
+    for(unsigned i=0;i<count;i++) if(is(names[i])) return true;
+    return false;
+}
 static Id simple(unsigned env,unsigned d) {
     if(is("{")) return row_expr(env,d,false);
     if(take("record")) return row_expr(env,d,true);
@@ -555,7 +563,7 @@ static Id simple(unsigned env,unsigned d) {
         need("]");
         return node(CUBE,0,node(ENDS,family,sys));
     }
-    if(is("Path") || is("PathP")) {
+    if((is("Path") || is("PathP")) && !surface_bound_name(env)) {
         bool dependent=is("PathP");
         next();
         Id family;
