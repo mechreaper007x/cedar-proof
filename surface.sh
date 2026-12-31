@@ -87,6 +87,9 @@ while read -r source normal; do
         END {if(!found) {print "Surface regression",path; exit 1}}
     ' surface.tsv
 done <<'BASELINE'
+clauses/Plus.antt match
+core/AnOperatorThatTwoTypesShareFirst.antt no
+core/AnOperatorThatTwoTypesShareSecond.antt no
 core/AnUnderscoreInANameMarksNothing.antt match
 core/LevelAtTheBound.antt no
 core/SharedRowsUnderFailedAttempts.antt no

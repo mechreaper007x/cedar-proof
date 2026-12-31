@@ -28,6 +28,7 @@ typedef struct {
 static Data data[DEFINITIONS];
 typedef struct {
     bool complete;
+    bool implicit_param[FIELDS];
     unsigned nsorts;
     unsigned sorts[MAX_GROUP_SORTS];
     unsigned nctors;

@@ -253,9 +253,20 @@ static void check_boundary_term(Id m,Id expected_ty,Data *c,MutualGroup *g,unsig
     }
     fail("boundary term outside grammar");
 }
-/* Parse uniform parameters into paramtype/local/ctx starting at nparam. */
-static void parse_data_params(Id *paramtype,unsigned *nparam) {
-    while(is("(")) {
+/* Distinguish typed surface parameters from prenex universe levels. */
+static bool typed_data_group(void) {
+    if(!surface || !is("{")) return false;
+    char *saved=pos;
+    next();
+    while(identifier()) next();
+    bool typed=is(":");
+    pos=saved;
+    strcpy(tok,"{");
+    return typed;
+}
+static void parse_data_params(Id *paramtype,unsigned *nparam,MutualGroup *g) {
+    while(is("(") || typed_data_group()) {
+        bool implicit=is("{");
         next();
         Name group[DEPTH];
         unsigned m=0;
@@ -269,7 +280,7 @@ static void parse_data_params(Id *paramtype,unsigned *nparam) {
         need(":");
         unsigned before=*nparam;
         Id type=expr(before,0);
-        need(")");
+        need(implicit ? "}" : ")");
         for(unsigned j=0;j<before;j++)
             for(unsigned k=0;k<m;k++)
                 if(!strcmp(local[j],group[k])) fail("duplicate parameter name");
@@ -279,6 +290,7 @@ static void parse_data_params(Id *paramtype,unsigned *nparam) {
         if(before+m>FIELDS) fail("parameter limit");
         if(formation(type,before,0)==LARGE) fail("dimension parameter type");
         for(unsigned j=0;j<m;j++) {
+            g->implicit_param[*nparam]=implicit;
             strcpy(local[*nparam],group[j]);
             paramtype[*nparam]=walk(type,0,false,j,0);
             ctx[*nparam]=paramtype[*nparam];
@@ -354,16 +366,16 @@ static bool datatype(void) {
             if(!strcmp(snames[i],nm)) fail("duplicate definition");
         strcpy(snames[g->nsorts],nm);
         checking=snames[g->nsorts];
-        if(g->nsorts==0 && is("{")) {
+        if(g->nsorts==0 && is("{") && !typed_data_group()) {
             Data tmp;
             tmp.nlevel=0;
             level_binders(&tmp,&savedLvl);
             g->nlevel=tmp.nlevel;
             for(unsigned i=0;i<g->nlevel;i++) g->levelatom[i]=tmp.levelatom[i];
         }
-        if(is("(")) {
+        if(is("(") || typed_data_group()) {
             if(has_params) fail("duplicate parameter list in mutual declaration");
-            parse_data_params(paramtype,&nparam);
+            parse_data_params(paramtype,&nparam,g);
             for(unsigned j=0;j<nparam;j++) strcpy(param_local[j],local[j]);
             has_params=true;
         }

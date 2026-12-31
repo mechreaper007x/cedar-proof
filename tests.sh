@@ -53,6 +53,15 @@ implicit_output=$(implicit_surface | ./cedar --diagnostic-tsv --surface --nf ans
 }
 [[ $implicit_output == *'s z'* ]]
 if printf '%s\n' 'abbrev ident : {A : Type 0} → A → A' 'ident {B = T} x = x' | ./cedar --surface 2>/dev/null; then exit 1; fi
+implicit_data() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'data Eq {A : Type 0} (x : A) : A → Type 0 where' '  rf : Eq x x' \
+        'data Forest {A B : Type 0} : Type 0 where' '  leaf : A → B → Forest' \
+        '  branch : Forest → Forest' "$@"
+}
+implicit_data 'abbrev same : Eq {N} z z' 'same = rf' | ./cedar --surface
+if implicit_data 'abbrev wrong : Eq {N} z (s z)' 'wrong = rf' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if implicit_data | ./cedar 2>/dev/null; then exit 1; fi
 infix_surface() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'infixl 6 ◌+◌ ◌++◌' 'infixr 7 ◌*◌' \

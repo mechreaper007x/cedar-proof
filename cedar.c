@@ -901,6 +901,19 @@ static bool looks_like_level_args(void) {
     }
     return saw && *p=='}';
 }
+/* Inside the declaring group the uniform arguments occupy the first
+   slots, even under field binders that shadow their names. */
+static Id insert_uniform(Id x,Data *sort,unsigned *args,unsigned env) {
+    if(!sort || is("{")) return x;
+    MutualGroup *g=&groups[sort->group_id-1];
+    while(*args<sort->nparam && g->implicit_param[*args]) {
+        if(g->complete) fail("supply implicit data argument in braces");
+        if(env<sort->nparam) fail("uniform parameter out of scope");
+        x=app(x,var(env-1-*args));
+        ++*args;
+    }
+    return x;
+}
 static Id spine(unsigned env,unsigned d) {
     bool paren=is("(");
     bool allow_levels=!paren;
@@ -911,6 +924,9 @@ static Id spine(unsigned env,unsigned d) {
         if(!allow_levels || t[root].k==PROJ) parse_error("levels require a name");
         x=level_args(x);
     }
+    Data *sort=surface && !paren && t[root].k==SORT && data[t[root].b].group_id
+        ? &data[t[root].b] : NULL;
+    x=insert_uniform(x,sort,&args,env);
     while(!(surface && declared_infix_token(tok)) &&
           (is("(") || (is("{") && (!surface || !looks_like_level_args())) || is("0") || is("1") || is("*") || is("⊤") || is("⊥") || (identifier() && !is("in")) || (is("[") && t[root].k!=SORT && t[root].k!=U))) {
         Id arg;
@@ -923,6 +939,7 @@ static Id spine(unsigned env,unsigned d) {
         if(t[arg].k==CTOR && !data[t[arg].b].ndim && data[t[arg].b].fields) fail("constructor arity");
         x=app(x,arg);
         args++;
+        x=insert_uniform(x,sort,&args,env);
     }
     if(!paren && t[root].k==CTOR && !data[t[root].b].ndim) {
         Data *rc=&data[t[root].b];
@@ -1138,12 +1155,13 @@ static Id expr(unsigned env,unsigned d) {
                 if(is("[")) {
                     /* chained proof binder: (α : 𝔽) [α] → K */
                 } else {
-                    need("(");
+                    bool braces=surface && is("{");
+                    need(braces ? "{" : "(");
                     if(!identifier()) fail("missing arrow");
                     while(identifier()) next();
                     if(!is(":")) fail("missing arrow");
                     pos=again;
-                    strcpy(tok,"(");
+                    strcpy(tok,braces ? "{" : "(");
                 }
             }
             Id body=expr(env+width,d+1);
