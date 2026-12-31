@@ -100,8 +100,15 @@ cubical/TheIntervalSolvesAnImplicitTypeTwin.antt no
 hits/InfinitaryFace.antt match
 opaque/ANameThatUnfoldsEverywhereIsIdleOnALine.antt no
 opaque/ANormalFormUnfoldsWhatIsAbstract.antt match
+opaque/AnOpaqueDefinitionAndALemmaThatUnfoldsIt.antt no
+opaque/UnfoldingIsTransitive.antt no
 signatures/Parametrized.antt match
 BASELINE
+# Require the axiom policy and conditional verdict together.
+awk -F '\t' -v path="$root/accept/axioms/TheEscapedWordIsAName.antt" '
+    $1==path && $3=="accept-with-axioms" && $5=="conditional-core" {found=1}
+    END {if(!found) {print "Surface assumption regression",path; exit 1}}
+' surface.tsv
 while read -r source; do
     awk -F '\t' -v path="$root/reject/$source" '
         $1==path && $5=="negative-match" {found=1}
