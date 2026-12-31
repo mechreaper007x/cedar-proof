@@ -12,7 +12,7 @@
 enum { PARAMS=6, MAX_FUNCTIONS=32, MAX_TERMS=4096, MAX_STATES=1048576, MAX_DEPTH=128 };
 typedef enum { BOOL, BYTE, PROP } Type;
 typedef enum { NUM, OLD, CUR, RET, CALL, LOCAL, ADD, SUB, MUL, DIV, REM, EQ, LT, LE, GT, GE,
-               AND, OR, IMPL, IF, SET, BIND } Op;
+               AND, OR, IMPL, IF, SET, STORE_LOCAL, BIND } Op;
 typedef struct { Op op; Type type; int a,b,c,depth; } Node;
 static Node ast[MAX_TERMS];
 static int size,nargs,depth,current,body,pre,post;
@@ -46,7 +46,7 @@ static size_t live_bytes,peak_bytes;
 static Param *params;
 static int call_args[MAX_TERMS][PARAMS];
 /* Each initializer owns one node, shared by its local reads. */
-static struct { char name[64]; int init; } locals[MAX_DEPTH];
+static struct { char name[64]; int init; bool mut,updating; } locals[MAX_DEPTH];
 static int nlocals,local_values[MAX_TERMS];
 
 static void select_function(int index) {
@@ -115,9 +115,13 @@ static void ident(void) {
     if(!isalpha((unsigned char)tok[0]) || is("result")||is("if")||is("else")||
        is("true")||is("false")||is("let")||is("fn")||is("mut")||is("pub")) die("identifier");
 }
+static int local_index(void) {
+    for(int i=nlocals;i;i--) if(is(locals[i-1].name)) return i-1;
+    return -1;
+}
 static int local_init(void) {
-    for(int i=nlocals;i;i--) if(is(locals[i-1].name)) return locals[i-1].init;
-    return 0;
+    int i=local_index();
+    return i<0 ? 0 : locals[i].init;
 }
 /* During argument parsing a slot passed exclusively to an earlier
    argument cannot be read, assigned or passed to another call. */
@@ -133,7 +137,7 @@ static void check_write(int slot) {
     if(updating & (1u<<slot)) invalid("conflicting compound update");
 }
 static int lookup(void) {
-    if(local_init()) invalid("immutable local is not a reference");
+    if(local_init()) invalid("scalar local is not a reference");
     for(int i=0;i<nargs;i++) if(is(params[i].name)) {
         if(anonymous & (1u<<i)) invalid("anonymous parameter in predicate");
         if(borrowed & (1u<<i)) invalid("conflicting mutable borrow");
@@ -146,7 +150,7 @@ static int make(Op op,Type type,int a,int b,int c) {
     if(++size>=MAX_TERMS) exhausted("term limit");
     int d=1;
     if(op>=ADD) {
-        if(op!=SET) d=ast[a].depth+1;
+        if(op!=SET && op!=STORE_LOCAL) d=ast[a].depth+1;
         if(ast[b].depth>=d) d=ast[b].depth+1;
         if(ast[c].depth>=d) d=ast[c].depth+1;
     }
@@ -352,7 +356,7 @@ static int expr(enum Mode m,int min) {
 static int statements(void) {
     enter();
     if(take("let")) {
-        if(take("mut")) unsupported("mutable local");
+        bool mut=take("mut");
         if(nlocals==MAX_DEPTH) exhausted("local limit");
         ident();
         char name[sizeof tok];
@@ -366,11 +370,37 @@ static int statements(void) {
         need(";");
         /* Shadow only after the initializer has read the outer scope. */
         strcpy(locals[nlocals].name,name);
+        locals[nlocals].mut=mut;
+        locals[nlocals].updating=false;
         locals[nlocals++].init=init;
         int rest=statements();
         --nlocals;
         --depth;
         return make(BIND,ast[rest].type,init,rest,0);
+    }
+    int local=local_index();
+    if(local>=0) {
+        char *save=p;
+        next();
+        if(is("=")||is("+=")||is("-=")) {
+            if(!locals[local].mut) invalid("assignment to immutable local");
+            if(locals[local].updating) unsupported("nested compound target write");
+            int slot=locals[local].init;
+            Type type=ast[slot].type;
+            Op op=is("=") ? SET : is("+=") ? ADD : SUB;
+            next();
+            locals[local].updating=op!=SET;
+            int rhs=expr(CODE,1);
+            locals[local].updating=false;
+            expect(rhs,type);
+            if(op!=SET) rhs=binary(op,make(LOCAL,type,slot,0,0),rhs,false);
+            need(";");
+            int rest=statements();
+            --depth;
+            return make(STORE_LOCAL,ast[rest].type,slot,rhs,rest);
+        }
+        p=save;
+        strcpy(tok,locals[local].name);
     }
     if(is("*")) {
         char *save=p;
@@ -650,6 +680,9 @@ static int eval(int id,bool spec) {
         }
         return (int)fn->values[key]-1;
     }
+    case STORE_LOCAL:
+        local_values[e.a]=eval(e.b,false);
+        return eval(e.c,false);
     case SET:
         params[e.a].now=eval(e.b,false);
         return eval(e.c,false);

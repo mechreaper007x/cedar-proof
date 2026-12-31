@@ -318,9 +318,14 @@ cat > snapshot.rt <<'RT'
 fn read_then_clear(slot: &mut u8) -> u8
     ensures { (result ≡ slot.old) × (slot.new ≡ 0) }
 {
-    let before = *slot;
+    let mut saved = *slot;
+    let before = saved;
     *slot = 0;
-    before
+    let mut flag = false;
+    flag = saved == 255;
+    let check = if flag { saved -= 1; saved + 1 } else { saved += 1; saved - 1 };
+    let saved = if flag { saved + 1 } else { saved - 1 };
+    if saved == check && check == before { saved } else { 255 + 1 }
 }
 RT
 cat > snapshot_oracle.c <<'C'
@@ -355,7 +360,11 @@ for cc in gcc clang; do
     expect_refusal invalid-fragment '#[total] fn f() -> u8 { let x: bool = 1; x }'
     expect_refusal invalid-fragment '#[total] fn f(x: &mut u8) -> u8 { let x = *x; *x = 0; x }'
     expect_refusal unclassified '#[total] fn f(flag: bool) -> u8 { if flag { let x = 1; x } else { x } }'
-    expect_refusal unsupported '#[total] fn f() -> u8 { let mut x = 1; x }'
+    expect_refusal invalid-fragment '#[total] fn f() -> u8 { let mut x = 1; let x = x; x = 2; x }'
+    expect_refusal invalid-fragment '#[total] fn f() -> u8 { let mut x = 1; x = false; x }'
+    expect_refusal unsupported '#[total] fn f() -> u8 { let mut x = 1; x += if true { x = 3; x } else { 0 }; x }'
+    link_failure overflow 2 '#[total] fn f(a: u8) -> u8 { let mut x = a; x += 1; x }'
+    link_failure underflow 2 '#[total] fn f(a: u8) -> u8 { let mut x = a; x -= 1; x }'
     expect_refusal unsupported 'use other::claim;'
     expect_refusal unsupported 'fn id<T>(a: T) -> T { a }'
     expect_refusal invalid-fragment '#[total] fn f(x: bool, x: u8) -> u8 { x }'

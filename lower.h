@@ -29,9 +29,9 @@ static void lower(int id) {
         printf(" v[%d]=out;\n }\n",id);
         return;
     }
-    case SET:
+    case STORE_LOCAL: case SET:
         lower(e.b);
-        printf(" state[%d]=v[%d];\n",e.a,e.b);
+        printf(" %s[%d]=v[%d];\n",e.op==SET ? "state" : "v",e.a,e.b);
         lower(e.c);
         printf(" v[%d]=v[%d];\n",id,e.c);
         return;
