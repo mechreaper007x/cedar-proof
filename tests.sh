@@ -179,6 +179,10 @@ if apply_level 'abbrev bad : Bit' 'bad = apply flag yes' | ./cedar --surface 2>/
 if apply_level 'abbrev wrong : Bit' 'wrong = apply (λ x. flag x) yes' | ./cedar --surface 2>/dev/null; then exit 1; fi
 prefix_level 'abbrev twice {k} : {T : Type k} → (T → T) → T → T' \
     'twice f x = f (f x)' 'abbrev out : N' 'out = twice (λ w. ident (ident w)) z' | ./cedar --surface
+[[ $(apply_level 'abbrev captured : Bit → Bit' 'captured b = apply (λ _. ident b) z' \
+    'abbrev result : Bit' 'result = captured yes' | ./cedar --surface --nf result) == yes ]]
+apply_level 'abbrev applyTwo {l} : {A B : Type l} → (A → A → B) → A → B' \
+    'applyTwo f a = f a a' 'abbrev result : Bit' 'result = applyTwo (λ x y. flag (ident y)) z' | ./cedar --surface
 # The opt-in record precedes the ordinary diagnostic and carries a rule.
 rc=0
 diag=$(printf '%s\n' 'T : Type 00' | ./cedar --diagnostic-tsv 2>&1) || rc=$?

@@ -92,6 +92,7 @@ core/AnOperatorThatTwoTypesShareFirst.antt no
 core/AnOperatorThatTwoTypesShareSecond.antt no
 core/AnUnderscoreInANameMarksNothing.antt match
 core/ImplicitSolvedBeforeItsLevel.antt match
+core/ImplicitsAliasedBeforeSolved.antt match
 core/LevelAtTheBound.antt no
 core/SharedRowsUnderFailedAttempts.antt no
 core/SolvedLevel.antt no
