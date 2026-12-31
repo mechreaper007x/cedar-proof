@@ -994,12 +994,36 @@ static Id infer_call_level(Id fn,Id type,unsigned env) {
     if(!kind || t[kind].k!=U) fail("cannot infer call level");
     return node(LAPPLY,fn,node(ENDS,node(LEVEL,t[kind].a,0),0));
 }
+/* For {A B} -> (A -> B) -> A -> B, the second operand fixes A.
+   Specialize the callback first, then read its codomain at that value. */
+static Id higher_call(Id fn,Id callback,Id value,unsigned env) {
+    Id sig=t[fn].a;
+    Id second=t[sig].b;
+    Id step_ty=t[second].b;
+    if(t[t[sig].a].k!=U || t[t[second].a].k!=U || t[step_ty].k!=PI) return 0;
+    Id domain=t[step_ty].a,rest=t[step_ty].b;
+    if(t[domain].k!=PI || t[rest].k!=PI) return 0;
+    Term input=t[t[domain].a],output=t[t[domain].b],arg=t[t[rest].a],result=t[t[rest].b];
+    if(input.k!=VAR || input.a!=1 || output.k!=VAR || output.a!=1 ||
+       arg.k!=VAR || arg.a!=2 || result.k!=VAR || result.a!=2) return 0;
+    Id a=operand_type(value,env);
+    if(!a) return 0;
+    Term cb=t[callback];
+    if((cb.k==GLOBAL || cb.k==PARAM || cb.k==SEALED) && leading_type[cb.b])
+        callback=app(infer_call_level(callback,a,env),a);
+    Id ty=operand_type(callback,env);
+    if(!ty || t[ty].k!=PI) return 0;
+    Id b=instantiate(t[ty].b,value);
+    Id call=app(app(infer_call_level(fn,a,env),a),b);
+    return app(app(call,callback),value);
+}
 static Id spine(unsigned env,unsigned d) {
     bool paren=is("(");
     bool allow_levels=!paren;
     Id x=atom(env,d+1);
     unsigned args=0;
     Id root=x;
+    bool infer_pair=false;
     if(is("{") && looks_like_level_args()) {
         if(!allow_levels || t[root].k==PROJ) parse_error("levels require a name");
         x=level_args(x);
@@ -1021,6 +1045,7 @@ static Id spine(unsigned env,unsigned d) {
         if(surface && !args && !paren &&
            (t[root].k==GLOBAL || t[root].k==PARAM || t[root].k==SEALED)) {
             unsigned index=t[root].b;
+            infer_pair=implicit_prefix[index]==2 && !written_implicit && x==root;
             if(leading_type[index] && !written_implicit) {
                 Id type=operand_type(arg,env);
                 if(!type) fail("cannot infer call domain");
@@ -1028,7 +1053,8 @@ static Id spine(unsigned env,unsigned d) {
             } else if(written_implicit || !implicit_prefix[index])
                 x=infer_call_level(x,arg,env);
         }
-        x=app(x,arg);
+        Id pair=infer_pair && args==1 ? higher_call(root,t[x].b,arg,env) : 0;
+        x=pair ? pair : app(x,arg);
         args++;
         x=insert_uniform(x,sort,&args,env);
     }
@@ -1088,8 +1114,16 @@ static Id operand_type(Id x,unsigned env) {
     if(e.k==APP) {
         Id args[FIELDS],base,levels_arg;
         unsigned n=appl_args(x,args,FIELDS,&base,&levels_arg);
-        if(levels_arg) return 0;
-        Id ty=operand_type(base,env);
+        Id ty;
+        if(levels_arg) {
+            Term f=t[base];
+            if(f.k!=GLOBAL && f.k!=PARAM && f.k!=SEALED && f.k!=SORT) return 0;
+            Data *decl=&data[f.b];
+            unsigned values[FIELDS];
+            unsigned nl=collect_levels(levels_arg,values,FIELDS);
+            if(nl!=decl->nlevel) return 0;
+            ty=subst_levels(f.a,decl->levelatom,values,nl,0);
+        } else ty=operand_type(base,env);
         for(unsigned j=0;j<n;j++) {
             if(!ty || t[ty].k!=PI) return 0;
             ty=instantiate(t[ty].b,args[j]);

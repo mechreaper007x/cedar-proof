@@ -93,6 +93,7 @@ core/AnOperatorThatTwoTypesShareSecond.antt no
 core/AnUnderscoreInANameMarksNothing.antt match
 core/LevelAtTheBound.antt no
 core/SharedRowsUnderFailedAttempts.antt no
+core/SolvedLevel.antt no
 cubical/DeadCodomain.antt no
 cubical/DeadSystemWithFaces.antt no
 cubical/FacesOfAClosedSystemAreComparedWhereNothingIsBound.antt no
@@ -105,10 +106,12 @@ opaque/UnfoldingIsTransitive.antt no
 signatures/Parametrized.antt match
 BASELINE
 # Require the axiom policy and conditional verdict together.
-awk -F '\t' -v path="$root/accept/axioms/TheEscapedWordIsAName.antt" '
-    $1==path && $3=="accept-with-axioms" && $5=="conditional-core" {found=1}
-    END {if(!found) {print "Surface assumption regression",path; exit 1}}
-' surface.tsv
+for source in TheEscapedWordIsAName AnAxiomAtTwoLevels AnAxiomOnAnUnfoldingLineIsIdle; do
+    awk -F '\t' -v path="$root/accept/axioms/$source.antt" '
+        $1==path && $3=="accept-with-axioms" && $5=="conditional-core" {found=1}
+        END {if(!found) {print "Surface assumption regression",path; exit 1}}
+    ' surface.tsv
+done
 while read -r source; do
     awk -F '\t' -v path="$root/reject/$source" '
         $1==path && $5=="negative-match" {found=1}

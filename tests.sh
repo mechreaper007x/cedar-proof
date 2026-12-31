@@ -167,6 +167,14 @@ prefix_level() {
 [[ $(prefix_level 'abbrev result : N' 'result = ident z' | ./cedar --surface --nf result) == z ]]
 prefix_level 'abbrev high : Type 0' 'high = ident N' | ./cedar --surface
 if prefix_level 'abbrev wrong : Type 0' 'wrong = ident {0} {Type 0} N' | ./cedar --surface 2>/dev/null; then exit 1; fi
+apply_level() {
+    prefix_level 'abbrev apply {l} : {A B : Type l} → (A → B) → A → B' \
+        'apply f x = f x' 'data Bit : Type 0 where' '  yes : Bit' \
+        'abbrev flag : N → Bit' 'flag _ = yes' "$@"
+}
+[[ $(apply_level 'abbrev nested : N' 'nested = ident (apply ident z)' | ./cedar --surface --nf nested) == z ]]
+[[ $(apply_level 'abbrev changed : Bit' 'changed = apply flag z' | ./cedar --surface --nf changed) == yes ]]
+if apply_level 'abbrev bad : Bit' 'bad = apply flag yes' | ./cedar --surface 2>/dev/null; then exit 1; fi
 # The opt-in record precedes the ordinary diagnostic and carries a rule.
 rc=0
 diag=$(printf '%s\n' 'T : Type 00' | ./cedar --diagnostic-tsv 2>&1) || rc=$?
