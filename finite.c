@@ -48,6 +48,9 @@ static int call_args[MAX_TERMS][PARAMS];
 /* Each initializer owns one node, shared by its local reads. */
 static struct { char name[64]; int init; bool mut,updating; } locals[MAX_DEPTH];
 static int nlocals,local_values[MAX_TERMS];
+/* A nested call can borrow the same binding again. Count by initializer
+   node so a shadow with the same spelling is independent. */
+static unsigned local_readers[MAX_TERMS];
 
 static void select_function(int index) {
     active=index;
@@ -261,12 +264,20 @@ static int call_expr(int index) {
             check_write(slot);
             borrowed|=1u<<slot;
             args[i]=make(CUR,params[slot].type,slot,0,0);
-        } else if(fn->args[i].shared) args[i]=shared_arg();
+        } else if(fn->args[i].shared) {
+            args[i]=shared_arg();
+            Node arg=ast[args[i]];
+            if(arg.op==LOCAL) ++local_readers[arg.a];
+        }
         else args[i]=expr(CODE,1);
         expect(args[i],fn->args[i].type);
         if(ast[args[i]].depth>=height) height=ast[args[i]].depth+1;
     }
     need(")");
+    for(int i=0;i<fn->arity;i++) {
+        Node arg=ast[args[i]];
+        if(fn->args[i].shared && arg.op==LOCAL) --local_readers[arg.a];
+    }
     borrowed=outer;
     readers=outer_readers;
     if(height>MAX_DEPTH) exhausted("call expression depth");
@@ -386,6 +397,7 @@ static int statements(void) {
             if(!locals[local].mut) invalid("assignment to immutable local");
             if(locals[local].updating) unsupported("nested compound target write");
             int slot=locals[local].init;
+            if(local_readers[slot]) invalid("conflicting shared borrow");
             Type type=ast[slot].type;
             Op op=is("=") ? SET : is("+=") ? ADD : SUB;
             next();

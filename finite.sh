@@ -188,6 +188,10 @@ test_shared() {
     link_failure 'duplicate import' 1 'use lib::read; use onward::read;' "${modules[@]}"
     link_failure 'private function' 1 'pub use lib::{plus,hidden};' --link lib partial.rt
     local run='#[total] fn run(x: &mut u8) -> u8'
+    local local_run='#[total] fn local_run() -> u8 { let mut a = 1;'
+    link_failure 'conflicting shared borrow' 1 "$local_run lib::pass(&a, if true { a = 2; a } else { 0 }) }" --link lib shared.rt
+    link_failure 'conflicting shared borrow' 1 "$local_run lib::pass(&a, lib::pass(&a, 0) + if true { a = 2; a } else { 0 }) }" --link lib shared.rt
+    printf '%s\n' "$local_run let b = lib::pass(&a, if true { let mut a = 0; a = 2; a } else { 0 }); a = b; a }" | ./finite --link lib shared.rt
     link_failure 'conflicting shared borrow' 1 "$run { lib::pass(x, lib::clear(x)) }" --link lib shared.rt
     link_failure 'conflicting shared borrow' 1 "$run { lib::pass(x, if true { *x = 0; 0 } else { 0 }) }" --link lib shared.rt
     link_failure 'expected exclusive reference' 1 '#[total] fn bad(x: &u8) -> u8 { *x = 1; *x }'
