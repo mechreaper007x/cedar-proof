@@ -41,6 +41,16 @@ typedef struct {
 static SurfaceFixity surface_fixities[64];
 static unsigned surface_fixity_count;
 static bool surface_infix_lhs;
+/* Only the written signature is needed while parsing its clauses.
+   Keep binder visibility outside the kernel's term representation. */
+static bool reading_signature;
+static Id implicit_pis[DEPTH];
+static unsigned implicit_count;
+static bool implicit_pi(Id p) {
+    for(unsigned i=0;i<implicit_count;i++)
+        if(implicit_pis[i]==p) return true;
+    return false;
+}
 static bool operator_name_text(const char *s) {
     size_t n=strlen(s);
     return n>6 && !strncmp(s,"◌",3) && !strcmp(s+n-3,"◌");
@@ -1203,6 +1213,10 @@ static Id expr(unsigned env,unsigned d) {
             while(width) {
                 --width;
                 Id p=pi(width ? walk(domain,0,false,width,0) : domain,body);
+                if(implicit && reading_signature) {
+                    if(implicit_count>=DEPTH) fail("implicit binder limit");
+                    implicit_pis[implicit_count++]=p;
+                }
                 if(local[env+width][0]) t[p].hint=(uint16_t)(intern_label(local[env+width])+1);
                 body=p;
             }
@@ -1337,7 +1351,10 @@ int main(int argc,char **argv) {
         unsigned savedLvl=0;
         level_binders(&data[count],&savedLvl);
         need(":");
+        implicit_count=0;
+        reading_signature=surface;
         Id type=expr(0,0);
+        reading_signature=false;
         if(tok[0]) fail("extra signature input");
         Id mark=used;
         if(is_sealed) {

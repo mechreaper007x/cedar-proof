@@ -52,6 +52,22 @@ static void pattern_variable(unsigned n) {
     for(unsigned i=0;i<n;i++)
         if(!strcmp(local[i],local[n])) fail("duplicate pattern variable");
 }
+static bool omitted_pattern(Id expected) {
+    if(!implicit_pi(expected)) return false;
+    if(!is("{")) return true;
+    char *saved=pos;
+    next();
+    bool skip=false;
+    if(identifier()) {
+        Name key;
+        name(key);
+        unsigned h=t[expected].hint;
+        skip=is("=") && (!h || h>label_count || strcmp(labels[h-1],key));
+    }
+    pos=saved;
+    strcpy(tok,"{");
+    return skip;
+}
 static void surface_pattern(Id expected,unsigned n,bool implicit) {
     if(implicit && identifier()) {
         char *saved=pos;
@@ -129,9 +145,13 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g) {
             if(n>=DEPTH) fail("clause depth limit");
             if(t[rest].k!=PI || dom_sort(t[rest].a)!=DOM_TERM)
                 fail("expected ordinary clause argument");
-            bool implicit=take("{");
-            pattern_variable(n);
-            if(implicit) need("}");
+            if(omitted_pattern(rest)) local[n][0]=0;
+            else {
+                bool implicit=take("{");
+                if(implicit!=implicit_pi(rest)) fail("clause binder visibility mismatch");
+                surface_pattern(rest,n,implicit);
+                if(implicit) need("}");
+            }
             ++n;
             rest=t[rest].b;
         }
@@ -178,10 +198,13 @@ static Id surface_clause(Id expected) {
         if(sort!=DOM_PROOF && is("=")) break;
         if(n>=DEPTH) fail("parameter limit");
         domains[n]=p.a;
-        bool implicit=take("{");
-        if(sort==DOM_PROOF) local[n][0]=0;
-        else surface_pattern(expected,n,implicit);
-        if(implicit) need("}");
+        bool implicit=implicit_pi(expected);
+        if(sort==DOM_PROOF || omitted_pattern(expected)) local[n][0]=0;
+        else {
+            if(implicit!=take("{")) fail("clause binder visibility mismatch");
+            surface_pattern(expected,n,implicit);
+            if(implicit) need("}");
+        }
         if(surface_infix_lhs && sort==DOM_TERM && !implicit && visible++==0) {
             int op=surface_fixity_for_name(names[count]);
             if(op<0 || !is(surface_fixities[op].token))

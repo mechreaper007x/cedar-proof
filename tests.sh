@@ -53,6 +53,14 @@ implicit_output=$(implicit_surface | ./cedar --diagnostic-tsv --surface --nf ans
 }
 [[ $implicit_output == *'s z'* ]]
 if printf '%s\n' 'abbrev ident : {A : Type 0} → A → A' 'ident {B = T} x = x' | ./cedar --surface 2>/dev/null; then exit 1; fi
+omitted_surface() {
+    implicit_surface
+    printf '%s\n' 'abbrev autoId : {A : Type 0} → A → A' 'autoId x = x' \
+        'abbrev later : {A : Type 0} {x : A} → A → A' 'later {x = chosen} _ = chosen' \
+        'abbrev out : N' 'out = autoId {N} (later {N} {z} (s z))'
+}
+[[ $(omitted_surface | ./cedar --surface --nf out) == 'z' ]]
+surface_reject 'abbrev explicit : (A : Type 0) → A → A' 'explicit {A} x = x'
 implicit_data() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'data Eq {A : Type 0} (x : A) : A → Type 0 where' '  rf : Eq x x' \
