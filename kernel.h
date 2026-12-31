@@ -1217,8 +1217,28 @@ static bool equal_hcom(Id x,Id y,unsigned env,unsigned d) {
         && tubes_included(ls.a,rs.a,l.a,d+1)
         && tubes_included(rs.a,ls.a,l.a,d+1);
 }
+/* Reflexivity on already formed types. Only descend through ordinary
+   applications and their explicit universe arguments. Distinct globals
+   and all other nodes fall back to the normal conversion rules. */
+static bool same_application(Id a,Id b,unsigned *budget,unsigned d) {
+    if(a==b) return true;
+    if(!a || !b || !*budget || d>=TRAVERSAL_LIMIT || t[a].k!=t[b].k) return false;
+    --*budget;
+    step(d);
+    switch(t[a].k) {
+    case U: case VAR: case LEVEL: return t[a].a==t[b].a;
+    case APP: case LAPPLY: case ENDS:
+        return same_application(t[a].a,t[b].a,budget,d+1) &&
+               same_application(t[a].b,t[b].b,budget,d+1);
+    default: return false;
+    }
+}
 static bool equal_type(Id a,Id b,unsigned env,unsigned d) {
     if(a==b) return true;
+    if(t[a].k==APP && t[b].k==APP) {
+        unsigned budget=64;
+        if(same_application(a,b,&budget,d+1)) return true;
+    }
     step(d);
     if(!a || !b) return false;
     Id mark=used;
