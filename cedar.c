@@ -35,7 +35,7 @@ static bool greek_at(const char *s) {
 typedef struct {
     Name name;
     char token[64];
-    unsigned precedence;
+    uint32_t precedence;
     unsigned associativity; /* 0 non-associative, 1 left, 2 right */
 } SurfaceFixity;
 static SurfaceFixity surface_fixities[64];
@@ -241,8 +241,16 @@ static void surface_fixity_declaration(void) {
     if(take("infixl")) associativity=1;
     else if(take("infixr")) associativity=2;
     else { need("infix"); associativity=0; }
-    unsigned precedence=number();
-    if(precedence>20) fail("operator precedence limit");
+    /* Fixity levels have a different range from universe literals. */
+    if(!tok[0] || (tok[0]=='0' && tok[1])) parse_error("invalid precedence");
+    uint32_t precedence=0;
+    for(const char *p=tok;*p;p++) {
+        if(*p<'0' || *p>'9') parse_error("invalid precedence");
+        uint32_t digit=(uint32_t)(*p-'0');
+        if(precedence>(UINT32_MAX-digit)/10u) parse_error("precedence overflow");
+        precedence=precedence*10u+digit;
+    }
+    next();
     if(!tok[0]) fail("missing operator name");
     do {
         Name declared;
@@ -1028,7 +1036,7 @@ static Id infix_function(const SurfaceFixity *fixity) {
     if(!found) fail("unknown operator name");
     return found;
 }
-static Id infix_expression(unsigned env,unsigned d,unsigned minimum,Name binder) {
+static Id infix_expression(unsigned env,unsigned d,uint64_t minimum,Name binder) {
     Id left=component(env,d,binder);
     for(;;) {
         int index=surface_fixity(tok);
@@ -1036,7 +1044,8 @@ static Id infix_expression(unsigned env,unsigned d,unsigned minimum,Name binder)
         SurfaceFixity fixity=surface_fixities[index];
         next();
         Name right_binder;
-        unsigned next_minimum=fixity.precedence+(fixity.associativity==2 ? 0 : 1);
+        /* Left and non-associative operators can require UINT32_MAX+1. */
+        uint64_t next_minimum=(uint64_t)fixity.precedence+(fixity.associativity==2 ? 0u : 1u);
         Id right=infix_expression(env,d+1,next_minimum,right_binder);
         if(fixity.associativity==0) {
             int following=surface_fixity(tok);
