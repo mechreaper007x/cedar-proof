@@ -991,6 +991,23 @@ static Id surface_path(Id family,unsigned env,unsigned d) {
     return node(PATH,family,node(ENDS,ends[0],ends[1]));
 }
 static Id operand_type(Id x,unsigned env);
+/* Search only application nodes. Crossing a binder would require
+   lowering the candidate into the caller's scope. A candidate is
+   provisional until the kernel checks the entire application. */
+static Id argument_candidate(Id formal,Id actual,bool level,unsigned target,unsigned d) {
+    step(d);
+    if(!actual) return 0;
+    Term f=t[formal],a=t[actual];
+    if(!level && f.k==VAR && f.a==target) return actual;
+    if(f.k!=a.k) return 0;
+    if(f.k==APP) {
+        Id left=argument_candidate(f.a,a.a,level,target,d+1);
+        return left ? left : argument_candidate(f.b,a.b,level,target,d+1);
+    }
+    if(level && f.k==LAPPLY && f.a==a.a && !t[f.b].b && !t[a.b].b &&
+       t[t[f.b].a].a==target) return a.b;
+    return 0;
+}
 /* A direct Type l domain determines a single declared level. */
 static Id infer_call_level(Id fn,Id type,unsigned env) {
     Term f=t[fn];
@@ -998,7 +1015,12 @@ static Id infer_call_level(Id fn,Id type,unsigned env) {
     Data *decl=&data[f.b];
     if(decl->nlevel!=1 || t[f.a].k!=PI) return fn;
     Term domain=t[t[f.a].a];
-    if(domain.k!=U || domain.a!=level_var(decl->levelatom[0])) return fn;
+    unsigned target=level_var(decl->levelatom[0]);
+    if(domain.k==APP || domain.k==LAPPLY) {
+        Id chain=argument_candidate(t[f.a].a,operand_type(type,env),true,target,0);
+        return chain ? node(LAPPLY,fn,chain) : fn;
+    }
+    if(domain.k!=U || domain.a!=target) return fn;
     Id kind=operand_type(type,env);
     if(!kind || t[kind].k!=U) fail("cannot infer call level");
     return node(LAPPLY,fn,node(ENDS,node(LEVEL,t[kind].a,0),0));
@@ -1124,6 +1146,21 @@ static Id spine(unsigned env,unsigned d) {
     while(!(surface && declared_infix_token(tok)) &&
           (is("(") || (is("{") && (!surface || !looks_like_level_args())) || is("0") || is("1") || is("*") || is("⊤") || is("⊥") || (identifier() && !is("in")) || (is("[") && !path_faces(env) && t[root].k!=SORT && t[root].k!=U))) {
         bool written_implicit=is("{");
+        Term f=t[root];
+        if(surface && !args && !paren && is("_") &&
+           (f.k==GLOBAL || f.k==PARAM || f.k==SEALED) &&
+           !implicit_prefix[f.b] && t[f.a].k==PI && t[t[f.a].b].k==PI) {
+            next();
+            if(is("in") || is("_") || declared_infix_token(tok))
+                fail("missing argument after blank");
+            Id value=atom(env,d+1);
+            Id formal=t[t[f.a].b].a;
+            Id candidate=argument_candidate(formal,operand_type(value,env),false,0,d+1);
+            if(!candidate) fail("cannot resolve blank from next argument");
+            x=app(app(infer_call_level(x,candidate,env),candidate),value);
+            args=2;
+            continue;
+        }
         Id arg;
         if(is("[")) arg=v_arg(env,d+1);
         else if(surface && is("{")) {

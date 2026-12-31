@@ -208,6 +208,18 @@ rc=0
 diagnostic=$(fixed_prefix 'plus a (s b) = s (plus a b)' 'infixl 6 ◌+◌' 'abbrev ◌+◌ : N → N → N' \
     'a + z = a' 'x + s y = y + y' | ./cedar --surface 2>&1) || rc=$?
 [[ $rc == 1 && $diagnostic == *'recursive prefix changed'* ]]
+dependent_call() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'data Pair : N → N → Type 0 where' '  pair : (x y : N) → Pair x y' \
+        'abbrev project : (x : N) → Pair x x → N' 'project x p = x' "$@"
+}
+dependent_call 'abbrev found : (n : N) → Pair n n → N' 'found n p = project _ p' | ./cedar --surface
+if dependent_call 'abbrev bad : Pair z (s z) → N' 'bad p = project _ p' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if dependent_call 'abbrev bad : N → N' 'bad p = project _ p' | ./cedar --surface 2>/dev/null; then exit 1; fi
+dependent_call 'data U {l} : Type 0 where' '  u : U' \
+    'abbrev wrap : Type 0 → Type 0' 'wrap A = A' \
+    'abbrev get {l} : wrap (U {l}) → N' 'get h = z' \
+    'abbrev found : wrap (U {1}) → N' 'found h = get h' | ./cedar --surface
 # The opt-in record precedes the ordinary diagnostic and carries a rule.
 rc=0
 diag=$(printf '%s\n' 'T : Type 00' | ./cedar --diagnostic-tsv 2>&1) || rc=$?
