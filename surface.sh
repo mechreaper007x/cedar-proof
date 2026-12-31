@@ -72,7 +72,7 @@ done < <(find "$root" \( -type f -o -type l \) -name '*.antt' -print0 | LC_ALL=C
 awk -F '\t' '
     NR==1 {next}
     NF!=6 || seen[$1]++ || $4=="timeout" || $4=="mismatch" {exit 1}
-    $2=="reject" && $5=="resource-limit" {exit 1}
+    $5=="resource-limit" {print "Surface resource regression",$1; exit 1}
     {suite[$2]++; result[$5]++}
     END {
         for(k in result) print "Surface probe",k,result[k]
