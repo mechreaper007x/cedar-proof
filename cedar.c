@@ -44,6 +44,8 @@ static bool surface_infix_lhs;
 /* Only the written signature is needed while parsing its clauses.
    Keep binder visibility outside the kernel's term representation. */
 static bool reading_signature;
+static bool leading_type[DEFINITIONS];
+static Id surface_domain[DEPTH];
 static Id implicit_pis[DEPTH];
 static unsigned implicit_count;
 static bool implicit_pi(Id p) {
@@ -1036,6 +1038,40 @@ static Id infix_function(const SurfaceFixity *fixity) {
     if(!found) fail("unknown operator name");
     return found;
 }
+/* Solve {A : Type l} from an operand whose declared domain is A.
+   Only use directly scoped variables and monomorphic closed heads. */
+static Id operand_type(Id x,unsigned env) {
+    Term e=t[x];
+    if(e.k==VAR && e.a<env) {
+        unsigned slot=env-1-e.a;
+        if(surface_domain[slot]) return walk(surface_domain[slot],0,false,env-slot,0);
+    }
+    if((e.k==GLOBAL || e.k==PARAM || e.k==SEALED || e.k==SORT) && !data[e.b].nlevel)
+        return e.a;
+    if(e.k==CTOR) {
+        Data *owner=&data[t[data[e.b].owner].b];
+        if(!owner->nlevel && !owner->nparam && !owner->nindex) return e.a;
+    }
+    return 0;
+}
+static Id operator_application(Id fn,Id left,Id right,unsigned env) {
+    Term f=t[fn];
+    if((f.k==GLOBAL || f.k==SEALED || f.k==PARAM) && leading_type[f.b]) {
+        Id type=operand_type(left,env);
+        if(!type) type=operand_type(right,env);
+        if(!type) fail("cannot infer operator domain");
+        Data *decl=&data[f.b];
+        if(decl->nlevel) {
+            Id kind=operand_type(type,env);
+            if(!kind || t[kind].k!=U || decl->nlevel!=1 ||
+               t[t[f.a].a].a!=level_var(decl->levelatom[0]))
+                fail("cannot infer operator level");
+            fn=node(LAPPLY,fn,node(ENDS,node(LEVEL,t[kind].a,0),0));
+        }
+        fn=app(fn,type);
+    }
+    return app(app(fn,left),right);
+}
 static Id infix_expression(unsigned env,unsigned d,uint64_t minimum,Name binder) {
     Id left=component(env,d,binder);
     for(;;) {
@@ -1059,7 +1095,7 @@ static Id infix_expression(unsigned env,unsigned d,uint64_t minimum,Name binder)
             if(slot>=recursive_slots || !recursive_slot[slot] || slot+1>=env)
                 fail("recursive call requires an immediate recursive field");
             left=app(var(env-slot-2),right);
-        } else left=app(app(infix_function(&fixity),left),right);
+        } else left=operator_application(infix_function(&fixity),left,right,env);
         binder[0]=0;
     }
     return left;
@@ -1216,7 +1252,10 @@ static Id expr(unsigned env,unsigned d) {
             bool dimension=surface && !implicit && width==1 && t[domain].k==INTERVAL &&
                 local[env][0] && (!group_count || groups[group_count-1].complete);
             if(dimension) path_env=env+1;
+            if(surface) for(unsigned j=0;j<width;j++)
+                surface_domain[env+j]=j ? walk(domain,0,false,j,0) : domain;
             Id body=expr(env+width,d+1);
+            if(surface) for(unsigned j=0;j<width;j++) surface_domain[env+j]=0;
             path_env=outer_path;
             if(dimension && is("[")) return surface_path(body,env+1,d);
             while(width) {
@@ -1364,6 +1403,11 @@ int main(int argc,char **argv) {
         reading_signature=surface;
         Id type=expr(0,0);
         reading_signature=false;
+        if(surface && implicit_pi(type) && t[t[type].a].k==U) {
+            Id rest=t[type].b;
+            leading_type[count]=t[rest].k==PI && !implicit_pi(rest) &&
+                t[t[rest].a].k==VAR && t[t[rest].a].a==0;
+        }
         if(tok[0]) fail("extra signature input");
         Id mark=used;
         if(is_sealed) {

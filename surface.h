@@ -215,8 +215,12 @@ static Id surface_clause(Id expected) {
         expected=p.b;
     }
     need("=");
+    for(unsigned j=0;j<n;j++) surface_domain[j]=domains[j];
     Id body=expr(n,0);
+    for(unsigned j=0;j<n;j++) surface_domain[j]=0;
     if(tok[0]) fail("extra body input");
+    if(t[body].k==LAM && (t[body].a&3u)==DOM_TERM && t[head(expected,0)].k==PATH)
+        body=node(PLAM,0,t[body].b);
     while(n) {
         --n;
         enum DomSort sort=dom_sort(domains[n]);
