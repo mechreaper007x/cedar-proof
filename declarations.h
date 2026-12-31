@@ -304,9 +304,15 @@ static void parse_data_params(Id *paramtype,unsigned *nparam,MutualGroup *g) {
 static const char *signature_owner(Id type,const MutualGroup *group) {
     while(t[type].k==PI) type=t[type].b;
     while(t[type].k==APP) type=t[type].a;
-    if(t[type].k==LAPPLY) type=t[type].a;
-    for(unsigned i=0;i<group->nsorts;i++)
-        if(type==globals[group->sorts[i]]) return names[group->sorts[i]];
+    bool written_levels=t[type].k==LAPPLY;
+    if(written_levels) type=t[type].a;
+    for(unsigned i=0;i<group->nsorts;i++) {
+        if(type!=globals[group->sorts[i]]) continue;
+        const char *owner=names[group->sorts[i]];
+        if(surface && written_levels)
+            fail_at("NotASignature",__func__,line,owner,"constructor target inherits declaration levels");
+        return owner;
+    }
     return names[count];
 }
 /* A constructor's result indices may not depend on any of its final
@@ -605,6 +611,8 @@ static bool datatype(void) {
                 unsigned lvx[FIELDS];
                 unsigned nlvx=0;
                 if(level_chain(target,lvx,&nlvx,FIELDS)) {
+                    if(surface)
+                        fail_at("NotASignature",__func__,line,checking,"recursive target inherits declaration levels");
                     if(nlvx!=g->nlevel) fail("level argument arity");
                     for(unsigned i=0;i<nlvx;i++)
                         if(lvx[i]!=level_var(g->levelatom[i]))

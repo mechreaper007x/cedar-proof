@@ -7,7 +7,7 @@
    reclabel holding their field labels. */
 /* Scratch spines also hold uniform parameters. Constructor fields
    and index telescopes retain their separate declaration bound. */
-enum { CASES=64, MEMBER_LIMIT=128, FIELDS=160, MAX_GROUP_SORTS=16, MAX_GROUPS=2048, MAX_ELIM_ARGS=CASES+2*FIELDS+MAX_GROUP_SORTS+1 };
+enum { CASES=128, MEMBER_LIMIT=128, FIELDS=160, MAX_GROUP_SORTS=16, MAX_GROUPS=2048, MAX_ELIM_ARGS=CASES+2*FIELDS+MAX_GROUP_SORTS+1 };
 typedef struct {
     unsigned first, cases, fields;
     Id owner, result;

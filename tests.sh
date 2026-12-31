@@ -72,6 +72,9 @@ mutual_surface 'mutual' '  data Tree (A : Type 0) : Type 0 where' \
 surface_reject 'mutual' '  data A : Type 0 where' '    a : B' '  data B : Type 0 where'
 surface_reject 'mutual' '  data A (X : Type 0) : Type 0 where' '  data B (X : Type 1) : Type 0 where'
 surface_reject 'mutual' '  data A : Type 0 where' '    bad : (B → A) → A' '  data B : Type 0 where'
+surface_reject 'data D {l} : Type l where' '  bad : D {l}'
+surface_reject 'data D {l} : Type l where' '  bad : D {l} → D'
+printf '%s\n' 'data D {l} : Type l where' '  ok : D → D' | ./cedar --surface
 rc=0
 after_block=$(mutual_surface 'abbrev broken : Unknown' | ./cedar --surface 2>&1) || rc=$?
 [[ $rc == 1 && $after_block == *'line 7:'* ]]
