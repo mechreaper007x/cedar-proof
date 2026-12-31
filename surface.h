@@ -94,7 +94,7 @@ static void surface_pattern(Id expected,unsigned n,bool implicit) {
    method, with an extra induction hypothesis after each recursive field.
    No reference to the definition being checked enters the kernel. */
 static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domains) {
-    if(prefix>=DEPTH-1 || (prefix && surface_infix_lhs)) fail("unsupported split prefix");
+    if(prefix>=DEPTH-1 || (prefix>1 && surface_infix_lhs)) fail("unsupported split prefix");
     for(unsigned j=0;j<prefix;j++) {
         if(dom_sort(domains[j])!=DOM_TERM) fail("unsupported split domain");
         recursive_slot[j]=false;
@@ -113,7 +113,14 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
                 if(strcmp(fn,names[count])) fail("missing constructor clause");
             }
         }
-        if(row) for(unsigned j=0;j<prefix;j++) pattern_variable(j);
+        if(row) {
+            for(unsigned j=0;j<prefix;j++) pattern_variable(j);
+            if(prefix && surface_infix_lhs) {
+                int op=surface_fixity_for_name(names[count]);
+                if(op<0) fail("missing operator declaration");
+                need(surface_fixities[op].token);
+            }
+        }
         bool paren=take("(");
         Name key;
         name(key);
@@ -137,7 +144,7 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
             ++n;
         }
         if(paren) need(")");
-        if(surface_infix_lhs) {
+        if(surface_infix_lhs && !prefix) {
             int op=surface_fixity_for_name(names[count]);
             if(op<0 || !is(surface_fixities[op].token))
                 fail("missing infix operator in clause");
@@ -146,8 +153,8 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
         /* The motive includes the remaining telescope. The induction
            hypothesis therefore accepts the same trailing arguments as
            the function. Only ordinary term binders are supported here. */
-        /* Prefix recursion requires checking all preserved arguments. */
-        recursive_slots=prefix ? 0 : n;
+        recursive_prefix=prefix;
+        recursive_slots=n;
         Id rest=t[type].b;
         while(!is("=")) {
             if(n>=DEPTH) fail("clause depth limit");
@@ -165,7 +172,7 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
         }
         need("=");
         Id method=expr(n,0);
-        recursive_slots=0;
+        recursive_prefix=recursive_slots=0;
         if(tok[0]) fail("extra clause input");
         while(n>prefix) { --n; method=node(LAM,0,method); }
         methods[ci]=method;

@@ -192,6 +192,15 @@ later_split() {
 if later_split 'choose A x y on = x' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if later_split 'choose A x y on = x' 'choose A x y on = y' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if later_split 'choose A x y on = x' 'choose A x y off = on' | ./cedar --surface 2>/dev/null; then exit 1; fi
+fixed_prefix() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'abbrev plus : N → N → N' 'plus a z = a' "$@"
+}
+[[ $(fixed_prefix 'plus a (s b) = s (plus a b)' 'abbrev value : N' 'value = plus (s z) (s z)' | ./cedar --surface --nf value) == 's (s z)' ]]
+[[ $(fixed_prefix 'plus a (s b) = s (plus a b)' 'infixl 6 ◌+◌' 'abbrev ◌+◌ : N → N → N' \
+    'a + z = a' 'x + s y = s (x + y)' 'abbrev value : N' 'value = s z + s z' | ./cedar --surface --nf value) == 's (s z)' ]]
+if fixed_prefix 'plus a (s b) = plus b b' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if fixed_prefix 'plus a (s b) = (λ a. plus a b) z' | ./cedar --surface 2>/dev/null; then exit 1; fi
 # The opt-in record precedes the ordinary diagnostic and carries a rule.
 rc=0
 diag=$(printf '%s\n' 'T : Type 00' | ./cedar --diagnostic-tsv 2>&1) || rc=$?

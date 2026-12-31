@@ -4,7 +4,7 @@ static Name local[DEPTH],names[DEFINITIONS],sym_names[MAX_SYMS],tok;
 
 static unsigned count;
 static bool surface;
-static unsigned recursive_slots;
+static unsigned recursive_slots,recursive_prefix;
 static bool recursive_slot[DEPTH];
 static char buf[LINE], *pos;
 static bool is(const char *s) { return !strcmp(tok,s); }
@@ -799,6 +799,15 @@ static Id simple(unsigned env,unsigned d) {
         }
     }
     if(recursive_slots && !skip && !strcmp(s,names[count])) {
+        /* The method closes over each prefix binder. Names must resolve
+           to those exact slots even beneath a shadowing lambda. */
+        for(unsigned j=0;j<recursive_prefix;j++) {
+            Name fixed;
+            name(fixed);
+            unsigned i=env;
+            while(i && strcmp(local[i-1],fixed)) --i;
+            if(i!=j+1) fail("recursive prefix changed");
+        }
         Name field;
         name(field);
         for(unsigned i=env;i;i--) {
@@ -1250,12 +1259,15 @@ static Id infix_expression(unsigned env,unsigned d,uint64_t minimum,Name binder)
                 fail("non-associative operator chain");
         }
         if(recursive_slots && !strcmp(fixity.name,names[count])) {
-            if(t[left].k!=VAR || t[left].a>=env)
+            if(recursive_prefix && (t[left].k!=VAR || t[left].a!=env-1))
+                fail("recursive prefix changed");
+            Id field=recursive_prefix ? right : left;
+            if(t[field].k!=VAR || t[field].a>=env)
                 fail("recursive call requires an immediate recursive field");
-            unsigned slot=env-t[left].a-1;
+            unsigned slot=env-t[field].a-1;
             if(slot>=recursive_slots || !recursive_slot[slot] || slot+1>=env)
                 fail("recursive call requires an immediate recursive field");
-            left=app(var(env-slot-2),right);
+            left=recursive_prefix ? var(env-slot-2) : app(var(env-slot-2),right);
         } else left=operator_application(infix_function(&fixity),left,right,env);
         binder[0]=0;
     }
