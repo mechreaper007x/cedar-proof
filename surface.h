@@ -235,11 +235,24 @@ static Id specialize_result(Id body,Id expected) {
    domain is already scoped over exactly the preceding binders. */
 static Id surface_clause(Id expected) {
     Id domains[DEPTH];
+    bool path_binder[DEPTH]={false};
     bool plain_prefix=true;
     unsigned n=0, visible=0;
     for(;;) {
         if(is("=") && t[expected].k!=PI) break;
         Term p=t[expected];
+        /* A path family is already under its dimension binder. Keep
+           the original PATH signature for both kernel boundary checks. */
+        if(p.k==PATH) {
+            if(n>=DEPTH) fail("parameter limit");
+            plain_prefix=false;
+            path_binder[n]=true;
+            domains[n]=node(INTERVAL,0,0);
+            pattern_variable(n);
+            ++n;
+            expected=p.a;
+            continue;
+        }
         if(p.k!=PI) fail("too many clause parameters");
         enum DomSort sort=dom_sort(p.a);
         if(sort!=DOM_PROOF && is("=")) break;
@@ -278,6 +291,10 @@ static Id surface_clause(Id expected) {
         body=node(PLAM,0,t[body].b);
     while(n) {
         --n;
+        if(path_binder[n]) {
+            body=node(PLAM,0,body);
+            continue;
+        }
         enum DomSort sort=dom_sort(domains[n]);
         Id hint=local[n][0] ? intern_label(local[n])+1 : 0;
         if(sort==DOM_PROOF) body=node(ENDS,t[domains[n]].a,body);

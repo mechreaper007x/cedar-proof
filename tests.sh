@@ -23,6 +23,12 @@ abbrev keep : (i : 𝕀) (φ : 𝔽) → [φ] → Bit → Bit
 keep i φ x = x
 abbrev endpoint : (i : 𝕀) → [i = 0] → Bit
 endpoint i = low
+abbrev line : (i : 𝕀) → Bit [ i = 0 ↦ low | i = 1 ↦ low ]
+line i = low
+abbrev copyLine : (i : 𝕀) → Bit [ i = 0 ↦ low | i = 1 ↦ low ]
+copyLine i = line i
+abbrev constantLine : (x : Bit) → (i : 𝕀) → Bit [ i = 0 ↦ x | i = 1 ↦ x ]
+constantLine x _ = x
 abbrev first : Bit → Bit → Bit → Bit
 first x _ _ = x
 ANTT
@@ -34,6 +40,10 @@ surface_reject() {
 surface_reject 'data Bool : Type 0 where' '  yes yes : Bool'
 surface_reject 'data Bool : Type 0 where' '  yes no : Bool' 'abbrev bad : Bool → Bool' 'bad yes = no'
 surface_reject 'axiom postulate : Type 0'
+for side in 0 1; do
+    surface_reject 'data Bit : Type 0 where' '  low high : Bit' \
+        "abbrev bad : (i : 𝕀) → Bit [ i = $side ↦ high ]" 'bad i = low'
+done
 surface_reject 'data Bool : Type 0 where' '  yes no : Bool' 'abbrev bad : Path Bool yes no' 'bad = ⟨i⟩ yes'
 surface_reject 'abbrev bad : Type 0' 'bad = Type 0'
 surface_reject 'abbrev bad : Type 0' 'bad = _'
