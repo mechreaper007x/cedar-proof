@@ -183,6 +183,15 @@ prefix_level 'abbrev twice {k} : {T : Type k} → (T → T) → T → T' \
     'abbrev result : Bit' 'result = captured yes' | ./cedar --surface --nf result) == yes ]]
 apply_level 'abbrev applyTwo {l} : {A B : Type l} → (A → A → B) → A → B' \
     'applyTwo f a = f a a' 'abbrev result : Bit' 'result = applyTwo (λ x y. flag (ident y)) z' | ./cedar --surface
+later_split() {
+    printf '%s\n' 'data Bit : Type 0 where' '  on off : Bit' \
+        'abbrev choose : (A : Type 0) → A → A → Bit → A' "$@"
+}
+[[ $(later_split 'choose A x y on = x' 'choose T u v off = v' \
+    'abbrev result : Bit' 'result = choose Bit on off off' | ./cedar --surface --nf result) == off ]]
+if later_split 'choose A x y on = x' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if later_split 'choose A x y on = x' 'choose A x y on = y' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if later_split 'choose A x y on = x' 'choose A x y off = on' | ./cedar --surface 2>/dev/null; then exit 1; fi
 # The opt-in record precedes the ordinary diagnostic and carries a rule.
 rc=0
 diag=$(printf '%s\n' 'T : Type 00' | ./cedar --diagnostic-tsv 2>&1) || rc=$?

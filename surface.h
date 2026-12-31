@@ -93,7 +93,13 @@ static void surface_pattern(Id expected,unsigned n,bool implicit) {
 /* Split on a monomorphic inductive argument. Every branch is a closed
    method, with an extra induction hypothesis after each recursive field.
    No reference to the definition being checked enters the kernel. */
-static Id surface_cases(Id type,Id sort,MutualGroup *g) {
+static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domains) {
+    if(prefix>=DEPTH-1 || (prefix && surface_infix_lhs)) fail("unsupported split prefix");
+    for(unsigned j=0;j<prefix;j++) {
+        if(dom_sort(domains[j])!=DOM_TERM) fail("unsupported split domain");
+        recursive_slot[j]=false;
+        surface_domain[j]=domains[j];
+    }
     Data *s=&data[t[sort].b];
     if(g->nsorts!=1 || s->nparam || s->nlevel || s->nindex || !g->nctors)
         fail("unsupported pattern family");
@@ -107,6 +113,7 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g) {
                 if(strcmp(fn,names[count])) fail("missing constructor clause");
             }
         }
+        if(row) for(unsigned j=0;j<prefix;j++) pattern_variable(j);
         bool paren=take("(");
         Name key;
         name(key);
@@ -116,7 +123,7 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g) {
         if(methods[ci]) fail("duplicate constructor clause");
         Data *c=&data[g->ctors[ci]];
         if(c->ndim) fail("unsupported constructor pattern");
-        unsigned n=0;
+        unsigned n=prefix;
         for(unsigned f=0;f<c->fields;f++) {
             if(n+2>DEPTH) fail("pattern depth limit");
             pattern_variable(n);
@@ -139,7 +146,8 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g) {
         /* The motive includes the remaining telescope. The induction
            hypothesis therefore accepts the same trailing arguments as
            the function. Only ordinary term binders are supported here. */
-        recursive_slots=n;
+        /* Prefix recursion requires checking all preserved arguments. */
+        recursive_slots=prefix ? 0 : n;
         Id rest=t[type].b;
         while(!is("=")) {
             if(n>=DEPTH) fail("clause depth limit");
@@ -159,20 +167,31 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g) {
         Id method=expr(n,0);
         recursive_slots=0;
         if(tok[0]) fail("extra clause input");
-        while(n) { --n; method=node(LAM,0,method); }
+        while(n>prefix) { --n; method=node(LAM,0,method); }
         methods[ci]=method;
     }
-    Id saved=ctx[0];
-    ctx[0]=sort;
-    CofCtx outer=cof_push_env(0);
-    unsigned level=formation(t[type].b,1,0);
+    Id saved[DEPTH];
+    CofCtx outer=cur_cof;
+    for(unsigned j=0;j<=prefix;j++) {
+        saved[j]=ctx[j];
+        ctx[j]=j==prefix ? sort : domains[j];
+        (void)cof_push_env(j);
+    }
+    unsigned level=formation(t[type].b,prefix+1,0);
     cur_cof=outer;
-    ctx[0]=saved;
+    for(unsigned j=0;j<=prefix;j++) ctx[j]=saved[j];
     if(level==LARGE) fail("unsupported elimination motive");
     Id motive=node(LAM,0,t[type].b);
     Id result=app(eliminator(sort,level),motive);
     for(unsigned i=0;i<g->nctors;i++) result=app(result,methods[i]);
-    return node(LAM,0,app(result,var(0)));
+    /* The eliminator and methods were built outside the scrutinee. */
+    if(prefix) result=walk(result,0,false,1,0);
+    result=node(LAM,0,app(result,var(0)));
+    while(prefix) {
+        surface_domain[--prefix]=0;
+        result=node(LAM,0,result);
+    }
+    return result;
 }
 /* A bare definition can specialize to a known application when
    each implicit parameter occurs directly in its result spine.
@@ -208,17 +227,8 @@ static Id specialize_result(Id body,Id expected) {
    De Bruijn indices include unnameable proof slots. A face in a proof
    domain is already scoped over exactly the preceding binders. */
 static Id surface_clause(Id expected) {
-    if(t[expected].k==PI && t[t[expected].a].k==SORT) {
-        Id sort=t[expected].a;
-        Data *s=&data[t[sort].b];
-        if(s->group_id) {
-            MutualGroup *g=&groups[s->group_id-1];
-            for(unsigned i=0;i<g->nctors;i++)
-                if(is("(") || is(names[g->ctors[i]]))
-                    return surface_cases(expected,sort,g);
-        }
-    }
     Id domains[DEPTH];
+    bool plain_prefix=true;
     unsigned n=0, visible=0;
     for(;;) {
         if(is("=") && t[expected].k!=PI) break;
@@ -229,6 +239,13 @@ static Id surface_clause(Id expected) {
         if(n>=DEPTH) fail("parameter limit");
         domains[n]=p.a;
         bool implicit=implicit_pi(expected);
+        if(implicit || sort!=DOM_TERM) plain_prefix=false;
+        if(plain_prefix && t[p.a].k==SORT && data[t[p.a].b].group_id) {
+            MutualGroup *g=&groups[data[t[p.a].b].group_id-1];
+            for(unsigned i=0;i<g->nctors;i++)
+                if(is("(") || is(names[g->ctors[i]]))
+                    return surface_cases(expected,p.a,g,n,domains);
+        }
         if(sort==DOM_PROOF || omitted_pattern(expected)) local[n][0]=0;
         else {
             if(implicit!=take("{")) fail("clause binder visibility mismatch");
