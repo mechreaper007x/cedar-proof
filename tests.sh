@@ -27,6 +27,8 @@ abbrev line : (i : 𝕀) → Bit [ i = 0 ↦ low | i = 1 ↦ low ]
 line i = low
 abbrev copyLine : (i : 𝕀) → Bit [ i = 0 ↦ low | i = 1 ↦ low ]
 copyLine i = line i
+abbrev getEnd : Bit
+getEnd = copyLine 1
 abbrev constantLine : (x : Bit) → (i : 𝕀) → Bit [ i = 0 ↦ x | i = 1 ↦ x ]
 constantLine x _ = x
 abbrev first : Bit → Bit → Bit → Bit

@@ -1186,7 +1186,16 @@ static Id spine(unsigned env,unsigned d) {
                 x=infer_call_level(x,arg,env);
         }
         Id pair=infer_pair && args==1 ? higher_call(root,t[x].b,arg,env) : 0;
-        x=pair ? pair : app(x,arg);
+        /* Surface path application uses ordinary juxtaposition. Only
+           select AT for a known path, leaving dimension validation to
+           the kernel. A Pi over the interval remains an ordinary APP. */
+        Id domain=0;
+        if(surface && !pair && !written_implicit &&
+           (t[arg].k==VAR || t[arg].k==POINT) &&
+           (t[x].k==GLOBAL || t[x].k==PARAM || t[x].k==SEALED || t[x].k==VAR))
+            domain=operand_type(x,env);
+        if(domain && t[domain].k==PATH) x=node(AT,x,arg);
+        else x=pair ? pair : app(x,arg);
         args++;
         x=insert_uniform(x,sort,&args,env);
     }
