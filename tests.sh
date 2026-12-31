@@ -95,9 +95,9 @@ surface_paths() {
 surface_paths 'abbrev ok : Paths Bit on on' 'ok = ⟨i⟩ on' | ./cedar --surface
 if surface_paths 'abbrev bad : Paths Bit on off' 'bad = ⟨i⟩ on' | ./cedar --surface 2>/dev/null; then exit 1; fi
 surface_reject 'data Bit : Type 0 where' '  on : Bit' 'abbrev bad : Type 0' 'bad = (i : 𝕀) → Bit [ i = 0 ↦ on | i = 0 ↦ on ]'
-printf '%s\n' 'infix 40 ◌==◌' 'infixr 50 ◌++◌' 'infixl 0 ◌+◌' | ./cedar --surface
-surface_reject 'infixl 42949672950 ◌+◌'
-surface_reject 'infixl 12ab ◌+◌'
+printf '%s\n' 'data N : Type 0 where' '  z : N' 'infix 40 ◌==◌' 'infixr 50 ◌++◌' 'infixl 0 ◌+◌' | ./cedar --surface
+surface_reject 'data N : Type 0 where' 'infixl 42949672950 ◌+◌'
+surface_reject 'data N : Type 0 where' 'infixl 12ab ◌+◌'
 infix_surface() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'infixl 6 ◌+◌ ◌++◌' 'infixr 7 ◌*◌' \
@@ -116,7 +116,7 @@ infix_surface() {
 [[ $(infix_surface | ./cedar --surface --nf recursive_operator) == 's (s z)' ]]
 [[ $(infix_surface | ./cedar --surface --nf right_chain) == 's (s z)' ]]
 [[ $(infix_surface | ./cedar --surface --nf precedence) == 's (s z)' ]]
-if printf '%s\n' 'infixl 4294967296 ◌+◌' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if printf '%s\n' 'data N : Type 0 where' 'infixl 4294967296 ◌+◌' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if printf '%s\n' 'infixl 6 ◌+◌' 'infixr 6 ◌+◌' | ./cedar --surface 2>/dev/null; then exit 1; fi
 surface_add() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
