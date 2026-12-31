@@ -95,6 +95,9 @@ polymorphic_paths() {
 }
 polymorphic_paths 'abbrev ok : on ≡ on' 'ok = λ _. on' | ./cedar --surface
 if polymorphic_paths 'abbrev bad : on ≡ off' 'bad = λ _. on' | ./cedar --surface 2>/dev/null; then exit 1; fi
+polymorphic_paths 'abbrev keep : Bit → Bit' 'keep x = x' \
+    'abbrev «use» : (x : Bit) → keep x ≡ x' '«use» x = same' | ./cedar --surface
+if polymorphic_paths 'abbrev bad : on ≡ off' 'bad = same' | ./cedar --surface 2>/dev/null; then exit 1; fi
 surface_paths() {
     printf '%s\n' 'data Bit : Type 0 where' '  on off : Bit' \
         'abbrev Paths : (A : Type 0) → A → A → Type 0' \

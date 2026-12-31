@@ -174,6 +174,36 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g) {
     for(unsigned i=0;i<g->nctors;i++) result=app(result,methods[i]);
     return node(LAM,0,app(result,var(0)));
 }
+/* A bare definition can specialize to a known application when
+   each implicit parameter occurs directly in its result spine.
+   Repeated positions are checked by conversion in the final judgment. */
+static Id specialize_result(Id body,Id expected) {
+    Term f=t[body];
+    if(f.k!=GLOBAL && f.k!=SEALED && f.k!=PARAM) return body;
+    unsigned n=implicit_prefix[f.b];
+    if(!n || n>FIELDS || t[expected].k!=APP) return body;
+    Id result=f.a;
+    for(unsigned j=0;j<n;j++) result=t[result].b;
+    Id formal[FIELDS],actual[FIELDS],solutions[FIELDS]={0},fh,ah,fl,al;
+    unsigned arity=appl_args(result,formal,FIELDS,&fh,&fl);
+    if(!arity || arity!=appl_args(expected,actual,FIELDS,&ah,&al) || fh!=ah)
+        return body;
+    for(unsigned j=0;j<arity;j++) {
+        Term v=t[formal[j]];
+        if(v.k!=VAR || v.a>=n) continue;
+        unsigned slot=n-1-v.a;
+        if(!solutions[slot]) solutions[slot]=actual[j];
+    }
+    for(unsigned j=0;j<n;j++) if(!solutions[j]) return body;
+    Data *decl=&data[f.b];
+    if(decl->nlevel) {
+        if(decl->nlevel!=1 || !fl || !al || t[fl].b || t[al].b ||
+           t[t[fl].a].a!=level_var(decl->levelatom[0])) return body;
+        body=node(LAPPLY,body,al);
+    }
+    for(unsigned j=0;j<n;j++) body=app(body,solutions[j]);
+    return body;
+}
 /* Elaborate one variable-only clause against its declared telescope.
    De Bruijn indices include unnameable proof slots. A face in a proof
    domain is already scoped over exactly the preceding binders. */
@@ -219,6 +249,7 @@ static Id surface_clause(Id expected) {
     Id body=expr(n,0);
     for(unsigned j=0;j<n;j++) surface_domain[j]=0;
     if(tok[0]) fail("extra body input");
+    body=specialize_result(body,expected);
     if(t[body].k==LAM && (t[body].a&3u)==DOM_TERM && t[head(expected,0)].k==PATH)
         body=node(PLAM,0,t[body].b);
     while(n) {

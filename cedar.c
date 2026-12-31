@@ -45,6 +45,7 @@ static bool surface_infix_lhs;
    Keep binder visibility outside the kernel's term representation. */
 static bool reading_signature;
 static bool leading_type[DEFINITIONS];
+static unsigned implicit_prefix[DEFINITIONS];
 static Id surface_domain[DEPTH];
 static Id implicit_pis[DEPTH];
 static unsigned implicit_count;
@@ -102,6 +103,23 @@ static void next(void) {
     char *start=pos;
     if(!*pos || !strncmp(pos,"--",2)) { tok[0]=0; return; }
     size_t operator_length=0;
+    if(surface && !strncmp(pos,"«",2)) {
+        pos+=2;
+        char *word=pos;
+        while(*pos && strncmp(pos,"»",2)) {
+            if(*pos==' ' || *pos=='"' || *pos=='\\' || !strncmp(pos,"«",2))
+                parse_error("invalid escaped name");
+            ++pos;
+        }
+        size_t size=(size_t)(pos-word);
+        if(!*pos || !size || size>sizeof tok-3) parse_error("invalid escaped name");
+        tok[0]='"';
+        memcpy(tok+1,word,size);
+        tok[size+1]='"';
+        tok[size+2]=0;
+        pos+=2;
+        return;
+    }
     if(surface_operator_at(pos,&operator_length)) pos+=operator_length;
     else if(!strncmp(pos,"→",3) || !strncmp(pos,"↦",3) || !strncmp(pos,"⟨",3) || !strncmp(pos,"⟩",3) || !strncmp(pos,"⊔",3) || !strncmp(pos,"∧",3) || !strncmp(pos,"∨",3) || !strncmp(pos,"⊤",3) || !strncmp(pos,"⊥",3) || !strncmp(pos,"≤",3)) pos+=3;
     else if(!strncmp(pos,"λ",2) || !strncmp(pos,"×",2)) pos+=2;
@@ -1042,6 +1060,17 @@ static Id infix_function(const SurfaceFixity *fixity) {
    Only use directly scoped variables and monomorphic closed heads. */
 static Id operand_type(Id x,unsigned env) {
     Term e=t[x];
+    if(e.k==APP) {
+        Id args[FIELDS],base,levels_arg;
+        unsigned n=appl_args(x,args,FIELDS,&base,&levels_arg);
+        if(levels_arg) return 0;
+        Id ty=operand_type(base,env);
+        for(unsigned j=0;j<n;j++) {
+            if(!ty || t[ty].k!=PI) return 0;
+            ty=instantiate(t[ty].b,args[j]);
+        }
+        return ty;
+    }
     if(e.k==VAR && e.a<env) {
         unsigned slot=env-1-e.a;
         if(surface_domain[slot]) return walk(surface_domain[slot],0,false,env-slot,0);
@@ -1403,6 +1432,8 @@ int main(int argc,char **argv) {
         reading_signature=surface;
         Id type=expr(0,0);
         reading_signature=false;
+        if(surface) for(Id p=type;t[p].k==PI && implicit_pi(p);p=t[p].b)
+            ++implicit_prefix[count];
         if(surface && implicit_pi(type) && t[t[type].a].k==U) {
             Id rest=t[type].b;
             leading_type[count]=t[rest].k==PI && !implicit_pi(rest) &&
