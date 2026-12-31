@@ -125,8 +125,11 @@ done <<'REJECTIONS'
 axioms/AnAxiomAtALine.antt
 core/ACaseThatHandsBackAFieldForcesNothing.antt
 core/AnEliminatorIntoATypeWithOneElementForcesNothing.antt
+core/AnotherTypesConstructorLetThroughOnABlankHasNoCase.antt
+core/AnotherTypesConstructorLetThroughOnABlankMeetsAnEliminator.antt
 hits/CornersDisagree.antt
 hits/PathConstructorFaceArity.antt
+holes/AnUndeterminedImplicitIsNeverAdmitted.antt
 signatures/DataAtTheLargestWrittenLevel.antt
 signatures/MutualFieldTargetLevels.antt
 REJECTIONS
