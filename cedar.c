@@ -1138,7 +1138,39 @@ static Id lambda_call(Id fn,unsigned env,unsigned d) {
     strcpy(tok,last);
     return app(app(call,body),value);
 }
+/* Repeated plain calls such as f A (f A (...)) have the same scope
+   and prefix at every level. Share the prefix, never the application
+   result. Fall back to normal parsing if any intermediate call has a
+   suffix (projection, operator, another argument) or quoted text. */
+static unsigned repeated_calls(const char *start) {
+    size_t width=(size_t)(pos-start);
+    for(const char *s=start;s<pos-1;s++)
+        if(!letter(*s) && !isdigit((unsigned char)*s) && *s!=' ') return 0;
+    char *inner=pos;
+    unsigned copies=0;
+    while(!strncmp(inner,start,width)) {
+        inner+=width;
+        ++copies;
+    }
+    if(!copies) return 0;
+    unsigned depth=1;
+    const char *s=inner;
+    while(depth) {
+        if(!*s || *s=='"' || !strncmp(s,"«",2)) return 0;
+        if(*s=='(') ++depth;
+        if(*s==')') --depth;
+        ++s;
+    }
+    for(unsigned j=0;j<copies;j++) {
+        while(*s==' ') ++s;
+        if(*s!=')') return 0;
+        ++s;
+    }
+    pos=inner;
+    return copies;
+}
 static Id spine(unsigned env,unsigned d) {
+    const char *start=surface && identifier() ? pos-strlen(tok) : NULL;
     bool paren=is("(");
     bool allow_levels=!paren;
     Id x=atom(env,d+1);
@@ -1175,6 +1207,19 @@ static Id spine(unsigned env,unsigned d) {
             continue;
         }
         Id arg;
+        if(start && is("(") && args && !infer_pair && f.k==GLOBAL && t[x].k==APP) {
+            unsigned copies=repeated_calls(start);
+            if(copies) {
+                Id nested=simple(env,d+1);
+                while(copies--) {
+                    nested=app(x,nested);
+                    need(")");
+                }
+                x=app(x,nested);
+                ++args;
+                continue;
+            }
+        }
         if(is("[")) arg=v_arg(env,d+1);
         else if(surface && is("{")) {
             next();
@@ -1202,7 +1247,7 @@ static Id spine(unsigned env,unsigned d) {
            (t[arg].k==VAR || t[arg].k==POINT) &&
            (t[x].k==GLOBAL || t[x].k==PARAM || t[x].k==SEALED || t[x].k==VAR))
             domain=operand_type(x,env);
-        if(domain && t[domain].k==PATH) x=node(AT,x,arg);
+        if(domain && t[head(domain,d+1)].k==PATH) x=node(AT,x,arg);
         else x=pair ? pair : app(x,arg);
         args++;
         x=insert_uniform(x,sort,&args,env);

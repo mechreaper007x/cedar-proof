@@ -33,6 +33,10 @@ abbrev constantLine : (x : Bit) → (i : 𝕀) → Bit [ i = 0 ↦ x | i = 1 ↦
 constantLine x _ = x
 abbrev first : Bit → Bit → Bit → Bit
 first x _ _ = x
+abbrev Loop : Bit → Type 0
+Loop x = (i : 𝕀) → Bit [ i = 0 ↦ x | i = 1 ↦ x ]
+abbrev atStart : (x : Bit) → Loop x → Bit
+atStart x p = p 0
 abbrev Path : Bit → Bit
 Path x = x
 abbrev named : Bit
@@ -40,6 +44,15 @@ named = Path low
 abbrev shadow : Bit → Bit
 shadow PathP = PathP
 ANTT
+# Exercise nested application parsing without a deep kernel check.
+# The unresolved leaf must still be diagnosed before the depth limit.
+nested=$(printf 'wrap Bit (%.0s' {1..1200})
+ends=$(printf ')%.0s' {1..1200})
+rc=0
+msg=$(printf '%s\n' 'data Bit : Type 0 where' '  on : Bit' \
+    'abbrev wrap : (A : Type 0) → A → A' 'wrap A a = a' \
+    'abbrev chain : Bit' "chain = ${nested}unknownLeaf${ends}" | ./cedar --surface 2>&1) || rc=$?
+[[ $rc == 1 && $msg == *'unknown name'* ]]
 surface_reject() {
     local rc=0
     printf '%s\n' "$@" | ./cedar --surface 2>/dev/null || rc=$?
