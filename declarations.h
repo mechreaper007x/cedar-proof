@@ -264,6 +264,17 @@ static bool typed_data_group(void) {
     strcpy(tok,"{");
     return typed;
 }
+/* Declarations build their telescope in ctx, outside the clause
+   parser. Expose just its checked prefix while reading the next type
+   or boundary. Never carry a field's domain into a later declaration. */
+static Id declaration_expr(unsigned env) {
+    if(!surface) return expr(env,0);
+    if(env>=DEPTH) fail("binder limit");
+    memcpy(surface_domain,ctx,env*sizeof(Id));
+    Id result=expr(env,0);
+    memset(surface_domain,0,env*sizeof(Id));
+    return result;
+}
 static void parse_data_params(Id *paramtype,unsigned *nparam,MutualGroup *g) {
     while(is("(") || typed_data_group()) {
         bool implicit=is("{");
@@ -279,7 +290,7 @@ static void parse_data_params(Id *paramtype,unsigned *nparam,MutualGroup *g) {
         }
         need(":");
         unsigned before=*nparam;
-        Id type=expr(before,0);
+        Id type=declaration_expr(before);
         need(implicit ? "}" : ")");
         for(unsigned j=0;j<before;j++)
             for(unsigned k=0;k<m;k++)
@@ -436,7 +447,7 @@ static bool datatype(void) {
             if(named) {
                 if(m>MEMBER_LIMIT-ni || m>DEPTH-env) fail("index limit");
                 need(":");
-                Id type=expr(env,0);
+                Id type=declaration_expr(env);
                 need(")");
                 if(formation(type,env,0)==LARGE) fail("dimension index type");
                 for(unsigned j=0;j<m;j++) {
@@ -555,7 +566,7 @@ static bool datatype(void) {
         c->nlevel=0; c->sortlevel=0; c->group_id=gid; c->sort_pos=0;
         c->ndim=0; c->boundary=0;
         CofCtx ctor_saved_cof=cur_cof;
-        Id type=expr(nparam,0);
+        Id type=declaration_expr(nparam);
         const char *owner=signature_owner(type,g);
         checking=owner;
         check_result_scope(type,g,nparam);
@@ -654,7 +665,7 @@ static bool datatype(void) {
                 do {
                     Id phi=cof_expr(env,0);
                     need("↦");
-                    Id mk=expr(env,0);
+                    Id mk=declaration_expr(env);
                     check_face_eq(phi,c->ndim,prev_phi,nprev);
                     check_cof(phi,env,0);
                     {
@@ -795,7 +806,7 @@ static bool record_decl(void) {
         }
         need(":");
         unsigned before=s->nparam;
-        Id type=expr(before,0);
+        Id type=declaration_expr(before);
         need(")");
         for(unsigned j=0;j<before;j++)
             for(unsigned k=0;k<m;k++)
@@ -834,7 +845,7 @@ static bool record_decl(void) {
         for(unsigned j=0;j<env;j++)
             if(!strcmp(local[j],field)) fail("duplicate record name");
         need(":");
-        Id type=expr(env,0);
+        Id type=declaration_expr(env);
         if(tok[0]) fail("unexpected field input");
         unsigned field_level=formation(type,env,0);
         if(field_level==LARGE) fail("pretype used as field type");

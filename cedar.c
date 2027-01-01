@@ -1004,8 +1004,8 @@ static bool path_faces(unsigned env) {
     if(!env || env!=path_env || !is("[")) return false;
     char *saved=pos;
     next();
-    bool matches=is(local[env-1]);
-    if(matches) { next(); matches=is("="); }
+    bool matches=is("]");
+    if(!matches && is(local[env-1])) { next(); matches=is("="); }
     pos=saved;
     strcpy(tok,"[");
     return matches;
@@ -1013,6 +1013,7 @@ static bool path_faces(unsigned env) {
 static Id surface_path(Id family,unsigned env,unsigned d) {
     Id ends[2]={0};
     need("[");
+    if(take("]")) return node(PATH,family,node(ENDS,0,0));
     do {
         need(local[env-1]);
         need("=");

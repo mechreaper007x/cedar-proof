@@ -48,6 +48,16 @@ named = Path low
 abbrev shadow : Bit → Bit
 shadow PathP = PathP
 ANTT
+./cedar --surface <<'ANTT'
+abbrev Alias {ℓ} : Type ℓ → Type ℓ
+Alias A = A
+record Parcel (A : Type 0) (a : Alias A) : Type 1 where
+  B : Type 0
+  value : Alias B
+  line : (i : 𝕀) → Alias A [ ]
+data Pack (A : Type 0) : Type 0 where
+  pack : Alias A → Pack A
+ANTT
 silent_call() {
     printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
         'abbrev gate : (i : 𝕀) → [ i = 0 ] → Bit → Bit' 'gate i x = x' \
