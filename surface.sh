@@ -93,6 +93,8 @@ while read -r source normal; do
     ' surface.tsv
 done <<'BASELINE'
 clauses/Plus.antt match
+cubical/ALineSolvesAnImplicitTypeInALetTwin.antt no
+cubical/TheIntervalSolvesTheDomainOfAnArgumentsTypeTwin.antt no
 clauses/ParametrizedFunctionSharesItsEliminator.antt match
 opaque/ASymbolAndAFaceInOneTelescope.antt no
 opaque/AWhereFunctionNamedUnfolding.antt no

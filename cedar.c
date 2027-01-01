@@ -1340,6 +1340,25 @@ static Id silent_proofs(Id x,Id signature,unsigned *args) {
     }
     return x;
 }
+/* For {X : Type l} -> (X -> R) -> ... the callback's input type
+   determines X. Peeling a proof binder also emits its application:
+   the kernel must establish that face in the caller's context. */
+static Id callback_domain_call(Id fn,Id *value,unsigned env) {
+    Term sig=t[t[fn].a];
+    if(sig.k!=PI || t[sig.a].k!=U || t[sig.b].k!=PI) return fn;
+    Term formal=t[t[sig.b].a];
+    if(formal.k!=PI || t[formal.a].k!=VAR || t[formal.a].a!=0) return fn;
+    Id cb=*value,ty=operand_type(cb,env);
+    while(ty && t[ty].k==PI && dom_sort(t[ty].a)==DOM_PROOF) {
+        Id proof=node(STAR,0,0);
+        cb=app(cb,proof);
+        ty=instantiate(t[ty].b,proof);
+    }
+    if(!ty || t[ty].k!=PI || dom_sort(t[ty].a)!=DOM_TERM) return fn;
+    Id input=t[ty].a;
+    *value=cb;
+    return app(infer_call_level(fn,input,env),input);
+}
 static Id spine(unsigned env,unsigned d) {
     const char *start=surface && identifier() ? pos-strlen(tok) : NULL;
     bool paren=is("(");
@@ -1428,6 +1447,8 @@ static Id spine(unsigned env,unsigned d) {
                 x=app(infer_call_level(x,type,env),type);
             } else if(written_implicit || !implicit_prefix[index])
                 x=infer_call_level(x,arg,env);
+            else if(implicit_prefix[index]==1 && x==root)
+                x=callback_domain_call(root,&arg,env);
         }
         if(pending_middle && !written_implicit && t[x].k==APP) {
             Id solved=path_argument_call(t[x].a,t[x].b,arg,env,d+1);

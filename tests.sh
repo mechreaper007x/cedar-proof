@@ -264,6 +264,16 @@ nat_cases() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' 'abbrev dbl : N → N' "$@"
 }
 [[ $(nat_cases 'dbl (s n) = s (s (dbl n))' 'dbl z = z' 'abbrev two : N' 'two = dbl (s z)' | ./cedar --surface --nf two) == 's (s z)' ]]
+partial_callback() {
+    printf '%s\n' 'data Bit : Type 0 where' '  on off : Bit' \
+        'abbrev use {ℓ} : {X : Type ℓ} → (X → Bit) → Bit' 'use f = on' \
+        "abbrev run : (i : 𝕀) (f : [ i = 0 ] → Bit → Bit) → [ i = $1 ] → Bit" \
+        'run i f = use f'
+}
+partial_callback 0 | ./cedar --surface
+rc=0
+msg=$(partial_callback 1 | ./cedar --surface 2>&1) || rc=$?
+[[ $rc == 1 && $msg == *'cofibration not entailed'* ]]
 two_types() {
     printf '%s\n' 'data Bit : Type 0 where' '  on off : Bit' \
         'data Unit : Type 0 where' '  unit : Unit' \
