@@ -1214,6 +1214,20 @@ static Id path_argument_call(Id prefix,Id first,Id last,unsigned env,unsigned d)
     }
     return 0;
 }
+/* Proof arguments are silent in surface calls. The inserted star
+   still goes through the kernel's cofibration entailment check. */
+static Id silent_proofs(Id x,Id signature,unsigned *args) {
+    for(unsigned i=0;i<*args;i++) {
+        if(t[signature].k!=PI) return x;
+        signature=t[signature].b;
+    }
+    while(t[signature].k==PI && t[t[signature].a].k==PROOF_SORT && !is("*")) {
+        x=app(x,node(STAR,0,0));
+        ++*args;
+        signature=t[signature].b;
+    }
+    return x;
+}
 static Id spine(unsigned env,unsigned d) {
     const char *start=surface && identifier() ? pos-strlen(tok) : NULL;
     bool paren=is("(");
@@ -1233,10 +1247,29 @@ static Id spine(unsigned env,unsigned d) {
     Data *sort=surface && !paren && t[root].k==SORT && data[t[root].b].group_id
         ? &data[t[root].b] : NULL;
     x=insert_uniform(x,sort,&args,env);
+    Term named=t[root];
+    Id signature=surface && !paren &&
+        (named.k==GLOBAL || named.k==PARAM || named.k==SEALED) &&
+        !implicit_prefix[named.b] && !middle_implicit[named.b] ? named.a : 0;
+    if(signature) x=silent_proofs(x,signature,&args);
     while(!(surface && declared_infix_token(tok)) &&
           (is("(") || (is("{") && (!surface || !looks_like_level_args())) || is("0") || is("1") || is("*") || is("⊤") || is("⊥") || (identifier() && !is("in")) || (is("[") && !path_faces(env) && t[root].k!=SORT && t[root].k!=U))) {
         bool written_implicit=is("{");
         Term f=t[root];
+        if(signature && args && args<FIELDS && is("_")) {
+            Id remaining=operand_type(x,env);
+            if(remaining && t[remaining].k==PI && t[t[remaining].b].k==PI) {
+                next();
+                Id value=atom(env,d+1);
+                Id formal=t[t[remaining].b].a;
+                Id candidate=argument_candidate(formal,operand_type(value,env),false,0,d+1);
+                if(!candidate) fail_at("Unsolved",__func__,line,checking,"cannot resolve blank after prefix");
+                x=app(app(x,candidate),value);
+                args+=2;
+                x=silent_proofs(x,signature,&args);
+                continue;
+            }
+        }
         if(surface && !args && !paren && is("_") &&
            (f.k==GLOBAL || f.k==PARAM || f.k==SEALED) &&
            !implicit_prefix[f.b] && t[f.a].k==PI && t[t[f.a].b].k==PI) {
@@ -1249,6 +1282,7 @@ static Id spine(unsigned env,unsigned d) {
             if(!candidate) fail_at("Unsolved",__func__,line,checking,"cannot resolve blank from next argument");
             x=app(app(infer_call_level(x,candidate,env),candidate),value);
             args=2;
+            if(signature) x=silent_proofs(x,signature,&args);
             continue;
         }
         Id arg;
@@ -1306,6 +1340,7 @@ static Id spine(unsigned env,unsigned d) {
         if(domain && t[head(domain,d+1)].k==PATH) x=node(AT,x,arg);
         else x=pair ? pair : app(x,arg);
         args++;
+        if(signature) x=silent_proofs(x,signature,&args);
         x=insert_uniform(x,sort,&args,env);
     }
     if(!paren && t[root].k==CTOR && !data[t[root].b].ndim) {
@@ -1388,7 +1423,7 @@ static Id operand_type(Id x,unsigned env) {
         return e.a;
     if(e.k==CTOR) {
         Data *owner=&data[t[data[e.b].owner].b];
-        if(!owner->nlevel && !owner->nparam && !owner->nindex) return e.a;
+        if(!owner->nlevel && !owner->nparam) return e.a;
     }
     return 0;
 }

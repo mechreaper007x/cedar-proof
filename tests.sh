@@ -46,6 +46,15 @@ named = Path low
 abbrev shadow : Bit → Bit
 shadow PathP = PathP
 ANTT
+silent_call() {
+    printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
+        'abbrev gate : (i : 𝕀) → [ i = 0 ] → Bit → Bit' 'gate i x = x' \
+        'abbrev answer : Bit' "answer = gate $1 on"
+}
+[[ $(silent_call 0 | ./cedar --surface --nf answer) == on ]]
+rc=0
+msg=$(silent_call 1 | ./cedar --surface 2>&1) || rc=$?
+[[ $rc == 1 && $msg == *'cofibration not entailed'* ]]
 # An omitted middle argument must agree with both path endpoints.
 path_call() {
     printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' "${2-}" \
