@@ -103,12 +103,17 @@ core/ImplicitsAliasedBeforeSolved.antt match
 core/LevelAtTheBound.antt no
 core/SharedRowsUnderFailedAttempts.antt no
 core/SolvedLevel.antt no
+cubical/ABlankAfterASilentProofIsTheNextArgument.antt no
+cubical/ABlankInAComsLineIsOneBlankTwin.antt no
+cubical/AMovedLineUnderTheTubesFace.antt no
 cubical/CopyUnderAFaceFarDown.antt no
 cubical/DeadCodomain.antt no
 cubical/DeadSystemWithFaces.antt no
 cubical/FacesOfAClosedSystemAreComparedWhereNothingIsBound.antt no
+cubical/SystemAtACodomainThatSplitsOnItsFace.antt no
 cubical/TheIntervalSolvesAnImplicitTypeTwin.antt no
 cubical/TheNormalFormOfAnAbstractDefinitionFiresFaces.antt match
+hits/AnEmptySystemInAFacesArgument.antt no
 hits/GlobularTorus.antt match
 hits/InfinitaryFace.antt match
 opaque/ANameThatUnfoldsEverywhereIsIdleOnALine.antt no
