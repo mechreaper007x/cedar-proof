@@ -453,7 +453,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
     case AT: {
         if(precedence>1) putchar('(');
         render(e.a,env,1,d+1);
-        fputs(" @ ",stdout);
+        fputs(surface ? " " : " @ ",stdout);
         Id coords[DEPTH];
         unsigned n=0;
         if(t[e.b].k==ENDS) {

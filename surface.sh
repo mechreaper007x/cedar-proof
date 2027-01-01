@@ -125,6 +125,13 @@ cubical/SystemAtACodomainThatSplitsOnItsFace.antt no
 cubical/TheIntervalSolvesAnImplicitTypeTwin.antt no
 cubical/TheNormalFormOfAnAbstractDefinitionFiresFaces.antt match
 hits/AnEmptySystemInAFacesArgument.antt no
+cubical/ATypeWhoseFacesWaitIsRefusedTwin.antt no
+hits/AFacesArgumentIsTypedUnderTheFace.antt no
+hits/AnEmptySystemInACoeLinesIndex.antt no
+hits/CompositeFaceNested.antt match
+hits/DeadTubeInACoeLinesIndex.antt no
+hits/FcoeInFace.antt match
+signatures/ConstructorFieldIsALineTwin.antt no
 hits/GlobularTorus.antt match
 hits/InfinitaryFace.antt match
 opaque/ANameThatUnfoldsEverywhereIsIdleOnALine.antt no
