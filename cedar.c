@@ -6,7 +6,7 @@ static unsigned count;
 /* Anonymous module members are closed by abstracting this prefix.
    Within the block, use its original slots even under shadowing. */
 static unsigned module_depth,module_arity;
-static struct { unsigned first,arity; size_t indent; } modules[FIELDS];
+static struct { unsigned first,arity,levels; size_t indent; } modules[FIELDS];
 static Name module_names[FIELDS];
 static Id module_types[FIELDS];
 static bool surface;
@@ -927,6 +927,18 @@ resolved_name:
         while(depth && t[found].b<modules[depth-1].first) --depth;
         unsigned capture=depth ? modules[depth-1].arity : 0;
         if(env<capture) fail("module parameter out of scope");
+        /* The declaring data group adds its own level spine when
+           closing constructor signatures. Other members capture the
+           shared universe prefix before their ordinary arguments. */
+        unsigned levels=depth ? modules[depth-1].levels : 0;
+        bool forming=t[found].k==SORT && data[t[found].b].group_id &&
+            !groups[data[t[found].b].group_id-1].complete;
+        if(levels && !forming) {
+            Id chain=0;
+            for(unsigned i=0;i<levels;i++)
+                chain=node(ENDS,node(LEVEL,level_var(lvlatom[i]),0),chain);
+            found=node(LAPPLY,found,chain);
+        }
         for(unsigned i=0;i<capture;i++) found=app(found,var(env-1-i));
     }
     return found;
@@ -1805,6 +1817,9 @@ int main(int argc,char **argv) {
     init_prim();
     bool more=read_line();
     while(more) {
+        /* Lookahead can leave a module while checking the preceding
+           member. Restore the active universe scope at dispatch. */
+        lvlcount=module_depth ? modules[module_depth-1].levels : 0;
         fuel=STEP_LIMIT;
         cof_used=0;
         cof_init(&cur_cof,0);

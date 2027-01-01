@@ -67,6 +67,20 @@ nested A a = (i : 𝕀) → (j : 𝕀) → A [ j = 0 ↦ a ] [ i = 1 ↦ λ j. a
 abbrev Cube : Type 1
 Cube = (i j k : 𝕀) → Type 0 [ ]
 ANTT
+level_module() {
+    printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
+        'mod _ {ℓ} (A : Type ℓ) (x : A) where' \
+        '  abbrev choose : A' '  choose = x' \
+        '  abbrev relay : A' '  relay = choose' \
+        'abbrev answer : Bit' "answer = $1"
+}
+[[ $(level_module 'relay Bit on' | ./cedar --surface --nf answer) == on ]]
+[[ $(level_module 'relay {0} Bit off' | ./cedar --surface --nf answer) == off ]]
+for bad in 'relay {ℓ} Bit on' 'relay {1} Bit on' 'relay {0,0} Bit on'; do
+    rc=0
+    level_module "$bad" | ./cedar --surface 2>/dev/null || rc=$?
+    [[ $rc == 1 ]]
+done
 nested_module() {
     printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
         'mod _ (A : Type 0) (x : A) where' \

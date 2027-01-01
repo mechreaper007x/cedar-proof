@@ -10,14 +10,15 @@ static void fresh_name(void) {
    whole declaration, no duplicates. The caller restores lvlcount. */
 static void level_binders(Data *s,unsigned *saved) {
     *saved=lvlcount;
-    s->nlevel=0;
+    s->nlevel=lvlcount;
+    for(unsigned i=0;i<lvlcount;i++) s->levelatom[i]=lvlatom[i];
     if(!take("{")) return;
     if(is("}")) parse_error("empty level parameter list");
     for(;;) {
         if(lvlcount>=64 || s->nlevel>=FIELDS) fail("level parameter limit");
         Name nm;
         name(nm);
-        for(unsigned i=*saved;i<lvlcount;i++)
+        for(unsigned i=0;i<lvlcount;i++)
             if(!strcmp(lvlname[i],nm)) parse_error("duplicate level parameter");
         strcpy(lvlname[lvlcount],nm);
         s->levelatom[s->nlevel]=fresh_level_atom();
@@ -278,7 +279,11 @@ static Id declaration_expr(unsigned env) {
 static void module_header(void) {
     if(module_depth>=FIELDS) fail("module nesting limit");
     need("_");
-    unsigned outer=module_arity;
+    unsigned outer=module_arity,outer_levels=lvlcount;
+    if(is("{")) {
+        Data scope;
+        level_binders(&scope,&outer_levels);
+    }
     for(unsigned i=0;i<outer;i++) {
         strcpy(local[i],module_names[i]);
         ctx[i]=dom_sort(module_types[i])==DOM_DIM ? 0 : module_types[i];
@@ -308,12 +313,13 @@ static void module_header(void) {
         }
     }
     need("where");
-    if(tok[0] || module_arity==outer) parse_error("expected parameterized module");
+    if(tok[0] || (module_arity==outer && lvlcount==outer_levels)) parse_error("expected parameterized module");
     size_t indent=strspn(pending," ");
     if(!indent) parse_error("empty module");
     modules[module_depth].indent=indent+(module_depth ? modules[module_depth-1].indent : 0);
     modules[module_depth].first=count;
     modules[module_depth].arity=module_arity;
+    modules[module_depth].levels=lvlcount;
     pending_depth=++module_depth;
     memmove(pending,pending+indent,strlen(pending+indent)+1);
 }
@@ -407,7 +413,8 @@ static bool datatype(void) {
     if(group_count>=MAX_GROUPS) fail("group limit");
     unsigned gid=group_count+1;
     MutualGroup *g=&groups[group_count];
-    g->nsorts=0; g->nctors=0; g->nlevel=0;
+    g->nsorts=0; g->nctors=0; g->nlevel=lvlcount;
+    for(unsigned i=0;i<lvlcount;i++) g->levelatom[i]=lvlatom[i];
     unsigned savedLvl=lvlcount;
     CofCtx saved_decl_cof=cur_cof;
     Name snames[MAX_GROUP_SORTS];
