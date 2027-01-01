@@ -33,6 +33,8 @@ abbrev constantLine : (x : Bit) → (i : 𝕀) → Bit [ i = 0 ↦ x | i = 1 ↦
 constantLine x _ = x
 abbrev first : Bit → Bit → Bit → Bit
 first x _ _ = x
+abbrev compose : (x : Bit) → (i : 𝕀) → Bit
+compose x i = hcom 0 1 x [ i = 0 ↦ j. x | i = 1 ↦ j. x ]
 abbrev Loop : Bit → Type 0
 Loop x = (i : 𝕀) → Bit [ i = 0 ↦ x | i = 1 ↦ x ]
 abbrev atStart : (x : Bit) → Loop x → Bit
@@ -53,10 +55,13 @@ nested_nf() {
 direct=$(nested_nf 'suc (suc (suc zero))')
 repeated=$(nested_nf 'bump zero (bump zero (bump zero (zero)))')
 [[ -n $direct && $direct == "$repeated" ]]
-# Exercise nested application parsing without a deep kernel check.
+# Exercise parsing and type checking past the recursive depth limit.
 # The unresolved leaf must still be diagnosed before the depth limit.
 nested=$(printf 'wrap Bit (%.0s' {1..1200})
 ends=$(printf ')%.0s' {1..1200})
+printf '%s\n' 'data Bit : Type 0 where' '  on : Bit' \
+    'abbrev wrap : (A : Type 0) → A → A' 'wrap A a = a' \
+    'abbrev chain : Bit' "chain = ${nested}on${ends}" | ./cedar --surface
 rc=0
 msg=$(printf '%s\n' 'data Bit : Type 0 where' '  on : Bit' \
     'abbrev wrap : (A : Type 0) → A → A' 'wrap A a = a' \
@@ -70,6 +75,8 @@ surface_reject() {
 surface_reject 'data Bool : Type 0 where' '  yes yes : Bool'
 surface_reject 'data Bool : Type 0 where' '  yes no : Bool' 'abbrev bad : Bool → Bool' 'bad yes = no'
 surface_reject 'axiom postulate : Type 0'
+surface_reject 'data Bit : Type 0 where' '  low high : Bit' 'abbrev bad : Bit' 'bad = hcom 0 1 low [ 0 = 0 ↦ j. high ]'
+surface_reject 'data Bit : Type 0 where' '  low : Bit' 'abbrev wrap : (A : Type 0) → A → A' 'wrap A a = a' 'abbrev bad : Bit' 'bad = wrap Bit (wrap Bit (Bit))'
 for side in 0 1; do
     surface_reject 'data Bit : Type 0 where' '  low high : Bit' \
         "abbrev bad : (i : 𝕀) → Bit [ i = $side ↦ high ]" 'bad i = low'

@@ -2967,6 +2967,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
     case APP: {
         /* Peel the application spine, then instantiate dependent
            codomains from left to right after checking each argument. */
+        Id prefix=t[x].a;
         Id args[TRAVERSAL_LIMIT];
         unsigned n=0;
         while(t[x].k==APP) {
@@ -2991,7 +2992,21 @@ static Id infer(Id x,unsigned env,unsigned d) {
                     fail_at("TypeMismatch",__func__,line,checking,"expected proof");
                 }
                 if(!cof_entails(&cur_cof,t[head(p.a,0)].a,env)) fail("cofibration not entailed");
-            } else check(arg,p.a,env,d+1);
+            } else {
+                /* For f (f (...)) with the identical checked prefix f,
+                   a constant codomain equal to the domain proves each
+                   intermediate application well typed by induction.
+                   Retain the complete term for evaluation. */
+                if(!n && t[arg].k==APP && t[arg].a==prefix &&
+                   (!t[p.b].bound || (t[p.b].k==VAR && t[p.b].a>0)) &&
+                   equal_type(instantiate(p.b,arg),p.a,env,d+1)) {
+                    do {
+                        step(d);
+                        arg=t[arg].b;
+                    } while(t[arg].k==APP && t[arg].a==prefix);
+                }
+                check(arg,p.a,env,d+1);
+            }
             ty=instantiate(p.b,arg);
         }
         return ty;

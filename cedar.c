@@ -462,6 +462,7 @@ static bool surface_bound_name(unsigned env) {
     for(unsigned i=0;i<count;i++) if(is(names[i])) return true;
     return false;
 }
+static Id operand_type(Id x,unsigned env);
 static Id simple(unsigned env,unsigned d) {
     if(is("{")) return row_expr(env,d,false);
     if(take("record")) return row_expr(env,d,true);
@@ -750,7 +751,14 @@ static Id simple(unsigned env,unsigned d) {
             } while(take("|"));
             need("]");
         }
-        Id cap=v_arg(env,d+1);
+        /* The surface form puts the cap before the tubes. Core writes
+           the type there and supplies its cap after the tubes. */
+        Id cap;
+        if(surface) {
+            cap=ty;
+            ty=operand_type(cap,env);
+            if(!ty) fail_at("CannotInfer",__func__,line,checking,"cannot infer hcom cap type");
+        } else cap=v_arg(env,d+1);
         return make_hcom(r,s,ty,sys,cap);
     }
     if(take("the")) {
@@ -998,7 +1006,6 @@ static Id surface_path(Id family,unsigned env,unsigned d) {
     need("]");
     return node(PATH,family,node(ENDS,ends[0],ends[1]));
 }
-static Id operand_type(Id x,unsigned env);
 /* Search only application nodes. Crossing a binder would require
    lowering the candidate into the caller's scope. A candidate is
    provisional until the kernel checks the entire application. */
