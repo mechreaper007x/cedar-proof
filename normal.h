@@ -344,7 +344,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
     case POINT: printf("%u",e.a); return;
     case PLAM: case CUBE: {
         if(precedence) putchar('(');
-        if(e.k==PLAM) fputs("⟨",stdout);
+        if(e.k==PLAM) fputs(surface ? "λ " : "⟨",stdout);
         else fputs("Ext (",stdout);
         unsigned base_env=env;
         Id saved_ctx[DEPTH];
@@ -372,7 +372,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
                 }
                 body=head(pe.b,0);
             }
-            fputs("⟩ ",stdout);
+            fputs(surface ? ". " : "⟩ ",stdout);
             render(body,env,0,d+1);
             cur_cof=saved_cof;
             while(env>base_env) { --env; ctx[env]=saved_ctx[env-base_env]; }
@@ -646,7 +646,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         putchar(' ');
         render(rs.b,env,2,d+1);
         putchar(' ');
-        render(a_sc.a,env,2,d+1);
+        render(surface ? sc.b : a_sc.a,env,2,d+1);
         fputs(" [",stdout);
         bool first=true;
         for(Id cur=sc.a;cur;cur=t[cur].b) {
@@ -671,8 +671,11 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             ctx[env]=saved;
             first=false;
         }
-        fputs("] ",stdout);
-        render(sc.b,env,2,d+1);
+        putchar(']');
+        if(!surface) {
+            putchar(' ');
+            render(sc.b,env,2,d+1);
+        }
         if(precedence>1) putchar(')');
         return;
     }

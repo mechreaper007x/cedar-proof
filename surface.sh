@@ -60,7 +60,12 @@ while IFS= read -r -d '' path; do
             timeout 5 ./cedar --surface --nf "$target" < "$path" >actual.nf || rc=$?
             case $rc in
                 0) if diff -q <(sed 's/[[:space:]]*$//' "${path%.antt}.nf") actual.nf >/dev/null; then nf=match
-                   else nf=mismatch; fi ;;
+                   else
+                       nf=mismatch
+                       echo "Surface normal mismatch $path"
+                       head -c 512 actual.nf
+                       echo
+                   fi ;;
                 1) nf=unsupported ;;
                 124) nf=timeout ;;
                 *) echo "Abnormal normalization exit $rc on $path" >&2; exit 1 ;;
@@ -103,6 +108,7 @@ cubical/DeadSystemWithFaces.antt no
 cubical/FacesOfAClosedSystemAreComparedWhereNothingIsBound.antt no
 cubical/TheIntervalSolvesAnImplicitTypeTwin.antt no
 cubical/TheNormalFormOfAnAbstractDefinitionFiresFaces.antt match
+hits/GlobularTorus.antt match
 hits/InfinitaryFace.antt match
 opaque/ANameThatUnfoldsEverywhereIsIdleOnALine.antt no
 opaque/ANormalFormUnfoldsWhatIsAbstract.antt match

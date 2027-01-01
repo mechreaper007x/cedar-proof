@@ -293,6 +293,7 @@ static Id surface_clause(Id expected) {
         --n;
         if(path_binder[n]) {
             body=node(PLAM,0,body);
+            if(local[n][0]) t[body].hint=(uint16_t)(intern_label(local[n])+1);
             continue;
         }
         enum DomSort sort=dom_sort(domains[n]);
