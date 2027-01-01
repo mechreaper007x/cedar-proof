@@ -276,9 +276,14 @@ static Id declaration_expr(unsigned env) {
     return result;
 }
 static void module_header(void) {
-    if(module_indent) fail("nested module");
+    if(module_depth>=FIELDS) fail("module nesting limit");
     need("_");
-    module_first=count;
+    unsigned outer=module_arity;
+    for(unsigned i=0;i<outer;i++) {
+        strcpy(local[i],module_names[i]);
+        ctx[i]=dom_sort(module_types[i])==DOM_DIM ? 0 : module_types[i];
+        (void)cof_push_env(i);
+    }
     while(take("(")) {
         unsigned base=module_arity;
         do {
@@ -303,10 +308,14 @@ static void module_header(void) {
         }
     }
     need("where");
-    if(tok[0] || !module_arity) parse_error("expected parameterized module");
-    module_indent=strspn(pending," ");
-    if(!module_indent) parse_error("empty module");
-    memmove(pending,pending+module_indent,strlen(pending+module_indent)+1);
+    if(tok[0] || module_arity==outer) parse_error("expected parameterized module");
+    size_t indent=strspn(pending," ");
+    if(!indent) parse_error("empty module");
+    modules[module_depth].indent=indent+(module_depth ? modules[module_depth-1].indent : 0);
+    modules[module_depth].first=count;
+    modules[module_depth].arity=module_arity;
+    pending_depth=++module_depth;
+    memmove(pending,pending+indent,strlen(pending+indent)+1);
 }
 static void module_parameters(Id *types,unsigned *arity) {
     for(unsigned i=0;i<module_arity;i++) {

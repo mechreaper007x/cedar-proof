@@ -1,8 +1,8 @@
 /* One-line lookahead. Indented constructor blocks retain their layout. */
 static char pending[LINE];
 static unsigned physical, start, comment_depth;
-static size_t module_indent;
-static bool module_end;
+/* Lookahead can cross a dedent while we still need the current scope. */
+static unsigned pending_depth;
 #include "unicode_ranges.h"
 static bool forbidden_scalar(uint32_t cp) {
     size_t lo=0,hi=sizeof forbidden_ranges/sizeof forbidden_ranges[0];
@@ -98,13 +98,12 @@ static bool read_source(void) {
         pending[out]=0;
         size_t indent=strspn(pending," ");
         if(!pending[indent]) continue;
-        if(module_indent) {
-            if(!indent) module_end=true;
-            else {
-                if(indent<module_indent) parse_error("inconsistent module indentation");
-                memmove(pending,pending+module_indent,strlen(pending+module_indent)+1);
-            }
-        }
+        pending_depth=module_depth;
+        while(pending_depth && indent<modules[pending_depth-1].indent) --pending_depth;
+        size_t remove=pending_depth ? modules[pending_depth-1].indent : 0;
+        if(pending_depth!=module_depth && indent!=remove)
+            parse_error("inconsistent module indentation");
+        if(remove) memmove(pending,pending+remove,strlen(pending+remove)+1);
         return true;
     }
 }
@@ -210,11 +209,8 @@ static bool read_line(void) {
         return true;
     }
     if(!pending[0] && !read_source()) return false;
-    if(module_end) {
-        module_arity=0;
-        module_indent=0;
-        module_end=false;
-    }
+    module_depth=pending_depth;
+    module_arity=module_depth ? modules[module_depth-1].arity : 0;
     start=physical;
     if(surface && !strncmp(pending,"mutual",6) && !pending[6+strspn(pending+6," ")]) {
         mutual_data_block();

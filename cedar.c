@@ -5,7 +5,8 @@ static Name local[DEPTH],names[DEFINITIONS],sym_names[MAX_SYMS],tok;
 static unsigned count;
 /* Anonymous module members are closed by abstracting this prefix.
    Within the block, use its original slots even under shadowing. */
-static unsigned module_first,module_arity;
+static unsigned module_depth,module_arity;
+static struct { unsigned first,arity; size_t indent; } modules[FIELDS];
 static Name module_names[FIELDS];
 static Id module_types[FIELDS];
 static bool surface;
@@ -918,11 +919,15 @@ resolved_name:
         pos=dot_pos;
         strcpy(tok,dot_tok);
     }
-    if(module_arity && (t[found].k==GLOBAL || t[found].k==SEALED ||
-       t[found].k==PARAM || t[found].k==SORT || t[found].k==RSORT) &&
-       t[found].b>=module_first) {
-        if(env<module_arity) fail("module parameter out of scope");
-        for(unsigned i=0;i<module_arity;i++) found=app(found,var(env-1-i));
+    if(module_depth && (t[found].k==GLOBAL || t[found].k==SEALED ||
+       t[found].k==PARAM || t[found].k==SORT || t[found].k==RSORT)) {
+        /* Only the common enclosing scopes supply arguments. A
+           sibling module's own parameters must still be explicit. */
+        unsigned depth=module_depth;
+        while(depth && t[found].b<modules[depth-1].first) --depth;
+        unsigned capture=depth ? modules[depth-1].arity : 0;
+        if(env<capture) fail("module parameter out of scope");
+        for(unsigned i=0;i<capture;i++) found=app(found,var(env-1-i));
     }
     return found;
 }

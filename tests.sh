@@ -67,6 +67,17 @@ nested A a = (i : 𝕀) → (j : 𝕀) → A [ j = 0 ↦ a ] [ i = 1 ↦ λ j. a
 abbrev Cube : Type 1
 Cube = (i j k : 𝕀) → Type 0 [ ]
 ANTT
+nested_module() {
+    printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
+        'mod _ (A : Type 0) (x : A) where' \
+        '  abbrev outer : A' '  outer = x' \
+        '  mod _ (y : A) where' '    abbrev inner : A' '    inner = outer' \
+        '  mod _ (z : A) where' '    abbrev sibling : A' '    sibling = inner z' \
+        '  abbrev after : A' '  after = sibling x' \
+        'abbrev answer : Bit' "answer = $1"
+}
+[[ $(nested_module 'sibling Bit on off' | ./cedar --surface --nf answer) == on ]]
+[[ $(nested_module 'after Bit off' | ./cedar --surface --nf answer) == off ]]
 module_split() {
     printf '%s\n' 'data Nat : Type 0 where' '  zero : Nat' '  suc : Nat → Nat' \
         'mod _ (i : 𝕀) (seed : Nat) where' \
