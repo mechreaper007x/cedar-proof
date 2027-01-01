@@ -103,6 +103,7 @@ core/ImplicitsAliasedBeforeSolved.antt match
 core/LevelAtTheBound.antt no
 core/SharedRowsUnderFailedAttempts.antt no
 core/SolvedLevel.antt no
+cubical/CopyUnderAFaceFarDown.antt no
 cubical/DeadCodomain.antt no
 cubical/DeadSystemWithFaces.antt no
 cubical/FacesOfAClosedSystemAreComparedWhereNothingIsBound.antt no

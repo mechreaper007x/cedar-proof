@@ -48,7 +48,7 @@ shadow PathP = PathP
 ANTT
 # An omitted middle argument must agree with both path endpoints.
 path_call() {
-    printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
+    printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' "${2-}" \
         'abbrev choose : (A : Type 0) {x : A} → (Path A x x → A) → Path A x x → A' \
         'choose A f p = f p' 'abbrev answer : Bit' "answer = choose Bit (λ p. p 0) (λ i. $1)"
 }
@@ -56,6 +56,12 @@ path_call() {
 rc=0
 path_call 'Type 0' | ./cedar --surface 2>/dev/null || rc=$?
 [[ $rc == 1 ]]
+# The first endpoint gives a well-typed candidate. The second must
+# still be checked against it, even when the path is an assumption.
+rc=0
+msg=$(path_call 'link i' 'axiom link : Path Bit on off' |
+    ./cedar --surface --allow-axioms 2>&1) || rc=$?
+[[ $rc == 1 && $msg == *'path boundary mismatch'* ]]
 # Compare the optimized prefix with a direct constructor expression.
 nested_nf() {
     printf '%s\n' 'data Nat : Type 0 where' '  zero : Nat' '  suc : Nat → Nat' \
