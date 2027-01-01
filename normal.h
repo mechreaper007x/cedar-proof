@@ -647,7 +647,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         render(rs.b,env,2,d+1);
         putchar(' ');
         render(surface ? sc.b : a_sc.a,env,2,d+1);
-        fputs(" [",stdout);
+        fputs(surface ? " [ " : " [",stdout);
         bool first=true;
         for(Id cur=sc.a;cur;cur=t[cur].b) {
             Term pb=t[t[cur].a];
@@ -671,6 +671,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             ctx[env]=saved;
             first=false;
         }
+        if(surface && !first) putchar(' ');
         putchar(']');
         if(!surface) {
             putchar(' ');
