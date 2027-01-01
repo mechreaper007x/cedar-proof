@@ -110,7 +110,9 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
     Id methods[CASES]={0};
     for(unsigned row=0;row<g->nctors;row++) {
         if(row) {
-            if(!read_line() || strspn(buf," ")!=indent) fail("missing constructor clause");
+            unsigned scope=module_arity;
+            if(!read_line() || scope!=module_arity || strspn(buf," ")!=indent)
+                fail("missing constructor clause");
             if(!surface_infix_lhs) {
                 Name fn;
                 name(fn);
@@ -323,7 +325,6 @@ static Id surface_clause(Id expected) {
         strcpy(local[n],module_names[n]);
         domains[n++]=t[expected].a;
         expected=t[expected].b;
-        plain_prefix=false;
     }
     for(;;) {
         if(is("=") && t[expected].k!=PI) break;
@@ -350,8 +351,16 @@ static Id surface_clause(Id expected) {
         if(plain_prefix && t[p.a].k==SORT && data[t[p.a].b].group_id) {
             MutualGroup *g=&groups[data[t[p.a].b].group_id-1];
             for(unsigned i=0;i<g->nctors;i++)
-                if(is("(") || is(names[g->ctors[i]]))
-                    return surface_cases(expected,p.a,g,n,domains,0,names[count],0);
+                if(is("(") || is(names[g->ctors[i]])) {
+                    Id split=surface_cases(expected,p.a,g,n,domains,module_arity,names[count],0);
+                    /* Module slots are captured across every method.
+                       Abstract them once around the entire eliminator. */
+                    for(unsigned j=module_arity;j;j--) {
+                        surface_domain[j-1]=0;
+                        split=node(LAM,dom_sort(domains[j-1]),split);
+                    }
+                    return split;
+                }
         }
         if(sort==DOM_PROOF || omitted_pattern(expected)) local[n][0]=0;
         else {

@@ -67,6 +67,16 @@ nested A a = (i : 𝕀) → (j : 𝕀) → A [ j = 0 ↦ a ] [ i = 1 ↦ λ j. a
 abbrev Cube : Type 1
 Cube = (i j k : 𝕀) → Type 0 [ ]
 ANTT
+module_split() {
+    printf '%s\n' 'data Nat : Type 0 where' '  zero : Nat' '  suc : Nat → Nat' \
+        'mod _ (i : 𝕀) (seed : Nat) where' \
+        '  abbrev run : Nat → Nat' '  run zero = seed' "$1" \
+        'abbrev answer : Nat' 'answer = run 0 (suc zero) (suc (suc zero))'
+}
+[[ $(module_split '  run (suc n) = run n' | ./cedar --surface --nf answer) == 'suc zero' ]]
+rc=0
+module_split 'run (suc n) = run n' | ./cedar --surface 2>/dev/null || rc=$?
+[[ $rc == 1 ]]
 module_example() {
     printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
         'mod _ (A : Type 0) (x : A) where' \

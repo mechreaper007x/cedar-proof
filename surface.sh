@@ -133,6 +133,7 @@ hits/AnEmptySystemInACoeLinesIndex.antt no
 hits/CompositeFaceNested.antt match
 hits/DeadTubeInACoeLinesIndex.antt no
 hits/FcoeInFace.antt match
+signatures/BlockParameterIsALineTwin.antt no
 signatures/ConstructorFieldIsALineTwin.antt no
 hits/GlobularTorus.antt match
 hits/InfinitaryFace.antt match

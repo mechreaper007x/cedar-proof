@@ -292,10 +292,13 @@ static void module_header(void) {
         need(":");
         Id ty=declaration_expr(base);
         need(")");
-        if(formation(ty,base,0)==LARGE) fail("unsupported module parameter sort");
+        enum DomSort sort=dom_sort(ty);
+        if(sort==DOM_PROOF || (sort==DOM_TERM && formation(ty,base,0)==LARGE))
+            fail("unsupported module parameter sort");
         for(unsigned i=base;i<module_arity;i++) {
             strcpy(local[i],module_names[i]);
-            ctx[i]=module_types[i]=walk(ty,0,false,i-base,0);
+            module_types[i]=walk(ty,0,false,i-base,0);
+            ctx[i]=sort==DOM_DIM ? 0 : module_types[i];
             (void)cof_push_env(i);
         }
     }
@@ -308,6 +311,7 @@ static void module_header(void) {
 static void module_parameters(Id *types,unsigned *arity) {
     for(unsigned i=0;i<module_arity;i++) {
         strcpy(local[i],module_names[i]);
+        if(dom_sort(module_types[i])!=DOM_TERM) fail("unsupported data parameter sort");
         ctx[i]=types[i]=module_types[i];
         (void)cof_push_env(i);
     }
