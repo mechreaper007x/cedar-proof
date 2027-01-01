@@ -264,6 +264,16 @@ nat_cases() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' 'abbrev dbl : N → N' "$@"
 }
 [[ $(nat_cases 'dbl (s n) = s (s (dbl n))' 'dbl z = z' 'abbrev two : N' 'two = dbl (s z)' | ./cedar --surface --nf two) == 's (s z)' ]]
+family_callback() {
+    printf '%s\n' 'data Bit : Type 0 where' '  on off : Bit' \
+        'abbrev use {ℓ} : {B : Bit → Type ℓ} → ((x : Bit) → B x → Bit) → Bit' \
+        'use f = on' "abbrev test : (P : Bit → Type 0) (f : (x : Bit) → $1 → Bit) → Bit" \
+        'test P f = use f'
+}
+family_callback 'P x' | ./cedar --surface
+rc=0
+family_callback '[ 0 = 0 ]' | ./cedar --surface 2>/dev/null || rc=$?
+[[ $rc == 1 ]]
 partial_callback() {
     printf '%s\n' 'data Bit : Type 0 where' '  on off : Bit' \
         'abbrev use {ℓ} : {X : Type ℓ} → (X → Bit) → Bit' 'use f = on' \

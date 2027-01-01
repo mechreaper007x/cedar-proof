@@ -1340,12 +1340,41 @@ static Id silent_proofs(Id x,Id signature,unsigned *args) {
     }
     return x;
 }
+/* {B : A -> Type l} -> ((x : A) -> B x -> R) -> ...
+   The actual second domain already lives under the binder for x.
+   Abstract that precise domain, without moving it out of scope. */
+static Id callback_family_call(Id fn,Id value,unsigned env) {
+    Term sig=t[t[fn].a];
+    Term family=t[sig.a];
+    if(family.k!=PI || t[family.b].k!=U || t[sig.b].k!=PI) return fn;
+    Term formal=t[t[sig.b].a];
+    if(formal.k!=PI || t[formal.b].k!=PI) return fn;
+    Term use=t[t[formal.b].a];
+    if(use.k!=APP || t[use.a].k!=VAR || t[use.a].a!=1 ||
+       t[use.b].k!=VAR || t[use.b].a!=0) return fn;
+    Id ty=operand_type(value,env);
+    if(!ty || t[ty].k!=PI || t[t[ty].b].k!=PI || env>=DEPTH) return fn;
+    Id domain=t[t[ty].b].a;
+    if(dom_sort(domain)!=DOM_TERM) return fn;
+    Data *decl=&data[t[fn].b];
+    if(decl->nlevel) {
+        if(decl->nlevel!=1 || t[family.b].a!=level_var(decl->levelatom[0])) return fn;
+        Id saved=surface_domain[env];
+        surface_domain[env]=t[ty].a;
+        Id kind=operand_type(domain,env+1);
+        surface_domain[env]=saved;
+        if(!kind || t[kind].k!=U) return fn;
+        fn=node(LAPPLY,fn,node(ENDS,node(LEVEL,t[kind].a,0),0));
+    }
+    return app(fn,node(LAM,0,domain));
+}
 /* For {X : Type l} -> (X -> R) -> ... the callback's input type
    determines X. Peeling a proof binder also emits its application:
    the kernel must establish that face in the caller's context. */
 static Id callback_domain_call(Id fn,Id *value,unsigned env) {
     Term sig=t[t[fn].a];
-    if(sig.k!=PI || t[sig.a].k!=U || t[sig.b].k!=PI) return fn;
+    if(sig.k!=PI || t[sig.b].k!=PI) return fn;
+    if(t[sig.a].k!=U) return callback_family_call(fn,*value,env);
     Term formal=t[t[sig.b].a];
     if(formal.k!=PI || t[formal.a].k!=VAR || t[formal.a].a!=0) return fn;
     Id cb=*value,ty=operand_type(cb,env);
