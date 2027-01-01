@@ -67,6 +67,21 @@ nested A a = (i : 𝕀) → (j : 𝕀) → A [ j = 0 ↦ a ] [ i = 1 ↦ λ j. a
 abbrev Cube : Type 1
 Cube = (i j k : 𝕀) → Type 0 [ ]
 ANTT
+module_example() {
+    printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
+        'mod _ (A : Type 0) (x : A) where' \
+        '  abbrev first : A' '  first = x' \
+        '  abbrev again : A' '  again = first' \
+        '  data Box : Type 0 where' '    pack : A → Box' \
+        '  record Container : Type 0 where' '    field : Box' \
+        'abbrev answer : Bit' "answer = $1"
+}
+[[ $(module_example 'again Bit on' | ./cedar --surface --nf answer) == on ]]
+for bad in x 'again Bit' 'again Bit (Type 0)'; do
+    rc=0
+    module_example "$bad" | ./cedar --surface 2>/dev/null || rc=$?
+    [[ $rc == 1 ]]
+done
 local_example() {
     printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
         'abbrev keep : Bit → Bit' 'keep b = read b' '  where' \
@@ -142,6 +157,8 @@ surface_reject() {
 surface_reject 'data Bool : Type 0 where' '  yes yes : Bool'
 surface_reject 'data Bool : Type 0 where' '  yes no : Bool' 'abbrev bad : Bool → Bool' 'bad yes = no'
 surface_reject 'axiom postulate : Type 0'
+surface_reject 'mod _ (A : Type 0) where' '  abbrev escaped : Type 0' 'escaped = A'
+surface_reject 'mod _ (A : Type 0) (A : Type 0) where' '  abbrev bad : Type 0' '  bad = A'
 surface_reject 'abbrev outer : Type 1' 'outer = Type 0' '  where' '    unused : Type 0' '    unused = Type 0'
 surface_reject 'abbrev outer : Type 1' 'outer = Type 0' '  where' '    loop : Type 1' '    loop = loop'
 surface_reject 'data Bit : Type 0 where' '  low high : Bit' 'abbrev bad : (i j : 𝕀) → Bit [ j = 0 ↦ low ]' 'bad = λ i j. high'

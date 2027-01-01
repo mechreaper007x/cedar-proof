@@ -275,6 +275,44 @@ static Id declaration_expr(unsigned env) {
     memset(surface_domain,0,env*sizeof(Id));
     return result;
 }
+static void module_header(void) {
+    if(module_indent) fail("nested module");
+    need("_");
+    module_first=count;
+    while(take("(")) {
+        unsigned base=module_arity;
+        do {
+            if(module_arity>=FIELDS) fail("module parameter limit");
+            Name key;
+            name(key);
+            for(unsigned i=0;i<module_arity;i++)
+                if(!strcmp(module_names[i],key)) fail("duplicate module parameter");
+            strcpy(module_names[module_arity++],key);
+        } while(!is(":"));
+        need(":");
+        Id ty=declaration_expr(base);
+        need(")");
+        if(formation(ty,base,0)==LARGE) fail("unsupported module parameter sort");
+        for(unsigned i=base;i<module_arity;i++) {
+            strcpy(local[i],module_names[i]);
+            ctx[i]=module_types[i]=walk(ty,0,false,i-base,0);
+            (void)cof_push_env(i);
+        }
+    }
+    need("where");
+    if(tok[0] || !module_arity) parse_error("expected parameterized module");
+    module_indent=strspn(pending," ");
+    if(!module_indent) parse_error("empty module");
+    memmove(pending,pending+module_indent,strlen(pending+module_indent)+1);
+}
+static void module_parameters(Id *types,unsigned *arity) {
+    for(unsigned i=0;i<module_arity;i++) {
+        strcpy(local[i],module_names[i]);
+        ctx[i]=types[i]=module_types[i];
+        (void)cof_push_env(i);
+    }
+    *arity=module_arity;
+}
 static void parse_data_params(Id *paramtype,unsigned *nparam,MutualGroup *g) {
     while(is("(") || typed_data_group()) {
         bool implicit=is("{");
@@ -390,7 +428,8 @@ static bool datatype(void) {
             g->nlevel=tmp.nlevel;
             for(unsigned i=0;i<g->nlevel;i++) g->levelatom[i]=tmp.levelatom[i];
         }
-        if(is("(") || typed_data_group()) {
+        if(is("(") || typed_data_group() || (module_arity && !g->nsorts)) {
+            if(module_arity && !g->nsorts) module_parameters(paramtype,&nparam);
             if(has_params) fail("duplicate parameter list in mutual declaration");
             parse_data_params(paramtype,&nparam,g);
             for(unsigned j=0;j<nparam;j++) strcpy(param_local[j],local[j]);
@@ -793,6 +832,7 @@ static bool record_decl(void) {
     CofCtx saved_rec_cof=cur_cof;
     unsigned savedLvl;
     level_binders(s,&savedLvl);
+    if(module_arity) module_parameters(s->paramtype,&s->nparam);
     while(is("(")) {
         next();
         Name group[DEPTH];

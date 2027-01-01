@@ -1,6 +1,8 @@
 /* One-line lookahead. Indented constructor blocks retain their layout. */
 static char pending[LINE];
 static unsigned physical, start, comment_depth;
+static size_t module_indent;
+static bool module_end;
 #include "unicode_ranges.h"
 static bool forbidden_scalar(uint32_t cp) {
     size_t lo=0,hi=sizeof forbidden_ranges/sizeof forbidden_ranges[0];
@@ -94,7 +96,16 @@ static bool read_source(void) {
             pending[out++]=raw[i++];
         }
         pending[out]=0;
-        if(pending[strspn(pending," ")]) return true;
+        size_t indent=strspn(pending," ");
+        if(!pending[indent]) continue;
+        if(module_indent) {
+            if(!indent) module_end=true;
+            else {
+                if(indent<module_indent) parse_error("inconsistent module indentation");
+                memmove(pending,pending+module_indent,strlen(pending+module_indent)+1);
+            }
+        }
+        return true;
     }
 }
 /* A header can span several physical lines. Stop before the first
@@ -199,6 +210,11 @@ static bool read_line(void) {
         return true;
     }
     if(!pending[0] && !read_source()) return false;
+    if(module_end) {
+        module_arity=0;
+        module_indent=0;
+        module_end=false;
+    }
     start=physical;
     if(surface && !strncmp(pending,"mutual",6) && !pending[6+strspn(pending+6," ")]) {
         mutual_data_block();
@@ -211,6 +227,7 @@ static bool read_line(void) {
     bool header=!strncmp(buf,"data ",5) || !strncmp(buf,"record ",7) ||
                 public_data || public_record;
     bool join=buf[0]!=' ' && !public_data && !public_record &&
+              !(surface && !strncmp(buf,"mod ",4)) &&
               strncmp(buf,"data ",5) && strncmp(buf,"record ",7) && buf[0]!='|';
     size_t n=strlen(buf);
     while(read_source() && (((join || (header && !ends_where(n))) && pending[0]==' ') || (lead>0 && strspn(pending," ")>lead))) {

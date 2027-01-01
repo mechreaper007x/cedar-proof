@@ -319,6 +319,12 @@ static Id surface_clause(Id expected) {
     bool path_binder[DEPTH]={false};
     bool plain_prefix=true;
     unsigned n=0, visible=0;
+    while(n<module_arity) {
+        strcpy(local[n],module_names[n]);
+        domains[n++]=t[expected].a;
+        expected=t[expected].b;
+        plain_prefix=false;
+    }
     for(;;) {
         if(is("=") && t[expected].k!=PI) break;
         Term p=t[expected];

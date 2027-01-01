@@ -3,6 +3,11 @@ typedef char Name[64];
 static Name local[DEPTH],names[DEFINITIONS],sym_names[MAX_SYMS],tok;
 
 static unsigned count;
+/* Anonymous module members are closed by abstracting this prefix.
+   Within the block, use its original slots even under shadowing. */
+static unsigned module_first,module_arity;
+static Name module_names[FIELDS];
+static Id module_types[FIELDS];
 static bool surface;
 static unsigned recursive_slots,recursive_prefix,recursive_base;
 static const char *recursive_name;
@@ -913,6 +918,12 @@ resolved_name:
         pos=dot_pos;
         strcpy(tok,dot_tok);
     }
+    if(module_arity && (t[found].k==GLOBAL || t[found].k==SEALED ||
+       t[found].k==PARAM || t[found].k==SORT || t[found].k==RSORT) &&
+       t[found].b>=module_first) {
+        if(env<module_arity) fail("module parameter out of scope");
+        for(unsigned i=0;i<module_arity;i++) found=app(found,var(env-1-i));
+    }
     return found;
 }
 static Id v_arg(unsigned env,unsigned d) {
@@ -1794,7 +1805,14 @@ int main(int argc,char **argv) {
         cof_init(&cur_cof,0);
         if(buf[0]==' ') parse_error("unexpected indentation");
         checking="";
+        if(surface && take("mod")) {
+            module_header();
+            more=read_line();
+            continue;
+        }
         if(surface) (void)take("pub");
+        if(module_arity && (is("infixl") || is("infixr") || is("infix")))
+            fail("unsupported module fixity");
         if(surface && (is("infixl") || is("infixr") || is("infix"))) {
             surface_fixity_declaration();
             more=read_line();
@@ -1843,7 +1861,16 @@ int main(int argc,char **argv) {
         need(":");
         implicit_count=0;
         reading_signature=surface;
-        Id type=expr(0,0);
+        unsigned captured=module_arity;
+        for(unsigned j=0;j<captured;j++) {
+            strcpy(local[j],module_names[j]);
+            surface_domain[j]=module_types[j];
+        }
+        Id type=expr(captured,0);
+        for(unsigned j=captured;j;j--) {
+            type=pi(module_types[j-1],type);
+            surface_domain[j-1]=0;
+        }
         reading_signature=false;
         if(surface) for(Id p=type;t[p].k==PI && implicit_pi(p);p=t[p].b)
             ++implicit_prefix[count];
@@ -1887,6 +1914,7 @@ int main(int argc,char **argv) {
         }
         if(!read_line() || buf[0]==' ') parse_error("missing definition");
         Id guard=surface ? surface_guard(transparent) : 0;
+        if(captured!=module_arity) parse_error("equation outside module");
         bool infix_lhs=surface && surface_fixity_for_name(names[count])>=0 && !is(names[count]);
         if(!infix_lhs) {
             Name defn;
