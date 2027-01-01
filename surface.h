@@ -111,7 +111,14 @@ static void surface_pattern(Id expected,unsigned n,bool implicit) {
     pattern_variable(n);
 }
 
-/* Split on a monomorphic inductive argument. Every branch is a closed
+static MutualGroup *pattern_group(Id type) {
+    while(t[type].k==APP || t[type].k==LAPPLY) type=t[type].a;
+    if(t[type].k!=SORT) return NULL;
+    unsigned group=data[t[type].b].group_id;
+    return group ? &groups[group-1] : NULL;
+}
+
+/* Split on an inductive argument with uniform parameters. Each branch is a closed
    method, with an extra induction hypothesis after each recursive field.
    No reference to the definition being checked enters the kernel. */
 static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domains,
@@ -125,9 +132,14 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
         recursive_slot[j]=false;
         surface_domain[j]=domains[j];
     }
-    Data *s=&data[t[sort].b];
-    if(g->nsorts!=1 || s->nparam || s->nlevel || s->nindex || !g->nctors)
+    Id params[FIELDS],root,chain;
+    unsigned arity=appl_args(sort,params,FIELDS,&root,&chain);
+    Data *s=&data[t[root].b];
+    if(g->nsorts!=1 || s->nindex || arity!=s->nparam || !g->nctors)
         fail("unsupported pattern family");
+    unsigned levels[FIELDS];
+    unsigned nl=chain ? collect_levels(chain,levels,FIELDS) : 0;
+    if(nl!=s->nlevel) fail("pattern level arity");
     Id methods[CASES]={0};
     for(unsigned row=0;row<g->nctors;row++) {
         if(row) {
@@ -163,7 +175,10 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
             pattern_variable(n);
             recursive_slot[n]=false;
             if(recursive_field_group(c,g,f)) {
-                if(c->domain[f]!=sort) fail("unsupported recursive field");
+                /* Only a direct recursive field supplies a hypothesis
+                   at this slot. Function-valued recursion needs arguments. */
+                if(rec_field_group(c->domain[f],g,NULL,NULL)!=1)
+                    fail("unsupported recursive field");
                 recursive_slot[n]=true;
                 local[++n][0]=0;
                 recursive_slot[n]=false;
@@ -219,7 +234,13 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
     for(unsigned j=0;j<=prefix;j++) ctx[j]=saved[j];
     if(level==LARGE) fail("unsupported elimination motive");
     Id motive=node(LAM,0,t[type].b);
-    Id result=app(eliminator(sort,level),motive);
+    Id result=eliminator(root,level);
+    if(nl) {
+        Id ty=subst_levels(t[result].a,s->levelatom,levels,nl,0);
+        result=node(ELIM,ty,t[result].b);
+    }
+    for(unsigned j=0;j<arity;j++) result=app(result,params[j]);
+    result=app(result,motive);
     for(unsigned i=0;i<g->nctors;i++) result=app(result,methods[i]);
     /* The eliminator and methods were built outside the scrutinee. */
     if(prefix) result=walk(result,0,false,1,0);
@@ -297,8 +318,8 @@ static Id where_body(unsigned base,Id expected) {
             if(t[rest].k!=PI || dom_sort(t[rest].a)!=DOM_TERM)
                 fail("expected ordinary local parameter");
             Id sort=t[rest].a;
-            if(t[sort].k==SORT && data[t[sort].b].group_id) {
-                MutualGroup *g=&groups[data[t[sort].b].group_id-1];
+            MutualGroup *g=pattern_group(sort);
+            if(g) {
                 for(unsigned j=0;j<g->nctors;j++) {
                     if(!is("(") && !is(names[g->ctors[j]])) continue;
                     value=surface_cases(rest,sort,g,end,surface_domain,n,key,indent);
@@ -369,8 +390,8 @@ static Id surface_clause(Id expected) {
         domains[n]=p.a;
         bool implicit=implicit_pi(expected);
         if(implicit || sort!=DOM_TERM) plain_prefix=false;
-        if(plain_prefix && t[p.a].k==SORT && data[t[p.a].b].group_id) {
-            MutualGroup *g=&groups[data[t[p.a].b].group_id-1];
+        MutualGroup *g=plain_prefix ? pattern_group(p.a) : NULL;
+        if(g) {
             for(unsigned i=0;i<g->nctors;i++)
                 if(is("(") || is(names[g->ctors[i]])) {
                     Id split=surface_cases(expected,p.a,g,n,domains,module_arity,names[count],0);

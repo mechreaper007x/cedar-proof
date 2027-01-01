@@ -90,6 +90,20 @@ opening_block 'abbrev ' '' | ./cedar --surface 2>/dev/null || rc=$?
 rc=0
 opening_block '' $'outside : Path Bit hidden on\noutside = λ _. on' | ./cedar --surface 2>/dev/null || rc=$?
 [[ $rc == 1 ]]
+parameter_cases() {
+    printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
+        'data Chain {ℓ} (A : Type ℓ) : Type ℓ where' \
+        '  end : A → Chain A' '  more : Chain A → Chain A' \
+        'mod _ {κ} (A : Type κ) where' \
+        '  abbrev last : Chain A → A' '  last (end x) = x' "  last (more xs) = $1" \
+        'abbrev answer : Bit' 'answer = last Bit (more (end on))'
+}
+[[ $(parameter_cases 'last xs' | ./cedar --surface --nf answer) == on ]]
+for bad in 'xs' 'last (more xs)'; do
+    rc=0
+    parameter_cases "$bad" | ./cedar --surface 2>/dev/null || rc=$?
+    [[ $rc == 1 ]]
+done
 level_module() {
     printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
         'mod _ {ℓ} (A : Type ℓ) (x : A) where' \
