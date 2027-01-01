@@ -9,9 +9,7 @@ static void open_guard(Id guard,unsigned depth) {
     open_guard(t[guard].a,depth+1);
     open_guard(t[guard].b,depth+1);
 }
-static Id surface_guard(bool transparent) {
-    Id guard=0;
-    if(take("unfolding")) {
+static void unfolding_targets(void) {
         unsigned n=0;
         do {
             if(++n>MAX_SYMS) fail("unfolding limit");
@@ -25,6 +23,26 @@ static Id surface_guard(bool transparent) {
             Id dep=sealed_phi[i];
             open_guard(dep,0);
         } while(tok[0]);
+}
+static uint64_t module_open[FIELDS][MAX_SYMS/64];
+static void module_unfolding(void) {
+    unsigned slot=module_depth-1;
+    if(take("unfolding")) {
+        unfolding_targets();
+        if(!read_line() || module_depth!=slot+1 || buf[0]==' ')
+            parse_error("missing module member");
+    }
+    for(unsigned j=0;j<MAX_SYMS/64;j++)
+        module_open[slot][j]=cur_cof.sym_assumed[j] | (slot ? module_open[slot-1][j] : 0);
+}
+static Id surface_guard(bool transparent) {
+    Id guard=0;
+    /* Apply inherited openings only to ordinary bodies. Signatures
+       and abbreviations do not gain these assumptions. */
+    if(!transparent && module_depth)
+        memcpy(cur_cof.sym_assumed,module_open[module_depth-1],sizeof cur_cof.sym_assumed);
+    if(take("unfolding")) {
+        unfolding_targets();
         if(!read_line() || buf[0]==' ') parse_error("missing definition");
     }
     if(transparent) {
@@ -110,8 +128,8 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
     Id methods[CASES]={0};
     for(unsigned row=0;row<g->nctors;row++) {
         if(row) {
-            unsigned scope=module_arity;
-            if(!read_line() || scope!=module_arity || strspn(buf," ")!=indent)
+            unsigned scope=module_depth;
+            if(!read_line() || scope!=module_depth || strspn(buf," ")!=indent)
                 fail("missing constructor clause");
             if(!surface_infix_lhs) {
                 Name fn;

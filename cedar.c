@@ -1828,10 +1828,11 @@ int main(int argc,char **argv) {
         if(surface && take("mod")) {
             module_header();
             more=read_line();
+            if(more) module_unfolding();
             continue;
         }
         if(surface) (void)take("pub");
-        if(module_arity && (is("infixl") || is("infixr") || is("infix")))
+        if(module_depth && (is("infixl") || is("infixr") || is("infix")))
             fail("unsupported module fixity");
         if(surface && (is("infixl") || is("infixr") || is("infix"))) {
             surface_fixity_declaration();
@@ -1881,7 +1882,7 @@ int main(int argc,char **argv) {
         need(":");
         implicit_count=0;
         reading_signature=surface;
-        unsigned captured=module_arity;
+        unsigned captured=module_arity,scope_depth=module_depth;
         for(unsigned j=0;j<captured;j++) {
             strcpy(local[j],module_names[j]);
             surface_domain[j]=module_types[j];
@@ -1934,7 +1935,7 @@ int main(int argc,char **argv) {
         }
         if(!read_line() || buf[0]==' ') parse_error("missing definition");
         Id guard=surface ? surface_guard(transparent) : 0;
-        if(captured!=module_arity) parse_error("equation outside module");
+        if(scope_depth!=module_depth) parse_error("equation outside module");
         bool infix_lhs=surface && surface_fixity_for_name(names[count])>=0 && !is(names[count]);
         if(!infix_lhs) {
             Name defn;

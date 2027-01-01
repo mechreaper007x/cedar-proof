@@ -313,7 +313,7 @@ static void module_header(void) {
         }
     }
     need("where");
-    if(tok[0] || (module_arity==outer && lvlcount==outer_levels)) parse_error("expected parameterized module");
+    if(tok[0]) parse_error("unexpected module header input");
     size_t indent=strspn(pending," ");
     if(!indent) parse_error("empty module");
     modules[module_depth].indent=indent+(module_depth ? modules[module_depth-1].indent : 0);

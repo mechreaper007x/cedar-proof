@@ -67,6 +67,18 @@ nested A a = (i : 𝕀) → (j : 𝕀) → A [ j = 0 ↦ a ] [ i = 1 ↦ λ j. a
 abbrev Cube : Type 1
 Cube = (i j k : 𝕀) → Type 0 [ ]
 ANTT
+opening_block() {
+    printf '%s\n' 'data Bit : Type 0 where' '  on : Bit' 'hidden : Bit' 'hidden = on' \
+        'mod _ where' '  unfolding hidden' \
+        "  ${1}inside : Path Bit hidden on" '  inside = λ _. on' "$2"
+}
+opening_block '' '' | ./cedar --surface
+rc=0
+opening_block 'abbrev ' '' | ./cedar --surface 2>/dev/null || rc=$?
+[[ $rc == 1 ]]
+rc=0
+opening_block '' $'outside : Path Bit hidden on\noutside = λ _. on' | ./cedar --surface 2>/dev/null || rc=$?
+[[ $rc == 1 ]]
 level_module() {
     printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
         'mod _ {ℓ} (A : Type ℓ) (x : A) where' \
