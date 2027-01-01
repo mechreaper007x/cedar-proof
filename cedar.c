@@ -1146,7 +1146,28 @@ static Id higher_call(Id fn,Id callback,Id value,unsigned env) {
     Id step_ty=t[second].b;
     if(t[t[sig].a].k!=U || t[t[second].a].k!=U || t[step_ty].k!=PI) return 0;
     Id domain=t[step_ty].a,rest=t[step_ty].b;
-    if(t[domain].k!=PI || t[rest].k!=PI) return 0;
+    if(t[rest].k!=PI) return 0;
+    /* {X Y : Type l} -> X -> Y -> ... or (X -> C) -> Y -> ...
+       Y is variable 1 beneath the first explicit binder. A callback's
+       domain is outside its binder, so it can be reused without lifting. */
+    Term y=t[t[rest].a];
+    if(y.k==VAR && y.a==1 && t[t[sig].a].a==t[t[second].a].a) {
+        bool function=t[domain].k==PI;
+        Term formal=t[function ? t[domain].a : domain];
+        if(formal.k!=VAR || formal.a!=1) return 0;
+        Id a=operand_type(callback,env),b=operand_type(value,env);
+        if(!a || !b) return 0;
+        if(function) {
+            if(t[a].k!=PI) return 0;
+            a=t[a].a;
+        }
+        /* Prefer a known universe. The kernel verifies both arguments
+           at this level, including any constraint on the other type. */
+        Id kind=operand_type(b,env);
+        Id fn_at_level=infer_call_level(fn,kind && t[kind].k==U ? b : a,env);
+        return app(app(app(app(fn_at_level,a),b),callback),value);
+    }
+    if(t[domain].k!=PI) return 0;
     Term input=t[t[domain].a],output=t[t[domain].b],arg=t[t[rest].a],result=t[t[rest].b];
     if(input.k!=VAR || input.a!=1 || output.k!=VAR || output.a!=1 ||
        arg.k!=VAR || arg.a!=2 || result.k!=VAR || result.a!=2) return 0;
@@ -1431,7 +1452,8 @@ static Id spine(unsigned env,unsigned d) {
         Id domain=0;
         if(surface && !pair && !written_implicit &&
            (t[arg].k==VAR || t[arg].k==POINT) &&
-           (t[x].k==GLOBAL || t[x].k==PARAM || t[x].k==SEALED || t[x].k==VAR))
+           (t[x].k==GLOBAL || t[x].k==PARAM || t[x].k==SEALED || t[x].k==VAR ||
+            (infer_pair && args==2 && t[x].k==APP)))
             domain=operand_type(x,env);
         if(domain && t[head(domain,d+1)].k==PATH) x=node(AT,x,arg);
         else x=pair ? pair : app(x,arg);

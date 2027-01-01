@@ -264,6 +264,18 @@ nat_cases() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' 'abbrev dbl : N → N' "$@"
 }
 [[ $(nat_cases 'dbl (s n) = s (s (dbl n))' 'dbl z = z' 'abbrev two : N' 'two = dbl (s z)' | ./cedar --surface --nf two) == 's (s z)' ]]
+two_types() {
+    printf '%s\n' 'data Bit : Type 0 where' '  on off : Bit' \
+        'data Unit : Type 0 where' '  unit : Unit' \
+        'abbrev first {ℓ} : {X Y : Type ℓ} → X → Y → X' \
+        'first x y = x' 'abbrev answer : Bit' "answer = $1"
+}
+[[ $(two_types 'first on unit' | ./cedar --surface --nf answer) == on ]]
+for bad in 'first unit on' 'first on Bit'; do
+    rc=0
+    two_types "$bad" | ./cedar --surface 2>/dev/null || rc=$?
+    [[ $rc == 1 ]]
+done
 implicit_surface() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'pub abbrev ident : {A : Type 0} → A → A' 'ident {A = T} x = x' \
