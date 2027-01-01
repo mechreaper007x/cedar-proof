@@ -93,6 +93,17 @@ while read -r source normal; do
     ' surface.tsv
 done <<'BASELINE'
 clauses/Plus.antt match
+cubical/ALineSolvesAnImplicitTypeAtAWrittenLevelTwin.antt no
+cubical/CoeAtALineTwin.antt no
+cubical/ComponentOfAProductIsALineTwin.antt no
+cubical/ExtFamilyIsALineTwin.antt no
+cubical/HcomAtALineTwin.antt no
+cubical/SubtypeBaseIsALineTwin.antt no
+cubical/TypeArgumentIsALineTwin.antt no
+hits/DeadTubeInAFacesArgument.antt no
+opaque/AnOpaqueLine.antt no
+records/FieldIsALineTwin.antt no
+signatures/ParameterIsALineTwin.antt no
 core/AnOperatorThatTwoTypesShareFirst.antt no
 core/AnOperatorThatTwoTypesShareSecond.antt no
 core/AnUnderscoreInANameMarksNothing.antt match

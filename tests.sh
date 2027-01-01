@@ -57,6 +57,11 @@ record Parcel (A : Type 0) (a : Alias A) : Type 1 where
   line : (i : 𝕀) → Alias A [ ]
 data Pack (A : Type 0) : Type 0 where
   pack : Alias A → Pack A
+  linePack : ((i : 𝕀) → Alias A [ ]) → Pack A
+abbrev Square : (A : Type 0) → A → Type 0
+Square A a = (i j : 𝕀) → A [ i = 0 ↦ a | j = 1 ↦ a ]
+abbrev Cube : Type 1
+Cube = (i j k : 𝕀) → Type 0 [ ]
 ANTT
 silent_call() {
     printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
@@ -112,6 +117,7 @@ surface_reject() {
 surface_reject 'data Bool : Type 0 where' '  yes yes : Bool'
 surface_reject 'data Bool : Type 0 where' '  yes no : Bool' 'abbrev bad : Bool → Bool' 'bad yes = no'
 surface_reject 'axiom postulate : Type 0'
+surface_reject 'data Bit : Type 0 where' '  low high : Bit' 'abbrev bad : Type 0' 'bad = (i j : 𝕀) → Bit [ i = 0 ↦ low | j = 1 ↦ high ]'
 surface_reject 'data Bit : Type 0 where' '  low high : Bit' 'abbrev bad : Bit' 'bad = com 0 1 (i. Bit) low [ 0 = 0 ↦ j. high ]'
 surface_reject 'data Bit : Type 0 where' '  low high : Bit' 'abbrev bad : Bit' 'bad = hcom 0 1 low [ 0 = 0 ↦ j. high ]'
 surface_reject 'data Bit : Type 0 where' '  low : Bit' 'abbrev wrap : (A : Type 0) → A → A' 'wrap A a = a' 'abbrev bad : Bit' 'bad = wrap Bit (wrap Bit (Bit))'
