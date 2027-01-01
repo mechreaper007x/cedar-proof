@@ -60,6 +60,10 @@ data Pack (A : Type 0) : Type 0 where
   linePack : ((i : 𝕀) → Alias A [ ]) → Pack A
 abbrev Square : (A : Type 0) → A → Type 0
 Square A a = (i j : 𝕀) → A [ i = 0 ↦ a | j = 1 ↦ a ]
+abbrev fill : (A : Type 0) (a : A) → Square A a
+fill A a = λ i j. a
+abbrev nested : (A : Type 0) (a : A) → Type 0
+nested A a = (i : 𝕀) → (j : 𝕀) → A [ j = 0 ↦ a ] [ i = 1 ↦ λ j. a ]
 abbrev Cube : Type 1
 Cube = (i j k : 𝕀) → Type 0 [ ]
 ANTT
@@ -117,6 +121,7 @@ surface_reject() {
 surface_reject 'data Bool : Type 0 where' '  yes yes : Bool'
 surface_reject 'data Bool : Type 0 where' '  yes no : Bool' 'abbrev bad : Bool → Bool' 'bad yes = no'
 surface_reject 'axiom postulate : Type 0'
+surface_reject 'data Bit : Type 0 where' '  low high : Bit' 'abbrev bad : (i j : 𝕀) → Bit [ j = 0 ↦ low ]' 'bad = λ i j. high'
 surface_reject 'data Bit : Type 0 where' '  low high : Bit' 'abbrev bad : Type 0' 'bad = (i j : 𝕀) → Bit [ i = 0 ↦ low | j = 1 ↦ high ]'
 surface_reject 'data Bit : Type 0 where' '  low high : Bit' 'abbrev bad : Bit' 'bad = com 0 1 (i. Bit) low [ 0 = 0 ↦ j. high ]'
 surface_reject 'data Bit : Type 0 where' '  low high : Bit' 'abbrev bad : Bit' 'bad = hcom 0 1 low [ 0 = 0 ↦ j. high ]'

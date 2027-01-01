@@ -1019,6 +1019,25 @@ static bool path_faces(unsigned env) {
     strcpy(tok,"[");
     return matches;
 }
+/* Surface lambdas use the same syntax for ordinary arguments and
+   dimensions. Group exactly the dimensions required by the expected
+   extension type, retaining any remaining term binders in its body. */
+static Id extension_lambda(Id value,Id expected,unsigned d) {
+    if(t[value].k!=LAM || (t[value].a&3u)!=DOM_TERM) return value;
+    step(d);
+    Term type=t[head(expected,d+1)];
+    if(type.k!=PATH && type.k!=CUBE) return value;
+    unsigned width=type.k==PATH ? 1 : type.a+1;
+    Id body=value;
+    for(unsigned j=0;j<width;j++) {
+        if(t[body].k!=LAM || (t[body].a&3u)!=DOM_TERM) return value;
+        body=t[body].b;
+    }
+    Id family=type.k==PATH ? type.a : t[type.b].a;
+    Id result=node(PLAM,width-1,extension_lambda(body,family,d+1));
+    if(width==1) t[result].hint=(uint16_t)(t[value].a>>2);
+    return result;
+}
 static Id surface_cube(Id family,unsigned env,unsigned width,unsigned d) {
     need("[");
     Id sys=0,*tail=&sys;
@@ -1026,7 +1045,7 @@ static Id surface_cube(Id family,unsigned env,unsigned width,unsigned d) {
         do {
             Id phi=cof_expr(env,d+1);
             need("↦");
-            Id value=expr(env,d+1);
+            Id value=extension_lambda(expr(env,d+1),family,d+1);
             *tail=node(SYS,node(ENDS,phi,value),0);
             tail=&t[*tail].b;
         } while(take("|"));
@@ -1045,7 +1064,7 @@ static Id surface_path(Id family,unsigned env,unsigned d) {
         unsigned side=number();
         if(ends[side]) parse_error("duplicate path endpoint");
         need("↦");
-        Id value=expr(env,d+1);
+        Id value=extension_lambda(expr(env,d+1),family,d+1);
         ends[side]=instantiate(value,node(POINT,side,0));
     } while(take("|"));
     need("]");

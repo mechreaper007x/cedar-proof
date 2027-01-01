@@ -171,7 +171,7 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
             rest=t[rest].b;
         }
         need("=");
-        Id method=expr(n,0);
+        Id method=extension_lambda(expr(n,0),rest,0);
         recursive_prefix=recursive_slots=0;
         if(tok[0]) fail("extra clause input");
         while(n>prefix) { --n; method=node(LAM,0,method); }
@@ -287,8 +287,7 @@ static Id surface_clause(Id expected) {
     for(unsigned j=0;j<n;j++) surface_domain[j]=0;
     if(tok[0]) fail("extra body input");
     body=specialize_result(body,expected);
-    if(t[body].k==LAM && (t[body].a&3u)==DOM_TERM && t[head(expected,0)].k==PATH)
-        body=node(PLAM,0,t[body].b);
+    body=extension_lambda(body,expected,0);
     while(n) {
         --n;
         if(path_binder[n]) {
