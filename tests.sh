@@ -46,6 +46,16 @@ named = Path low
 abbrev shadow : Bit → Bit
 shadow PathP = PathP
 ANTT
+# An omitted middle argument must agree with both path endpoints.
+path_call() {
+    printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
+        'abbrev choose : (A : Type 0) {x : A} → (Path A x x → A) → Path A x x → A' \
+        'choose A f p = f p' 'abbrev answer : Bit' "answer = choose Bit (λ p. p 0) (λ i. $1)"
+}
+[[ $(path_call on | ./cedar --surface --nf answer) == on ]]
+rc=0
+path_call 'Type 0' | ./cedar --surface 2>/dev/null || rc=$?
+[[ $rc == 1 ]]
 # Compare the optimized prefix with a direct constructor expression.
 nested_nf() {
     printf '%s\n' 'data Nat : Type 0 where' '  zero : Nat' '  suc : Nat → Nat' \

@@ -46,6 +46,8 @@ static bool surface_infix_lhs;
 static bool reading_signature;
 static bool leading_type[DEFINITIONS];
 static unsigned implicit_prefix[DEFINITIONS];
+/* Position of the first hidden binder after an explicit prefix. */
+static unsigned middle_implicit[DEFINITIONS];
 static Id surface_domain[DEPTH];
 static Id implicit_pis[DEPTH];
 static unsigned implicit_count;
@@ -1176,6 +1178,42 @@ static unsigned repeated_calls(const char *start) {
     pos=inner;
     return copies;
 }
+/* Check-directed syntax for a callback that reads a path and may
+   omit a trailing proof binder. Lift its body under the fresh proof. */
+static Id path_callback(Id value,Id expected,unsigned d) {
+    if(t[value].k!=LAM || (t[value].a&3u)!=DOM_TERM) return value;
+    Term fn=t[head(expected,d+1)];
+    if(fn.k!=PI || t[head(fn.a,d+1)].k!=PATH) return value;
+    Id body=t[value].b;
+    if(t[body].k==APP && t[t[body].a].k==VAR && !t[t[body].a].a)
+        body=node(AT,t[body].a,t[body].b);
+    Term rest=t[fn.b];
+    if(rest.k==PI && t[rest.a].k==PROOF_SORT && t[body].k!=LAM)
+        body=node(LAM,DOM_PROOF,node(ENDS,t[rest.a].a,walk(body,0,false,1,d+1)));
+    return node(LAM,t[value].a,body);
+}
+/* Under the hidden argument and one explicit argument, variable 1
+   denotes the hole. Only a direct endpoint occurrence determines it.
+   The kernel independently checks the reconstructed application. */
+static Id path_argument_call(Id prefix,Id first,Id last,unsigned env,unsigned d) {
+    if(t[last].k!=LAM || (t[last].a&3u)!=DOM_TERM) return 0;
+    Id sig=operand_type(prefix,env);
+    if(!sig || t[sig].k!=PI) return 0;
+    Id a=t[sig].b;
+    if(t[a].k!=PI || t[t[a].b].k!=PI) return 0;
+    Term path=t[head(t[t[a].b].a,d+1)];
+    if(path.k!=PATH) return 0;
+    Term ends=t[path.b];
+    for(unsigned side=0;side<2;side++) {
+        Id end=side ? ends.b : ends.a;
+        if(!end || t[end].k!=VAR || t[end].a!=1) continue;
+        Id candidate=instantiate(t[last].b,node(POINT,side,0));
+        Id specialized=instantiate(a,candidate);
+        Id callback=path_callback(first,t[specialized].a,d+1);
+        return app(app(app(prefix,candidate),callback),node(PLAM,0,t[last].b));
+    }
+    return 0;
+}
 static Id spine(unsigned env,unsigned d) {
     const char *start=surface && identifier() ? pos-strlen(tok) : NULL;
     bool paren=is("(");
@@ -1183,7 +1221,7 @@ static Id spine(unsigned env,unsigned d) {
     Id x=atom(env,d+1);
     unsigned args=0;
     Id root=x;
-    bool infer_pair=false;
+    bool infer_pair=false, pending_middle=false;
     if(surface && !paren) {
         Id applied=lambda_call(root,env,d+1);
         if(applied) { x=applied; args=2; allow_levels=false; }
@@ -1245,6 +1283,17 @@ static Id spine(unsigned env,unsigned d) {
             } else if(written_implicit || !implicit_prefix[index])
                 x=infer_call_level(x,arg,env);
         }
+        if(pending_middle && !written_implicit && t[x].k==APP) {
+            Id solved=path_argument_call(t[x].a,t[x].b,arg,env,d+1);
+            pending_middle=false;
+            if(solved) {
+                x=solved;
+                args+=2;
+                continue;
+            }
+        }
+        pending_middle=surface && !paren && !written_implicit && args && args<FIELDS &&
+            (f.k==GLOBAL || f.k==PARAM || f.k==SEALED) && middle_implicit[f.b]==args;
         Id pair=infer_pair && args==1 ? higher_call(root,t[x].b,arg,env) : 0;
         /* Surface path application uses ordinary juxtaposition. Only
            select AT for a known path, leaving dimension validation to
@@ -1699,6 +1748,12 @@ int main(int argc,char **argv) {
         reading_signature=false;
         if(surface) for(Id p=type;t[p].k==PI && implicit_pi(p);p=t[p].b)
             ++implicit_prefix[count];
+        if(surface && !implicit_prefix[count]) {
+            unsigned offset=0;
+            for(Id p=type;t[p].k==PI;p=t[p].b,++offset) {
+                if(implicit_pi(p)) { middle_implicit[count]=offset; break; }
+            }
+        }
         if(surface && implicit_pi(type) && t[t[type].a].k==U) {
             Id rest=t[type].b;
             leading_type[count]=t[rest].k==PI && !implicit_pi(rest) &&
