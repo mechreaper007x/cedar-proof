@@ -179,6 +179,13 @@ static void mutual_data_block(void) {
     pos=buf;
     next();
 }
+/* Leave a standalone local block in lookahead until its clause has
+   established the parameter scope. */
+static size_t where_indent(void) {
+    size_t n=strspn(pending," ");
+    if(!n || strncmp(pending+n,"where",5)) return 0;
+    return pending[n+5+strspn(pending+n+5," ")] ? 0 : n;
+}
 static bool read_line(void) {
     declared_owner=MAX_GROUP_SORTS;
     if(block_next<block_count) {
@@ -207,6 +214,7 @@ static bool read_line(void) {
               strncmp(buf,"data ",5) && strncmp(buf,"record ",7) && buf[0]!='|';
     size_t n=strlen(buf);
     while(read_source() && (((join || (header && !ends_where(n))) && pending[0]==' ') || (lead>0 && strspn(pending," ")>lead))) {
+        if(surface && join && where_indent()) break;
         size_t len=strlen(pending);
         if(n+len>=LINE) fail("declaration limit");
         memcpy(buf+n,pending,len+1);

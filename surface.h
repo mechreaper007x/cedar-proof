@@ -233,6 +233,68 @@ static Id specialize_result(Id body,Id expected) {
 /* Elaborate one variable-only clause against its declared telescope.
    De Bruijn indices include unnameable proof slots. A face in a proof
    domain is already scoped over exactly the preceding binders. */
+/* Read nonrecursive, single-equation helpers in dependency order.
+   The right-hand side of the enclosing clause is parsed last, with
+   the helpers in scope. No local declaration is published globally. */
+static Id where_body(unsigned base,Id expected) {
+    static char outer[LINE];
+    Id bindings[DEPTH];
+    unsigned n=base,outer_line=line;
+    size_t marker=where_indent();
+    size_t offset=(size_t)(pos-buf);
+    Name token;
+    strcpy(token,tok);
+    strcpy(outer,buf);
+    if(!read_source() || strspn(pending," ")<=marker) parse_error("empty where block");
+    size_t indent=strspn(pending," ");
+    while(pending[0]==' ') {
+        if(n+1>=DEPTH) fail("where binder limit");
+        if(strspn(pending," ")!=indent || !read_line()) parse_error("where indentation");
+        Name key,def;
+        name(key);
+        for(unsigned j=0;j<n;j++)
+            if(!strcmp(local[j],key)) fail("duplicate local name");
+        need(":");
+        Id type=expr(n,0);
+        if(tok[0]) parse_error("extra local signature input");
+        if(strspn(pending," ")!=indent || !read_line()) parse_error("missing local equation");
+        name(def);
+        if(strcmp(key,def)) parse_error("wrong local equation");
+        Id rest=type;
+        unsigned end=n;
+        while(!is("=")) {
+            if(end+1>=DEPTH) fail("where parameter limit");
+            if(t[rest].k!=PI || dom_sort(t[rest].a)!=DOM_TERM)
+                fail("expected ordinary local parameter");
+            pattern_variable(end);
+            surface_domain[end++]=t[rest].a;
+            rest=t[rest].b;
+        }
+        need("=");
+        Id value=expr(end,0);
+        if(tok[0]) parse_error("extra local equation input");
+        value=extension_lambda(specialize_result(value,rest),rest,0);
+        while(end>n) {
+            surface_domain[--end]=0;
+            value=node(LAM,0,value);
+        }
+        bindings[n]=node(ASC,type,value);
+        strcpy(local[n],key);
+        surface_domain[n++]=type;
+    }
+    strcpy(buf,outer);
+    pos=buf+offset;
+    strcpy(tok,token);
+    line=start=outer_line;
+    Id result_type=walk(expected,0,false,n-base,0);
+    Id body=expr(n,0);
+    body=extension_lambda(specialize_result(body,result_type),result_type,0);
+    while(n>base) {
+        surface_domain[--n]=0;
+        body=node(LET,bindings[n],body);
+    }
+    return body;
+}
 static Id surface_clause(Id expected) {
     Id domains[DEPTH];
     bool path_binder[DEPTH]={false};
@@ -283,7 +345,7 @@ static Id surface_clause(Id expected) {
     }
     need("=");
     for(unsigned j=0;j<n;j++) surface_domain[j]=domains[j];
-    Id body=expr(n,0);
+    Id body=where_indent() ? where_body(n,expected) : expr(n,0);
     for(unsigned j=0;j<n;j++) surface_domain[j]=0;
     if(tok[0]) fail("extra body input");
     body=specialize_result(body,expected);

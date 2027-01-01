@@ -67,6 +67,17 @@ nested A a = (i : 𝕀) → (j : 𝕀) → A [ j = 0 ↦ a ] [ i = 1 ↦ λ j. a
 abbrev Cube : Type 1
 Cube = (i j k : 𝕀) → Type 0 [ ]
 ANTT
+local_example() {
+    printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
+        'abbrev keep : Bit → Bit' 'keep b = read b' '  where' \
+        '    captured : Bit' "    captured = $1" \
+        '    read : Bit → Bit' '    read x = captured' \
+        'abbrev answer : Bit' "answer = $2"
+}
+[[ $(local_example b 'keep on' | ./cedar --surface --nf answer) == on ]]
+rc=0
+local_example b captured | ./cedar --surface 2>/dev/null || rc=$?
+[[ $rc == 1 ]]
 silent_call() {
     printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
         'abbrev gate : (i : 𝕀) → [ i = 0 ] → Bit → Bit' 'gate i x = x' \
@@ -121,6 +132,8 @@ surface_reject() {
 surface_reject 'data Bool : Type 0 where' '  yes yes : Bool'
 surface_reject 'data Bool : Type 0 where' '  yes no : Bool' 'abbrev bad : Bool → Bool' 'bad yes = no'
 surface_reject 'axiom postulate : Type 0'
+surface_reject 'abbrev outer : Type 1' 'outer = Type 0' '  where' '    unused : Type 0' '    unused = Type 0'
+surface_reject 'abbrev outer : Type 1' 'outer = Type 0' '  where' '    loop : Type 1' '    loop = loop'
 surface_reject 'data Bit : Type 0 where' '  low high : Bit' 'abbrev bad : (i j : 𝕀) → Bit [ j = 0 ↦ low ]' 'bad = λ i j. high'
 surface_reject 'data Bit : Type 0 where' '  low high : Bit' 'abbrev bad : Type 0' 'bad = (i j : 𝕀) → Bit [ i = 0 ↦ low | j = 1 ↦ high ]'
 surface_reject 'data Bit : Type 0 where' '  low high : Bit' 'abbrev bad : Bit' 'bad = com 0 1 (i. Bit) low [ 0 = 0 ↦ j. high ]'
