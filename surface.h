@@ -291,12 +291,21 @@ static Id where_body(unsigned base,Id expected) {
     static char outer[LINE];
     Id bindings[DEPTH];
     unsigned n=base,outer_line=line;
-    size_t marker=where_indent();
+    size_t nbytes=strlen(buf);
+    bool inline_marker=ends_where(nbytes);
+    size_t marker=inline_marker ? 0 : where_indent();
     size_t offset=(size_t)(pos-buf);
     Name token;
     strcpy(token,tok);
     strcpy(outer,buf);
-    if(!read_source() || strspn(pending," ")<=marker) parse_error("empty where block");
+    /* Inline layout already has the first helper in lookahead.
+       Remove only the trailing keyword from the saved expression. */
+    if(inline_marker) {
+        while(nbytes && outer[nbytes-1]==' ') --nbytes;
+        if(offset>nbytes-6) parse_error("missing expression before where");
+        outer[nbytes-6]=0;
+    } else if(!read_source()) parse_error("empty where block");
+    if(strspn(pending," ")<=marker) parse_error("empty where block");
     size_t indent=strspn(pending," ");
     while(pending[0]==' ') {
         if(n+1>=DEPTH) fail("where binder limit");
@@ -421,7 +430,7 @@ static Id surface_clause(Id expected) {
     }
     need("=");
     for(unsigned j=0;j<n;j++) surface_domain[j]=domains[j];
-    Id body=where_indent() ? where_body(n,expected) : expr(n,0);
+    Id body=(where_indent() || ends_where(strlen(buf))) ? where_body(n,expected) : expr(n,0);
     for(unsigned j=0;j<n;j++) surface_domain[j]=0;
     if(tok[0]) fail("extra body input");
     body=specialize_result(body,expected);

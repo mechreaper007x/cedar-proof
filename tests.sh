@@ -90,6 +90,19 @@ opening_block 'abbrev ' '' | ./cedar --surface 2>/dev/null || rc=$?
 rc=0
 opening_block '' $'outside : Path Bit hidden on\noutside = λ _. on' | ./cedar --surface 2>/dev/null || rc=$?
 [[ $rc == 1 ]]
+inline_helper() {
+    printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
+        'data Box {ℓ} (A : Type ℓ) : Type ℓ where' '  mk : A → Box A' \
+        'mod _ {ℓ} (A : Type ℓ) where' \
+        '  abbrev unbox : Box A → A' '  unbox (mk a) = a' \
+        '  abbrev read : Box A → A' '  read x = go x where' \
+        '    go : Box A → A' '    go y = unbox y' \
+        'abbrev answer : Bit' "answer = $1"
+}
+[[ $(inline_helper 'read Bit (mk on)' | ./cedar --surface --nf answer) == on ]]
+rc=0
+inline_helper 'go (mk on)' | ./cedar --surface 2>/dev/null || rc=$?
+[[ $rc == 1 ]]
 parameter_cases() {
     printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
         'data Chain {ℓ} (A : Type ℓ) : Type ℓ where' \
@@ -229,6 +242,8 @@ surface_reject() {
 surface_reject 'data Bool : Type 0 where' '  yes yes : Bool'
 surface_reject 'data Bool : Type 0 where' '  yes no : Bool' 'abbrev bad : Bool → Bool' 'bad yes = no'
 surface_reject 'axiom postulate : Type 0'
+surface_reject 'abbrev outer : Type 1' 'outer = Type 0 where'
+surface_reject 'abbrev outer : Type 1' 'outer = Type 0 where' '  unused : Type 0' '  unused = Type 0'
 surface_reject 'mod _ (A : Type 0) where' '  abbrev escaped : Type 0' 'escaped = A'
 surface_reject 'mod _ (A : Type 0) (A : Type 0) where' '  abbrev bad : Type 0' '  bad = A'
 surface_reject 'abbrev outer : Type 1' 'outer = Type 0' '  where' '    unused : Type 0' '    unused = Type 0'

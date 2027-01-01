@@ -227,7 +227,7 @@ static bool read_line(void) {
               strncmp(buf,"data ",5) && strncmp(buf,"record ",7) && buf[0]!='|';
     size_t n=strlen(buf);
     while(read_source() && (((join || (header && !ends_where(n))) && pending[0]==' ') || (lead>0 && strspn(pending," ")>lead))) {
-        if(surface && join && where_indent()) break;
+        if(surface && join && (where_indent() || ends_where(n))) break;
         size_t len=strlen(pending);
         if(n+len>=LINE) fail("declaration limit");
         memcpy(buf+n,pending,len+1);
