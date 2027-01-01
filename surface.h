@@ -10,19 +10,19 @@ static void open_guard(Id guard,unsigned depth) {
     open_guard(t[guard].b,depth+1);
 }
 static void unfolding_targets(void) {
-        unsigned n=0;
-        do {
-            if(++n>MAX_SYMS) fail("unfolding limit");
-            Name key;
-            name(key);
-            unsigned i=0;
-            while(i<count && strcmp(names[i],key)) ++i;
-            if(i==count) fail("unknown unfolding target");
-            if(t[globals[i]].k==GLOBAL || t[globals[i]].k==PARAM) continue;
-            if(t[globals[i]].k!=SEALED) fail("expected definition to unfold");
-            Id dep=sealed_phi[i];
-            open_guard(dep,0);
-        } while(tok[0]);
+    unsigned n=0;
+    do {
+        if(++n>MAX_SYMS) fail("unfolding limit");
+        Name key;
+        name(key);
+        unsigned i=0;
+        while(i<count && strcmp(names[i],key)) ++i;
+        if(i==count) fail("unknown unfolding target");
+        if(t[globals[i]].k==GLOBAL || t[globals[i]].k==PARAM) continue;
+        if(t[globals[i]].k!=SEALED) fail("expected definition to unfold");
+        Id dep=sealed_phi[i];
+        open_guard(dep,0);
+    } while(tok[0]);
 }
 static uint64_t module_open[FIELDS][MAX_SYMS/64];
 static void module_unfolding(void) {
@@ -39,8 +39,11 @@ static Id surface_guard(bool transparent) {
     Id guard=0;
     /* Apply inherited openings only to ordinary bodies. Signatures
        and abbreviations do not gain these assumptions. */
-    if(!transparent && module_depth)
-        memcpy(cur_cof.sym_assumed,module_open[module_depth-1],sizeof cur_cof.sym_assumed);
+    if(!transparent && module_depth) {
+        for(unsigned i=0;i<sym_count;i++)
+            if(module_open[module_depth-1][i/64] & (UINT64_C(1)<<(i%64)))
+                cof_assume_sym(&cur_cof,i);
+    }
     if(take("unfolding")) {
         unfolding_targets();
         if(!read_line() || buf[0]==' ') parse_error("missing definition");
