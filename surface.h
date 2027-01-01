@@ -93,10 +93,14 @@ static void surface_pattern(Id expected,unsigned n,bool implicit) {
 /* Split on a monomorphic inductive argument. Every branch is a closed
    method, with an extra induction hypothesis after each recursive field.
    No reference to the definition being checked enters the kernel. */
-static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domains) {
+static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domains,
+                        unsigned base,const char *function,size_t indent) {
+    /* Slots below base belong to the enclosing clause. They are
+       captured by local methods, never supplied by recursive calls. */
+    if(indent && surface_infix_lhs) fail("unsupported local infix split");
     if(prefix>=DEPTH-1 || (prefix>1 && surface_infix_lhs)) fail("unsupported split prefix");
     for(unsigned j=0;j<prefix;j++) {
-        if(dom_sort(domains[j])!=DOM_TERM) fail("unsupported split domain");
+        if(j>=base && dom_sort(domains[j])!=DOM_TERM) fail("unsupported split domain");
         recursive_slot[j]=false;
         surface_domain[j]=domains[j];
     }
@@ -106,15 +110,15 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
     Id methods[CASES]={0};
     for(unsigned row=0;row<g->nctors;row++) {
         if(row) {
-            if(!read_line() || buf[0]==' ') fail("missing constructor clause");
+            if(!read_line() || strspn(buf," ")!=indent) fail("missing constructor clause");
             if(!surface_infix_lhs) {
                 Name fn;
                 name(fn);
-                if(strcmp(fn,names[count])) fail("missing constructor clause");
+                if(strcmp(fn,function)) fail("missing constructor clause");
             }
         }
         if(row) {
-            for(unsigned j=0;j<prefix;j++) pattern_variable(j);
+            for(unsigned j=base;j<prefix;j++) pattern_variable(j);
             if(prefix && surface_infix_lhs) {
                 int op=surface_fixity_for_name(names[count]);
                 if(op<0) fail("missing operator declaration");
@@ -153,6 +157,8 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
         /* The motive includes the remaining telescope. The induction
            hypothesis therefore accepts the same trailing arguments as
            the function. Only ordinary term binders are supported here. */
+        recursive_name=function;
+        recursive_base=base;
         recursive_prefix=prefix;
         recursive_slots=n;
         Id rest=t[type].b;
@@ -172,7 +178,8 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
         }
         need("=");
         Id method=extension_lambda(expr(n,0),rest,0);
-        recursive_prefix=recursive_slots=0;
+        recursive_name=NULL;
+        recursive_base=recursive_prefix=recursive_slots=0;
         if(tok[0]) fail("extra clause input");
         while(n>prefix) { --n; method=node(LAM,0,method); }
         methods[ci]=method;
@@ -181,7 +188,7 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
     CofCtx outer=cur_cof;
     for(unsigned j=0;j<=prefix;j++) {
         saved[j]=ctx[j];
-        ctx[j]=j==prefix ? sort : domains[j];
+        ctx[j]=j==prefix ? sort : (dom_sort(domains[j])==DOM_DIM ? 0 : domains[j]);
         (void)cof_push_env(j);
     }
     unsigned level=formation(t[type].b,prefix+1,0);
@@ -194,7 +201,7 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
     /* The eliminator and methods were built outside the scrutinee. */
     if(prefix) result=walk(result,0,false,1,0);
     result=node(LAM,0,app(result,var(0)));
-    while(prefix) {
+    while(prefix>base) {
         surface_domain[--prefix]=0;
         result=node(LAM,0,result);
     }
@@ -233,7 +240,7 @@ static Id specialize_result(Id body,Id expected) {
 /* Elaborate one variable-only clause against its declared telescope.
    De Bruijn indices include unnameable proof slots. A face in a proof
    domain is already scoped over exactly the preceding binders. */
-/* Read nonrecursive, single-equation helpers in dependency order.
+/* Read typed local helpers in dependency order.
    The right-hand side of the enclosing clause is parsed last, with
    the helpers in scope. No local declaration is published globally. */
 static Id where_body(unsigned base,Id expected) {
@@ -260,23 +267,35 @@ static Id where_body(unsigned base,Id expected) {
         if(strspn(pending," ")!=indent || !read_line()) parse_error("missing local equation");
         name(def);
         if(strcmp(key,def)) parse_error("wrong local equation");
-        Id rest=type;
+        Id rest=type,value=0;
         unsigned end=n;
         while(!is("=")) {
             if(end+1>=DEPTH) fail("where parameter limit");
             if(t[rest].k!=PI || dom_sort(t[rest].a)!=DOM_TERM)
                 fail("expected ordinary local parameter");
+            Id sort=t[rest].a;
+            if(t[sort].k==SORT && data[t[sort].b].group_id) {
+                MutualGroup *g=&groups[data[t[sort].b].group_id-1];
+                for(unsigned j=0;j<g->nctors;j++) {
+                    if(!is("(") && !is(names[g->ctors[j]])) continue;
+                    value=surface_cases(rest,sort,g,end,surface_domain,n,key,indent);
+                    break;
+                }
+                if(value) break;
+            }
             pattern_variable(end);
             surface_domain[end++]=t[rest].a;
             rest=t[rest].b;
         }
-        need("=");
-        Id value=expr(end,0);
-        if(tok[0]) parse_error("extra local equation input");
-        value=extension_lambda(specialize_result(value,rest),rest,0);
-        while(end>n) {
-            surface_domain[--end]=0;
-            value=node(LAM,0,value);
+        if(!value) {
+            need("=");
+            value=expr(end,0);
+            if(tok[0]) parse_error("extra local equation input");
+            value=extension_lambda(specialize_result(value,rest),rest,0);
+            while(end>n) {
+                surface_domain[--end]=0;
+                value=node(LAM,0,value);
+            }
         }
         bindings[n]=node(ASC,type,value);
         strcpy(local[n],key);
@@ -326,7 +345,7 @@ static Id surface_clause(Id expected) {
             MutualGroup *g=&groups[data[t[p.a].b].group_id-1];
             for(unsigned i=0;i<g->nctors;i++)
                 if(is("(") || is(names[g->ctors[i]]))
-                    return surface_cases(expected,p.a,g,n,domains);
+                    return surface_cases(expected,p.a,g,n,domains,0,names[count],0);
         }
         if(sort==DOM_PROOF || omitted_pattern(expected)) local[n][0]=0;
         else {

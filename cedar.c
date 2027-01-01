@@ -4,7 +4,8 @@ static Name local[DEPTH],names[DEFINITIONS],sym_names[MAX_SYMS],tok;
 
 static unsigned count;
 static bool surface;
-static unsigned recursive_slots,recursive_prefix;
+static unsigned recursive_slots,recursive_prefix,recursive_base;
+static const char *recursive_name;
 static bool recursive_slot[DEPTH];
 static char buf[LINE], *pos;
 static bool is(const char *s) { return !strcmp(tok,s); }
@@ -834,10 +835,10 @@ static Id simple(unsigned env,unsigned d) {
             --skip;
         }
     }
-    if(recursive_slots && !skip && !strcmp(s,names[count])) {
+    if(recursive_slots && !skip && !strcmp(s,recursive_name)) {
         /* The method closes over each prefix binder. Names must resolve
            to those exact slots even beneath a shadowing lambda. */
-        for(unsigned j=0;j<recursive_prefix;j++) {
+        for(unsigned j=recursive_base;j<recursive_prefix;j++) {
             Name fixed;
             name(fixed);
             unsigned i=env;
@@ -1515,7 +1516,7 @@ static Id infix_expression(unsigned env,unsigned d,uint64_t minimum,Name binder)
             if(following>=0 && surface_fixities[following].precedence==fixity.precedence)
                 fail("non-associative operator chain");
         }
-        if(recursive_slots && !strcmp(fixity.name,names[count])) {
+        if(recursive_slots && !recursive_base && !strcmp(fixity.name,recursive_name)) {
             if(recursive_prefix && (t[left].k!=VAR || t[left].a!=env-1))
                 fail("recursive prefix changed");
             Id field=recursive_prefix ? right : left;

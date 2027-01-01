@@ -78,6 +78,16 @@ local_example() {
 rc=0
 local_example b captured | ./cedar --surface 2>/dev/null || rc=$?
 [[ $rc == 1 ]]
+local_recursion() {
+    printf '%s\n' 'data Nat : Type 0 where' '  zero : Nat' '  suc : Nat → Nat' \
+        'abbrev run : Nat → Nat' 'run x = go zero (suc zero)' '  where' \
+        '    go : Nat → Nat → Nat' '    go a zero = x' "    go a (suc n) = $1" \
+        'abbrev answer : Nat' 'answer = run (suc zero)'
+}
+[[ $(local_recursion 'go a n' | ./cedar --surface --nf answer) == 'suc zero' ]]
+rc=0
+local_recursion 'go a x' | ./cedar --surface 2>/dev/null || rc=$?
+[[ $rc == 1 ]]
 silent_call() {
     printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
         'abbrev gate : (i : 𝕀) → [ i = 0 ] → Bit → Bit' 'gate i x = x' \
