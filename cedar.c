@@ -730,11 +730,22 @@ static Id simple(unsigned env,unsigned d) {
         Id principal=v_arg(env,d+1);
         return make_cap(r,s,A,sys,principal);
     }
-    if(take("hcom")) {
+    bool dependent_com=surface && is("com") && !surface_bound_name(env);
+    if(dependent_com || is("hcom")) {
+        next();
         Id r=atom(env,d+1);
         Id s=atom(env,d+1);
-        Id ty=v_arg(env,d+1);
         if(env>=DEPTH) fail("hcom depth");
+        Id family=0;
+        if(dependent_com) {
+            need("(");
+            if(take("_")) local[env][0]=0;
+            else name(local[env]);
+            need(".");
+            family=expr(env+1,d+1);
+            need(")");
+        }
+        Id ty=v_arg(env,d+1);
         need("[");
         Id sys=0, *tail=&sys;
         if(!take("]")) {
@@ -746,6 +757,10 @@ static Id simple(unsigned env,unsigned d) {
                 if(!is(".") || *pos!=' ') fail("bad hcom binder");
                 next();
                 Id body=expr(env+1,d+1);
+                /* Transport each tube from its own coordinate to s.
+                   Its binder is outside the family's dimension. */
+                if(family) body=make_coe(var(0),walk(s,0,false,1,d+1),
+                                        walk(family,1,false,1,d+1),body);
                 Id hsn=node(HCOM_SYS,node(ENDS,phi,body),0);
                 if(local[env][0]) { Id lid=intern_label(local[env])+1; if(lid<65536) t[hsn].hint=(uint16_t)lid; }
                 *tail=hsn;
@@ -756,7 +771,10 @@ static Id simple(unsigned env,unsigned d) {
         /* The surface form puts the cap before the tubes. Core writes
            the type there and supplies its cap after the tubes. */
         Id cap;
-        if(surface) {
+        if(family) {
+            cap=make_coe(r,s,family,ty);
+            ty=instantiate(family,s);
+        } else if(surface) {
             cap=ty;
             ty=operand_type(cap,env);
             if(!ty) fail_at("CannotInfer",__func__,line,checking,"cannot infer hcom cap type");

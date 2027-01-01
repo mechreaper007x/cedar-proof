@@ -35,6 +35,8 @@ abbrev first : Bit → Bit → Bit → Bit
 first x _ _ = x
 abbrev compose : (x : Bit) → (i : 𝕀) → Bit
 compose x i = hcom 0 1 x [ i = 0 ↦ j. x | i = 1 ↦ j. x ]
+abbrev transport : (A : Type 0) (x : A) (s : 𝕀) → A
+transport A x s = com 0 s (i. A) x [ s = 1 ↦ j. x ]
 abbrev Loop : Bit → Type 0
 Loop x = (i : 𝕀) → Bit [ i = 0 ↦ x | i = 1 ↦ x ]
 abbrev atStart : (x : Bit) → Loop x → Bit
@@ -100,6 +102,7 @@ surface_reject() {
 surface_reject 'data Bool : Type 0 where' '  yes yes : Bool'
 surface_reject 'data Bool : Type 0 where' '  yes no : Bool' 'abbrev bad : Bool → Bool' 'bad yes = no'
 surface_reject 'axiom postulate : Type 0'
+surface_reject 'data Bit : Type 0 where' '  low high : Bit' 'abbrev bad : Bit' 'bad = com 0 1 (i. Bit) low [ 0 = 0 ↦ j. high ]'
 surface_reject 'data Bit : Type 0 where' '  low high : Bit' 'abbrev bad : Bit' 'bad = hcom 0 1 low [ 0 = 0 ↦ j. high ]'
 surface_reject 'data Bit : Type 0 where' '  low : Bit' 'abbrev wrap : (A : Type 0) → A → A' 'wrap A a = a' 'abbrev bad : Bit' 'bad = wrap Bit (wrap Bit (Bit))'
 for side in 0 1; do
