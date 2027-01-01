@@ -105,6 +105,7 @@ cubical/TypeArgumentIsALineTwin.antt no
 hits/DeadTubeInAFacesArgument.antt no
 opaque/AnOpaqueLine.antt no
 opaque/InsideAModuleBlock.antt no
+opaque/ALineForAModuleBlock.antt no
 records/FieldIsALineTwin.antt no
 signatures/ParameterIsALineTwin.antt no
 core/AnOperatorThatTwoTypesShareFirst.antt no

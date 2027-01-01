@@ -67,6 +67,17 @@ nested A a = (i : 𝕀) → (j : 𝕀) → A [ j = 0 ↦ a ] [ i = 1 ↦ λ j. a
 abbrev Cube : Type 1
 Cube = (i j k : 𝕀) → Type 0 [ ]
 ANTT
+./cedar --surface <<'ANTT'
+data Box {ℓ} (A : Type ℓ) : Type ℓ where
+  wrap : A → Box A
+record Cell {ℓ} (A : Type ℓ) : Type ℓ where
+  value : A
+mod _ {κ} (B : Type κ) (x : Box B) (y : Cell B) where
+  abbrev getBox : Box B
+  getBox = x
+  abbrev getCell : Cell B
+  getCell = y
+ANTT
 opening_block() {
     printf '%s\n' 'data Bit : Type 0 where' '  on : Bit' 'hidden : Bit' 'hidden = on' \
         'mod _ where' '  unfolding hidden' \

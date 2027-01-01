@@ -1124,7 +1124,7 @@ static Id argument_candidate(Id formal,Id actual,bool level,unsigned target,unsi
 /* A direct Type l domain determines a single declared level. */
 static Id infer_call_level(Id fn,Id type,unsigned env) {
     Term f=t[fn];
-    if(f.k!=GLOBAL && f.k!=PARAM && f.k!=SEALED) return fn;
+    if(f.k!=GLOBAL && f.k!=PARAM && f.k!=SEALED && f.k!=SORT && f.k!=RSORT) return fn;
     Data *decl=&data[f.b];
     if(decl->nlevel!=1 || t[f.a].k!=PI) return fn;
     Term domain=t[t[f.a].a];
@@ -1419,6 +1419,11 @@ static Id spine(unsigned env,unsigned d) {
         }
         pending_middle=surface && !paren && !written_implicit && args && args<FIELDS &&
             (f.k==GLOBAL || f.k==PARAM || f.k==SEALED) && middle_implicit[f.b]==args;
+        /* Only published sorts infer levels here. Recursive constructor
+           signatures are closed separately by wrap_sort_levels_group. */
+        if(surface && !args && !paren && x==root &&
+           (f.k==RSORT || (sort && groups[sort->group_id-1].complete)))
+            x=infer_call_level(x,arg,env);
         Id pair=infer_pair && args==1 ? higher_call(root,t[x].b,arg,env) : 0;
         /* Surface path application uses ordinary juxtaposition. Only
            select AT for a known path, leaving dimension validation to
@@ -1493,7 +1498,7 @@ static Id operand_type(Id x,unsigned env) {
         Id ty;
         if(levels_arg) {
             Term f=t[base];
-            if(f.k!=GLOBAL && f.k!=PARAM && f.k!=SEALED && f.k!=SORT) return 0;
+            if(f.k!=GLOBAL && f.k!=PARAM && f.k!=SEALED && f.k!=SORT && f.k!=RSORT) return 0;
             Data *decl=&data[f.b];
             unsigned values[FIELDS];
             unsigned nl=collect_levels(levels_arg,values,FIELDS);
@@ -1510,7 +1515,7 @@ static Id operand_type(Id x,unsigned env) {
         unsigned slot=env-1-e.a;
         if(surface_domain[slot]) return walk(surface_domain[slot],0,false,env-slot,0);
     }
-    if((e.k==GLOBAL || e.k==PARAM || e.k==SEALED || e.k==SORT) && !data[e.b].nlevel)
+    if((e.k==GLOBAL || e.k==PARAM || e.k==SEALED || e.k==SORT || e.k==RSORT) && !data[e.b].nlevel)
         return e.a;
     if(e.k==CTOR) {
         Data *owner=&data[t[data[e.b].owner].b];
