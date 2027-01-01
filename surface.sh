@@ -93,6 +93,7 @@ while read -r source normal; do
     ' surface.tsv
 done <<'BASELINE'
 clauses/Plus.antt match
+cubical/AProofSortIsTheValueOfAnImplicitFamilyTwin.antt no
 cubical/APartialFunctionGivenWhereAFunctionFromAnImplicitTypeIsWanted.antt no
 cubical/ALineSolvesAnImplicitTypeInALetTwin.antt no
 cubical/TheIntervalSolvesTheDomainOfAnArgumentsTypeTwin.antt no
