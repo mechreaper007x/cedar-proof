@@ -476,7 +476,10 @@ static Id where_body(unsigned base,Id expected) {
     }
     return body;
 }
+#include "matrix.h"
 static Id surface_clause(Id expected) {
+    Id matrix=matrix_clause(expected);
+    if(matrix) return matrix;
     Id domains[DEPTH];
     bool path_binder[DEPTH]={false};
     bool plain_prefix=true;

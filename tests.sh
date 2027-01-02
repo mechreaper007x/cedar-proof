@@ -93,6 +93,19 @@ recursive_case() {
 }
 recursive_case _ | ./cedar --surface
 if recursive_case h | ./cedar --surface 2>/dev/null; then exit 1; fi
+nested_matrix() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'abbrev deep : N → N' 'deep z = z' 'deep (s z) = s z' \
+        'deep (s (s n)) = s (deep (s n))' \
+        'abbrev both : N → N → N' 'both x z = x' 'both z (s n) = n' \
+        "both (s m) (s n) = $1" 'abbrev out : N' 'out = both (deep (s (s z))) (s z)' \
+        'abbrev fallback : N → N → N' 'fallback z z = s z' 'fallback _ _ = z' \
+        'abbrev ok : Id N (fallback z (s z)) z' 'ok = refl' "${@:2}"
+}
+[[ $(nested_matrix 'both m n' | ./cedar --surface --nf out) == 's z' ]]
+if nested_matrix 'both (s m) (s n)' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if nested_matrix 'both m n' 'bad : N → N' 'bad z = z' 'bad (s z) = z' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if nested_matrix 'both m n' 'bad : N → N' 'bad (s z) = z' 'bad _ = z' 'bad z = z' | ./cedar --surface 2>/dev/null; then exit 1; fi
 surface_bool() {
     printf '%s\n' 'data Bool : Type 0 where' '  yes no : Bool' \
         'abbrev id : Bool → Bool' 'id x = x' 'abbrev answer : Bool' 'answer = id no'

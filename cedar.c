@@ -57,7 +57,9 @@ typedef struct {
 } SurfaceFixity;
 static SurfaceFixity surface_fixities[64];
 static unsigned surface_fixity_count;
-static bool surface_infix_lhs;
+static bool surface_infix_lhs,matrix_active;
+static Id matrix_call(unsigned env,unsigned d);
+static Id matrix_infix(Id a,Id b,unsigned env);
 /* Only the written signature is needed while parsing its clauses.
    Keep binder visibility outside the kernel's term representation. */
 static bool reading_signature;
@@ -911,6 +913,8 @@ static Id simple(unsigned env,unsigned d) {
             --skip;
         }
     }
+    if(matrix_active && !skip && !strcmp(s,names[count]))
+        return matrix_call(env,d);
     if(recursive_slots && !skip && !strcmp(s,recursive_name)) {
         /* The method closes over each prefix binder. Names must resolve
            to those exact slots even beneath a shadowing lambda. */
@@ -1756,7 +1760,9 @@ static Id infix_expression(unsigned env,unsigned d,uint64_t minimum,Name binder)
             if(following>=0 && surface_fixities[following].precedence==fixity.precedence)
                 fail("non-associative operator chain");
         }
-        if(recursive_slots && !recursive_base && !strcmp(fixity.name,recursive_name)) {
+        if(matrix_active && !strcmp(fixity.name,names[count]))
+            left=matrix_infix(left,right,env);
+        else if(recursive_slots && !recursive_base && !strcmp(fixity.name,recursive_name)) {
             if(recursive_left && (t[left].k!=VAR || t[left].a!=env-recursive_left))
                 reject_as("NotStructural","recursive prefix changed");
             Id field=recursive_left ? right : left;

@@ -1,0 +1,420 @@
+/* Unindexed multi-column clauses. Patterns are stored separately from
+   the checked terms. A branch expands one column into constructor fields.
+   Only a kernel-supplied induction hypothesis can implement a call. */
+enum { MATRIX_ARGS=32, MATRIX_ROWS=128, MATRIX_COLUMNS=192,
+       MATRIX_PATTERNS=8192, MATRIX_DEPTH=40 };
+typedef struct {
+    Name name;
+    unsigned child,next;
+    bool ctor;
+} MatchPattern;
+typedef struct {
+    unsigned patterns[MATRIX_ARGS],line,offset;
+    bool used;
+} MatchRow;
+typedef struct {
+    unsigned slot,parent,first,ctor;
+    bool split;
+} MatchColumn;
+typedef struct {
+    unsigned column,child,slot,ngen,gen[MATRIX_ARGS];
+} MatchHyp;
+typedef struct {
+    MatchColumn col[MATRIX_COLUMNS];
+    MatchHyp ih[MATRIX_COLUMNS];
+    unsigned rows[MATRIX_ROWS],nr,nc,nh;
+} MatchState;
+static MatchPattern mp[MATRIX_PATTERNS];
+static MatchRow mr[MATRIX_ROWS];
+static MatchState branches[MATRIX_DEPTH+1],*leaf;
+static unsigned num_patterns,num_rows,columns;
+static char bodies[LINE*8];
+static Id matrix_result;
+static int matrix_operator;
+
+/* Limit this path to independent argument types. A dependent
+   telescope needs index equations or a motive that generalizes it. */
+static bool matrix_signature(Id sig) {
+    columns=0;
+    for(;t[sig].k==PI;sig=t[sig].b) {
+        if(columns==MATRIX_ARGS || implicit_pi(sig) || dom_sort(t[sig].a)!=DOM_TERM ||
+           t[t[sig].a].bound) return false;
+        ++columns;
+    }
+    matrix_result=sig;
+    return columns && !t[sig].bound;
+}
+
+static unsigned ctor_named(const char *key) {
+    for(unsigned i=count;i;i--) {
+        if(strcmp(names[i-1],key)) continue;
+        return t[globals[i-1]].k==CTOR ? i : 0;
+    }
+    return 0;
+}
+
+/* Count constructors only on an equation of this function. Leave
+   lookahead, the current token and the physical input line untouched. */
+static int matrix_line(char *text) {
+    if(!*text || *text==' ') return -1;
+    Name saved;
+    strcpy(saved,tok);
+    char *p=pos;
+    pos=text;
+    next();
+    int ct=0;
+    bool found=false;
+    if(matrix_operator<0) {
+        if(!is(names[count])) goto done;
+        next();
+        if(is(":")) goto done;
+        found=true;
+    }
+    while(tok[0] && !is("=")) {
+        if(is(":") || is("{")) { found=false; break; }
+        int op=surface_fixity(tok);
+        if(op>=0 && op==matrix_operator) found=true;
+        else if(ctor_named(op<0 ? tok : surface_fixities[op].name)) ++ct;
+        next();
+    }
+done:
+    if(!is("=")) found=false;
+    pos=p;
+    strcpy(tok,saved);
+    return found ? ct : -1;
+}
+
+static unsigned new_pattern(const char *key) {
+    if(num_patterns==MATRIX_PATTERNS) fail("pattern limit");
+    unsigned p=num_patterns++;
+    mp[p]=(MatchPattern){0};
+    strcpy(mp[p].name,key);
+    mp[p].ctor=ctor_named(key)!=0;
+    return p;
+}
+static unsigned read_pattern(unsigned depth,bool fields) {
+    if(depth>=MATRIX_DEPTH) fail("pattern depth limit");
+    if(take("(")) {
+        unsigned left=read_pattern(depth+1,true);
+        int op=surface_fixity(tok);
+        if(op>=0) {
+            unsigned p=new_pattern(surface_fixities[op].name);
+            if(!mp[p].ctor) fail("expected constructor operator");
+            next();
+            mp[p].child=left;
+            mp[left].next=read_pattern(depth+1,true);
+            left=p;
+        }
+        need(")");
+        return left;
+    }
+    Name key;
+    name(key);
+    unsigned p=new_pattern(key);
+    if(fields && mp[p].ctor) {
+        Data *c=&data[ctor_named(key)-1];
+        unsigned *tail=&mp[p].child;
+        for(unsigned j=0;j<c->fields;j++) {
+            *tail=read_pattern(depth+1,false);
+            tail=&mp[*tail].next;
+        }
+    }
+    return p;
+}
+static void read_matrix(void) {
+    num_patterns=1;
+    num_rows=0;
+    size_t used_bytes=0;
+    do {
+        if(num_rows==MATRIX_ROWS) fail("clause limit");
+        if(num_rows) {
+            if(!read_line() || module_depth) fail("missing clause");
+            if(matrix_operator<0) need(names[count]);
+        }
+        MatchRow *row=&mr[num_rows++];
+        row->used=false;
+        row->line=line;
+        for(unsigned j=0;j<columns;j++) {
+            if(matrix_operator>=0 && j==1) need(surface_fixities[matrix_operator].token);
+            row->patterns[j]=read_pattern(0,matrix_operator>=0);
+        }
+        if(!is("=")) parse_error("expected clause body");
+        size_t len=strlen(pos)+1;
+        if(len>sizeof bodies-used_bytes) fail("clause text limit");
+        row->offset=(unsigned)used_bytes;
+        memcpy(bodies+used_bytes,pos,len);
+        used_bytes+=len;
+    } while(!pending_depth && matrix_line(pending)>=0);
+}
+
+/* Column indices are stable down the tree. A variable at an ancestor
+   covers every descendant and contributes no field pattern. */
+static unsigned column_pattern(const MatchState *st,unsigned row,unsigned col) {
+    if(col<columns) return mr[row].patterns[col];
+    unsigned parent=st->col[col].parent;
+    unsigned p=column_pattern(st,row,parent);
+    if(!mp[p].ctor) return 0;
+    p=mp[p].child;
+    for(unsigned j=st->col[parent].first;j<col && p;j++) p=mp[p].next;
+    return p;
+}
+static unsigned choose_column(const MatchState *st) {
+    unsigned first=MATRIX_COLUMNS;
+    for(unsigned col=0;col<st->nc;col++) {
+        if(st->col[col].split) continue;
+        unsigned r=0;
+        while(r<st->nr && mp[column_pattern(st,st->rows[r],col)].ctor) ++r;
+        if(r==st->nr) return col;
+        if(r && first==MATRIX_COLUMNS) first=col;
+    }
+    return first;
+}
+
+/* Reconstruct a refined pattern when it is passed back as a kept
+   argument. A descent replaces exactly one occurrence with its field. */
+static Id column_value(const MatchState *st,unsigned col,unsigned env,
+                       unsigned replace,unsigned child) {
+    if(col==replace) col=child;
+    MatchColumn c=st->col[col];
+    if(!c.split) return var(env-1-c.slot);
+    Id term=globals[c.ctor];
+    Data *ctor=&data[c.ctor];
+    if(ctor->ndim) {
+        Id sort=walk(surface_domain[c.slot],0,false,env-c.slot,0);
+        Id args[FIELDS],root,chain;
+        unsigned arity=appl_args(head(sort,0),args,FIELDS,&root,&chain);
+        if(chain) term=node(LAPPLY,term,chain);
+        for(unsigned i=0;i<arity;i++) term=app(term,args[i]);
+    }
+    for(unsigned j=0;j<ctor->fields;j++)
+        term=app(term,column_value(st,c.first+j,env,replace,child));
+    return term;
+}
+static bool same_pattern_term(Id x,Id y,unsigned d) {
+    step(d);
+    if(x==y) return true;
+    if(t[x].k!=t[y].k) return false;
+    if(t[x].k==VAR || t[x].k==POINT) return t[x].a==t[y].a;
+    return t[x].k==APP && same_pattern_term(t[x].a,t[y].a,d+1) &&
+           same_pattern_term(t[x].b,t[y].b,d+1);
+}
+static Id matrix_recursive(Id *args,unsigned env) {
+    for(unsigned i=0;i<leaf->nh;i++) {
+        MatchHyp *h=&leaf->ih[i];
+        bool ok=true;
+        for(unsigned j=0;j<columns;j++) {
+            unsigned k=0;
+            while(k<h->ngen && h->gen[k]!=j) ++k;
+            if(k<h->ngen) continue;
+            Id kept=column_value(leaf,j,env,h->column,h->child);
+            if(!same_pattern_term(kept,args[j],0)) { ok=false; break; }
+        }
+        if(!ok) continue;
+        Id call=var(env-1-h->slot);
+        for(unsigned j=0;j<h->ngen;j++) call=app(call,args[h->gen[j]]);
+        return call;
+    }
+    reject_as("NotStructural","no matching structural hypothesis");
+}
+static Id matrix_call(unsigned env,unsigned d) {
+    Id args[MATRIX_ARGS];
+    for(unsigned j=0;j<columns;j++) args[j]=atom(env,d+1);
+    return matrix_recursive(args,env);
+}
+static Id matrix_infix(Id a,Id b,unsigned env) {
+    if(columns!=2) fail("binary recursive call expected");
+    Id args[]={a,b};
+    return matrix_recursive(args,env);
+}
+
+static Id matrix_leaf(MatchState *st,unsigned env) {
+    unsigned row=st->rows[0];
+    mr[row].used=true;
+    line=mr[row].line;
+    for(unsigned i=0;i<env;i++) local[i][0]=0;
+    Id bindings[MATRIX_COLUMNS];
+    unsigned n=env;
+    for(unsigned j=0;j<st->nc;j++) {
+        unsigned p=column_pattern(st,row,j);
+        if(!p || mp[p].ctor || !strcmp(mp[p].name,"_")) continue;
+        for(unsigned k=0;k<n;k++) if(!strcmp(local[k],mp[p].name))
+            fail("duplicate pattern variable");
+        unsigned slot=st->col[j].slot;
+        if(st->col[j].split) {
+            /* A copied catch-all binds the whole constructor value. */
+            if(n>=DEPTH) fail("catch-all binder limit");
+            Id ty=walk(surface_domain[slot],0,false,n-slot,0);
+            Id value=column_value(st,j,n,MATRIX_COLUMNS,0);
+            bindings[n-env]=node(ASC,ty,value);
+            surface_domain[n]=ty;
+            slot=n++;
+        }
+        strcpy(local[slot],mp[p].name);
+    }
+    strcpy(buf,bodies+mr[row].offset);
+    pos=buf;
+    next();
+    leaf=st;
+    matrix_active=true;
+    Id body=surface_rhs(n,matrix_result,0);
+    matrix_active=false;
+    leaf=NULL;
+    if(tok[0]) parse_error("extra clause input");
+    body=extension_lambda(specialize_result(body,matrix_result,n),matrix_result,0);
+    while(n>env) {
+        surface_domain[--n]=0;
+        body=node(LET,bindings[n-env],body);
+    }
+    return body;
+}
+
+static void select_rows(const MatchState *st,MatchState *branch,unsigned col,unsigned ctor) {
+    branch->nr=0;
+    for(unsigned i=0;i<st->nr;i++) {
+        unsigned row=st->rows[i];
+        unsigned p=column_pattern(st,row,col);
+        if(mp[p].ctor) {
+            if(strcmp(mp[p].name,names[ctor])) continue;
+            unsigned arity=0;
+            for(unsigned k=mp[p].child;k;k=mp[k].next) ++arity;
+            if(arity!=data[ctor].fields) reject_as("ConstructorArity","wrong pattern arity");
+        }
+        branch->rows[branch->nr++]=row;
+    }
+    if(!branch->nr) reject_as("MissingCases","missing constructor clause");
+}
+
+static unsigned root_column(MatchState *st,unsigned col) {
+    while(col>=columns) col=st->col[col].parent;
+    return col;
+}
+
+static Id matrix_tree(unsigned depth,unsigned env) {
+    step(depth);
+    MatchState *st=&branches[depth];
+    unsigned col=choose_column(st);
+    if(col==MATRIX_COLUMNS) return matrix_leaf(st,env);
+    if(depth>=MATRIX_DEPTH) fail("match depth limit");
+    unsigned slot=st->col[col].slot;
+    Id sort=head(walk(surface_domain[slot],0,false,env-slot,0),0);
+    MutualGroup *g=pattern_group(sort);
+    if(!g || g->nsorts!=1 || !g->nctors) fail("unsupported pattern family");
+    Id args[2*FIELDS],root,chain;
+    unsigned arity=appl_args(sort,args,2*FIELDS,&root,&chain);
+    Data *sd=&data[t[root].b];
+    if(sd->nindex || arity!=sd->nparam) fail("unsupported indexed split");
+    unsigned levels[FIELDS];
+    unsigned nl=chain ? collect_levels(chain,levels,FIELDS) : 0;
+    if(nl!=sd->nlevel) fail("pattern level arity");
+
+    /* Keep previous refinements fixed. Each other unsplit argument
+       re-enters as a fresh parameter of the motive and may vary at
+       a recursive call. Independent domains need no permutation. */
+    unsigned gen[MATRIX_ARGS],ngen=0;
+    for(unsigned j=0;j<columns;j++)
+        if(!st->col[j].split && j!=root_column(st,col)) gen[ngen++]=j;
+    Id codomain=matrix_result;
+    for(unsigned i=ngen;i;i--)
+        codomain=pi(surface_domain[st->col[gen[i-1]].slot],codomain);
+    Id result=eliminator(root,goal_universe(codomain,env));
+    if(nl) result=node(ELIM,subst_levels(t[result].a,sd->levelatom,levels,nl,0),t[result].b);
+    Id ty=t[result].a;
+    for(unsigned j=0;j<arity;j++) {
+        result=app(result,args[j]);
+        ty=instantiate(t[ty].b,args[j]);
+    }
+    Id motive=node(LAM,0,codomain);
+    result=app(result,motive);
+    ty=instantiate(t[ty].b,motive);
+
+    for(unsigned ci=0;ci<g->nctors;ci++) {
+        MatchState *branch=&branches[depth+1];
+        *branch=*st;
+        unsigned ctor=g->ctors[ci];
+        Data *c=&data[ctor];
+        select_rows(st,branch,col,ctor);
+        branch->col[col].split=true;
+        branch->col[col].first=st->nc;
+        branch->col[col].ctor=ctor;
+        if(c->fields>MATRIX_COLUMNS-st->nc) fail("pattern column limit");
+        if(t[ty].k!=PI) fail("missing branch type");
+        Id method_type=t[ty].a;
+        unsigned n=env;
+        for(unsigned j=0;j<c->fields;j++) {
+            if(n+2>=DEPTH) fail("branch binder limit");
+            unsigned field=branch->nc++;
+            branch->col[field]=(MatchColumn){.slot=n,.parent=col};
+            if(j>=c->fields-c->ndim) {
+                surface_domain[n++]=node(INTERVAL,0,0);
+                continue;
+            }
+            if(t[method_type].k!=PI) fail("missing field type");
+            surface_domain[n++]=t[method_type].a;
+            method_type=t[method_type].b;
+            unsigned rec=rec_field_group(c->domain[j],g,NULL,NULL);
+            if(rec) {
+                if(t[method_type].k!=PI) fail("missing hypothesis type");
+                if(rec==1) {
+                    MatchHyp *h=&branch->ih[branch->nh++];
+                    h->column=col;
+                    h->child=field;
+                    h->slot=n;
+                    h->ngen=ngen;
+                    memcpy(h->gen,gen,ngen*sizeof *gen);
+                }
+                surface_domain[n++]=t[method_type].a;
+                method_type=t[method_type].b;
+            }
+        }
+        unsigned after_fields=n;
+        if(n+ngen>=DEPTH) fail("generalized binder limit");
+        for(unsigned i=0;i<ngen;i++) {
+            unsigned j=gen[i];
+            surface_domain[n]=surface_domain[st->col[j].slot];
+            branch->col[j].slot=n++;
+        }
+        Id method=matrix_tree(depth+1,n);
+        for(unsigned j=env;j<n;j++) surface_domain[j]=0;
+        while(n>after_fields) { --n; method=node(LAM,0,method); }
+        if(c->ndim) {
+            n-=c->ndim;
+            method=node(PLAM,c->ndim-1,method);
+        }
+        while(n>env) { --n; method=node(LAM,0,method); }
+        result=app(result,method);
+        ty=instantiate(t[ty].b,method);
+    }
+    result=app(result,var(env-1-slot));
+    for(unsigned i=0;i<ngen;i++) result=app(result,var(env-1-st->col[gen[i]].slot));
+    return result;
+}
+
+static Id matrix_clause(Id signature) {
+    if(module_arity || pending_depth || !matrix_signature(signature)) return 0;
+    matrix_operator=surface_infix_lhs ? surface_fixity_for_name(names[count]) : -1;
+    if(matrix_operator>=0 && columns!=2) return 0;
+    int first=matrix_line(buf),second=matrix_line(pending);
+    if(first<0 || second<0 || (first<2 && second<2)) return 0;
+    read_matrix();
+    MatchState *st=&branches[0];
+    memset(st,0,sizeof *st);
+    for(unsigned i=0;i<columns;i++) {
+        surface_domain[i]=t[signature].a;
+        signature=t[signature].b;
+        st->col[i].slot=i;
+    }
+    st->nc=columns;
+    st->nr=num_rows;
+    for(unsigned j=0;j<num_rows;j++) st->rows[j]=j;
+    Id result=matrix_tree(0,columns);
+    for(unsigned j=0;j<num_rows;j++) {
+        if(mr[j].used) continue;
+        line=mr[j].line;
+        fail("unreachable clause");
+    }
+    for(unsigned j=columns;j;j--) {
+        surface_domain[j-1]=0;
+        result=node(LAM,0,result);
+    }
+    return result;
+}
