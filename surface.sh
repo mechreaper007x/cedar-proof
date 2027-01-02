@@ -185,6 +185,14 @@ clauses/PolymorphicFunctionSharesItsEliminatorAtInferredArguments.antt no
 cubical/ElimIntoALineTwin.antt no
 hits/IndexedRecursivePathCaseAtAVariableIndexTwin.antt no
 hits/IndexedRecursivePathCaseByAWrittenMotive.antt no
+clauses/Leq.antt match
+clauses/NestedPattern.antt match
+clauses/SecondColumnFirst.antt match
+clauses/SharedLetsBeneathAPathCase.antt no
+hits/AccumulatorBeneathPendingCube.antt match
+hits/NestedPendingCubesWithFaces.antt match
+hits/OuterHypothesisInCubeFaces.antt match
+hits/UniformSiblingsLeafCountsForTheOuterMatch.antt match
 BASELINE
 # Require the axiom policy and conditional verdict together.
 for source in TheEscapedWordIsAName AnAxiomAtTwoLevels AnAxiomOnAnUnfoldingLineIsIdle \
@@ -292,4 +300,11 @@ opaque/WhatUnfoldsAnOpaqueDefinitionIsSealedWithIt.antt
 records/ABlankThatALaterArgumentDecidesUnderARecordTypeByCases.antt
 records/RecordValueWhereAUniverseIsExpected.antt
 signatures/AConstructorStatesItsOwnTypeInADeclaredTypeAndItsBlanksStayOpen.antt
+clauses/ACallThatChangesARecursiveFieldDoesNotKeepIt.antt
+clauses/ACatchAllDoesNotComputeAtAVariable.antt
+clauses/CourseOfValuesHIT.antt
+clauses/MissingCases.antt
+clauses/TheScrutineeInAFieldThatTheHypothesisTakes.antt
+clauses/WrittenDischargeNamesInhabitedBinder.antt
+hits/APathCaseUnderAnotherCubeWaitsForItsOwnBoundary.antt
 REJECTIONS

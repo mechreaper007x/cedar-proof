@@ -17,6 +17,12 @@ typedef struct {
     bool split;
 } MatchColumn;
 typedef struct {
+    unsigned size,field[MATRIX_COLUMNS],suffix[MATRIX_COLUMNS];
+    Id label[MATRIX_COLUMNS];
+} MemoPlan;
+static MemoPlan memo_plans[MATRIX_DEPTH];
+typedef struct {
+    MemoPlan *plan;
     unsigned column,child,slot,ngen,gen[MATRIX_ARGS];
 } MatchHyp;
 typedef struct {
@@ -158,16 +164,123 @@ static unsigned column_pattern(const MatchState *st,unsigned row,unsigned col) {
     for(unsigned j=st->col[parent].first;j<col && p;j++) p=mp[p].next;
     return p;
 }
+/* A bounded course-of-values motive is a tuple. Component zero
+   computes the answer. For each additional path i :: ps, its value
+   is the field i induction hypothesis projected at ps. A constructor
+   without such a child uses its own answer as padding. The lookup
+   below only exposes paths witnessed by the branch's actual patterns.
+   This uses ordinary records and the existing data eliminator. */
+static void memo_path(MemoPlan *plan,unsigned *path,unsigned n) {
+    unsigned suffix=0;
+    while(n) {
+        unsigned field=path[--n],j=1;
+        while(j<plan->size && (plan->field[j]!=field || plan->suffix[j]!=suffix)) ++j;
+        if(j==plan->size) {
+            if(j>=MATRIX_COLUMNS) fail("course of values limit");
+            plan->field[j]=field;
+            plan->suffix[j]=suffix;
+            ++plan->size;
+        }
+        suffix=j;
+    }
+}
+static void collect_paths(MemoPlan *plan,MutualGroup *g,unsigned p,
+                          unsigned *path,unsigned depth) {
+    if(!mp[p].ctor) return;
+    if(depth>=MATRIX_DEPTH) fail("pattern depth limit");
+    unsigned ci=0;
+    while(ci<g->nctors && strcmp(mp[p].name,names[g->ctors[ci]])) ++ci;
+    if(ci==g->nctors) fail("wrong recursive constructor");
+    Data *c=&data[g->ctors[ci]];
+    unsigned arg=mp[p].child;
+    for(unsigned i=0;i<c->fields && arg;i++,arg=mp[arg].next) {
+        if(rec_field_group(c->domain[i],g,NULL,NULL)!=1) continue;
+        /* The first step is the hypothesis's own subject. */
+        if(depth) {
+            path[depth-1]=i;
+            memo_path(plan,path,depth);
+        }
+        collect_paths(plan,g,arg,path,depth+1);
+    }
+}
+static void plan_paths(MemoPlan *plan,MatchState *st,unsigned col,MutualGroup *g) {
+    plan->size=1;
+    if(!is_plain_group(g) || col>=columns) return;
+    unsigned path[MATRIX_DEPTH];
+    for(unsigned j=0;j<st->nr;j++)
+        collect_paths(plan,g,column_pattern(st,st->rows[j],col),path,0);
+    if(plan->size>1) {
+        for(unsigned j=0;j<plan->size;j++) {
+            char label_text[16];
+            snprintf(label_text,sizeof label_text,"%u",j);
+            plan->label[j]=intern_label(label_text);
+        }
+    }
+}
+static Id memo_type(MemoPlan *plan,Id codomain) {
+    if(plan->size==1) return codomain;
+    Id row=node(ROW,0,0);
+    for(unsigned i=plan->size;i;i--)
+        row=node(ROW,node(FIELD,walk(codomain,0,false,i-1,0),plan->label[i-1]),row);
+    return row;
+}
+static Id memo_value(MemoPlan *plan,Id answer,unsigned *ih,unsigned env) {
+    if(plan->size==1) return answer;
+    Id rec=node(REC,0,0);
+    for(unsigned i=plan->size;i;i--) {
+        unsigned j=i-1;
+        Id value=answer;
+        if(j && ih[plan->field[j]]) {
+            unsigned slot=ih[plan->field[j]]-1;
+            value=node(PROJ,var(env-1-slot),plan->label[plan->suffix[j]]);
+        }
+        rec=node(REC,node(FIELD,value,plan->label[j]),rec);
+    }
+    return rec;
+}
+static unsigned memo_descendant(const MatchState *st,const MatchHyp *h,unsigned j) {
+    unsigned col=h->child;
+    while(j) {
+        MatchColumn current=st->col[col];
+        if(!current.split) return MATRIX_COLUMNS;
+        unsigned field=h->plan->field[j];
+        Data *c=&data[current.ctor];
+        if(field>=c->fields || rec_field_group(c->domain[field],&groups[c->group_id-1],NULL,NULL)!=1)
+            return MATRIX_COLUMNS;
+        col=current.first+field;
+        j=h->plan->suffix[j];
+    }
+    return col;
+}
 static unsigned choose_column(const MatchState *st) {
-    unsigned first=MATRIX_COLUMNS;
+    unsigned first=MATRIX_COLUMNS,exact=MATRIX_COLUMNS;
     for(unsigned col=0;col<st->nc;col++) {
         if(st->col[col].split) continue;
         unsigned r=0;
         while(r<st->nr && mp[column_pattern(st,st->rows[r],col)].ctor) ++r;
-        if(r==st->nr) return col;
+        if(r==st->nr) {
+            if(exact==MATRIX_COLUMNS) exact=col;
+            /* Split a nested recursive parameter before an independent
+               sibling so its hypothesis can accept the sibling intact. */
+            if(col<columns) {
+                MutualGroup *g=pattern_group(surface_domain[st->col[col].slot]);
+                if(g && g->nsorts==1 && is_plain_group(g)) {
+                    for(unsigned i=0;i<r;i++) {
+                        unsigned p=column_pattern(st,st->rows[i],col);
+                        unsigned ci=0;
+                        while(ci<g->nctors && strcmp(mp[p].name,names[g->ctors[ci]])) ++ci;
+                        if(ci==g->nctors) continue;
+                        Data *ctor=&data[g->ctors[ci]];
+                        unsigned child=mp[p].child;
+                        for(unsigned j=0;j<ctor->fields && child;j++,child=mp[child].next)
+                            if(mp[child].ctor && recursive_field_group(ctor,g,j)) return col;
+                    }
+                }
+            }
+        }
         if(r && first==MATRIX_COLUMNS) first=col;
     }
-    return first;
+    return exact!=MATRIX_COLUMNS ? exact : first;
 }
 
 /* Reconstruct a refined pattern when it is passed back as a kept
@@ -201,18 +314,23 @@ static bool same_pattern_term(Id x,Id y,unsigned d) {
 static Id matrix_recursive(Id *args,unsigned env) {
     for(unsigned i=0;i<leaf->nh;i++) {
         MatchHyp *h=&leaf->ih[i];
-        bool ok=true;
-        for(unsigned j=0;j<columns;j++) {
-            unsigned k=0;
-            while(k<h->ngen && h->gen[k]!=j) ++k;
-            if(k<h->ngen) continue;
-            Id kept=column_value(leaf,j,env,h->column,h->child);
-            if(!same_pattern_term(kept,args[j],0)) { ok=false; break; }
+        for(unsigned m=0;m<h->plan->size;m++) {
+            unsigned child=memo_descendant(leaf,h,m);
+            if(child==MATRIX_COLUMNS) continue;
+            bool ok=true;
+            for(unsigned j=0;j<columns;j++) {
+                unsigned k=0;
+                while(k<h->ngen && h->gen[k]!=j) ++k;
+                if(k<h->ngen) continue;
+                Id kept=column_value(leaf,j,env,h->column,child);
+                if(!same_pattern_term(kept,args[j],0)) { ok=false; break; }
+            }
+            if(!ok) continue;
+            Id call=var(env-1-h->slot);
+            if(h->plan->size>1) call=node(PROJ,call,h->plan->label[m]);
+            for(unsigned j=0;j<h->ngen;j++) call=app(call,args[h->gen[j]]);
+            return call;
         }
-        if(!ok) continue;
-        Id call=var(env-1-h->slot);
-        for(unsigned j=0;j<h->ngen;j++) call=app(call,args[h->gen[j]]);
-        return call;
     }
     reject_as("NotStructural","no matching structural hypothesis");
 }
@@ -323,7 +441,9 @@ static Id matrix_tree(unsigned depth,unsigned env) {
         result=app(result,args[j]);
         ty=instantiate(t[ty].b,args[j]);
     }
-    Id motive=node(LAM,0,codomain);
+    MemoPlan *plan=&memo_plans[depth];
+    plan_paths(plan,st,col,g);
+    Id motive=node(LAM,0,memo_type(plan,codomain));
     result=app(result,motive);
     ty=instantiate(t[ty].b,motive);
 
@@ -339,7 +459,7 @@ static Id matrix_tree(unsigned depth,unsigned env) {
         if(c->fields>MATRIX_COLUMNS-st->nc) fail("pattern column limit");
         if(t[ty].k!=PI) fail("missing branch type");
         Id method_type=t[ty].a;
-        unsigned n=env;
+        unsigned n=env,ih[FIELDS]={0};
         for(unsigned j=0;j<c->fields;j++) {
             if(n+2>=DEPTH) fail("branch binder limit");
             unsigned field=branch->nc++;
@@ -356,6 +476,8 @@ static Id matrix_tree(unsigned depth,unsigned env) {
                 if(t[method_type].k!=PI) fail("missing hypothesis type");
                 if(rec==1) {
                     MatchHyp *h=&branch->ih[branch->nh++];
+                    ih[j]=n+1;
+                    h->plan=plan;
                     h->column=col;
                     h->child=field;
                     h->slot=n;
@@ -376,6 +498,7 @@ static Id matrix_tree(unsigned depth,unsigned env) {
         Id method=matrix_tree(depth+1,n);
         for(unsigned j=env;j<n;j++) surface_domain[j]=0;
         while(n>after_fields) { --n; method=node(LAM,0,method); }
+        method=memo_value(plan,method,ih,n);
         if(c->ndim) {
             n-=c->ndim;
             method=node(PLAM,c->ndim-1,method);
@@ -385,6 +508,7 @@ static Id matrix_tree(unsigned depth,unsigned env) {
         ty=instantiate(t[ty].b,method);
     }
     result=app(result,var(env-1-slot));
+    if(plan->size>1) result=node(PROJ,result,plan->label[0]);
     for(unsigned i=0;i<ngen;i++) result=app(result,var(env-1-st->col[gen[i]].slot));
     return result;
 }

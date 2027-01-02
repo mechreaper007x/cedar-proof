@@ -108,6 +108,20 @@ nested_matrix() {
 if nested_matrix 'both (s m) (s n)' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if nested_matrix 'both m n' 'bad : N → N' 'bad z = z' 'bad (s z) = z' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if nested_matrix 'both m n' 'bad : N → N' 'bad (s z) = z' 'bad _ = z' 'bad z = z' | ./cedar --surface 2>/dev/null; then exit 1; fi
+below_cases() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'abbrev third : N → N' 'third z = z' 'third (s z) = z' 'third (s (s z)) = z' \
+        'third (s (s (s k))) = s (third k)' \
+        'data T : Type 0 where' '  leaf : T' '  fork : T → T → T' \
+        'abbrev count : T → N' 'count leaf = z' 'count (fork a leaf) = s (count a)' \
+        'count (fork a (fork b c)) = count b' \
+        'abbrev triple : N' 'triple = s (s (s z))' \
+        'abbrev checkThird : N' 'checkThird = third (s (s (s triple)))' \
+        'abbrev child : N' 'child = count (fork leaf (fork (fork leaf leaf) leaf))' "$@"
+}
+[[ $(below_cases | ./cedar --surface --nf checkThird) == 's (s z)' ]]
+[[ $(below_cases | ./cedar --surface --nf child) == 's z' ]]
+if below_cases 'wrong : Id N child z' 'wrong = refl' | ./cedar --surface 2>/dev/null; then exit 1; fi
 surface_bool() {
     printf '%s\n' 'data Bool : Type 0 where' '  yes no : Bool' \
         'abbrev id : Bool → Bool' 'id x = x' 'abbrev answer : Bool' 'answer = id no'
