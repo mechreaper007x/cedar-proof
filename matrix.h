@@ -735,6 +735,8 @@ static Id matrix_recursive(const Id *args,unsigned arity,unsigned env) {
                 if(!ok) break;
             }
             if(!ok) continue;
+            if(case_reentered[leaf->col[h->child].slot])
+                fail_at("ScrutineeInCase",__func__,line,checking,"recursive field is a re-entered scrutinee");
             Id call=var(env-1-h->slot);
             /* A direct function field consumes its arguments before
                its tuple projection. A deeper function is projected
@@ -756,6 +758,7 @@ static Id matrix_call(unsigned env,unsigned d) {
     unsigned arity=columns;
     if(arity>MATRIX_ARGS) fail("recursive call arity");
     Id args[MATRIX_ARGS]={0};
+    ++allow_blocked_call;
     for(unsigned j=0;j<arity;j++) {
         Id binder=matrix_binder[j];
         if(omitted_pattern(binder)) continue;
@@ -769,6 +772,7 @@ static Id matrix_call(unsigned env,unsigned d) {
         if(!take("_")) args[j]=hidden ? expr(env,d+1) : atom(env,d+1);
         if(hidden) need("}");
     }
+    --allow_blocked_call;
     /* Fill a missing argument only from a rigid occurrence in a
        later operand's type. The actual instantiated domains are used
        to complete constructor spines before comparing kept arguments. */
@@ -784,7 +788,14 @@ static Id matrix_call(unsigned env,unsigned d) {
         Id dom=matrix_instance(leaf,matrix_domain[j],j,env,args);
         args[j]=specialize_point(args[j],dom,env);
     }
-    return matrix_recursive(args,arity,env);
+    Id call=matrix_recursive(args,arity,env);
+    if(!allow_blocked_call) for(unsigned slot=0;slot<env;slot++) {
+        if(!case_blocked[slot]) continue;
+        Id db=env-1-slot;
+        if(scan_vars_set(call,0,&db,1,0))
+            fail_at("ScrutineeInCase",__func__,line,checking,"scrutinee used in case");
+    }
+    return call;
 }
 static Id matrix_infix(Id a,Id b,unsigned env) {
     if(columns!=2) fail("binary recursive call expected");

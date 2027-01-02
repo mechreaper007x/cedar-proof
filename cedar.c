@@ -16,7 +16,7 @@ static unsigned recursive_slots,recursive_prefix,recursive_base,recursive_left;
 static Id clause_pi[DEPTH];
 static const char *recursive_name;
 static bool recursive_slot[DEPTH];
-static unsigned case_blocked[DEPTH],case_reentered[DEPTH];
+static unsigned case_blocked[DEPTH],case_reentered[DEPTH],allow_blocked_call;
 static void check_recursive_capture(unsigned field) {
     if(case_reentered[field])
         fail_at("ScrutineeInCase",__func__,line,checking,"recursive field is a re-entered scrutinee");
@@ -976,7 +976,7 @@ static Id simple(unsigned env,unsigned d) {
     for(unsigned i=env;i;i--) {
         if(!strcmp(local[i-1],s)) {
             if(!skip) {
-                if(case_blocked[i-1])
+                if(case_blocked[i-1] && !allow_blocked_call)
                     fail_at("ScrutineeInCase",__func__,line,checking,"scrutinee used in case");
                 if(matrix_active) {
                     Id value=matrix_refinement(i-1,env);
@@ -1923,7 +1923,11 @@ static Id operand_type(Id x,unsigned env) {
         Id ty=operand_type(e.a,env);
         if(!ty) return 0;
         Term path=t[head(ty,0)];
-        return path.k==PATH ? instantiate(path.a,e.b) : 0;
+        if(path.k!=PATH) return 0;
+        Id res=instantiate(path.a,e.b);
+        for(unsigned steps=0;steps<64 && t[res].k==APP && t[t[res].a].k==LAM && (t[t[res].a].a&3u)!=DOM_PROOF;steps++)
+            res=instantiate(t[t[res].a].b,t[res].b);
+        return res;
     }
     if(e.k==LET && t[e.a].k==ASC && env<DEPTH) {
         Id saved=surface_domain[env];

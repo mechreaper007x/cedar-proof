@@ -218,8 +218,19 @@ higher_universes() {
         'abbrev line {l} : (A : 𝕀 → Type l) → A 0 → A 1 → Type l' \
         'line A a b = (i : 𝕀) → A i [ i = 0 ↦ a | i = 1 ↦ b ]' \
         'abbrev same {l} : (A : Type l) → A → A → Type l' \
-        'same A a b = line (λ _. A) a b' 'probe : same N z z' 'probe = λ i. z' "$@"
+        'same A a b = line (λ _. A) a b' 'probe : same N z z' 'probe = λ i. z' \
+        'abbrev comp {l} : {A : Type l} {a b c : A} → same A a b → same A b c → same A a c' \
+        'comp {a = a} p q = λ i. hcom 0 1 (p i) [ i = 0 ↦ j. a | i = 1 ↦ j. q j ]' "$@"
 }
+nested_scrutinee() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'abbrev f : N → N → N' 'f z y = y' "f (s m) y = elim m [ z ↦ $1 | s k ↦ z ]" \
+        'abbrev out : N' 'out = f (s z) (s (s z))'
+}
+[[ $(nested_scrutinee 'f m (f m y)' | ./cedar --surface --nf out) == 's (s z)' ]]
+rc=0
+bad_nested_scrut=$(nested_scrutinee 'f m m' | ./cedar --diagnostic-tsv --surface 2>&1) || rc=$?
+[[ $rc == 1 && $bad_nested_scrut == *'ScrutineeInCase'* ]]
 higher_universes | ./cedar --surface
 if higher_universes 'bad : Id (N → N) z z' 'bad = refl' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if higher_universes 'bad : same N z (s z)' 'bad = λ i. z' | ./cedar --surface 2>/dev/null; then exit 1; fi
