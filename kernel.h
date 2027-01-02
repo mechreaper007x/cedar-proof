@@ -2126,6 +2126,28 @@ static unsigned universe(Id x,unsigned env,unsigned d) {
     if(lv==LARGE) fail("expected a type");
     return lv;
 }
+/* Substituting a let preserves the identity of its ascription at
+   cutoff zero. Rechecking a shared pair at every projection can
+   otherwise multiply work exponentially. Keep only active bindings,
+   after checking the value, and require the very same judgment.
+   Rebuilding under a binder or changing a face forces a fresh check.
+   All entries leave scope before their arena slots can be reused. */
+enum { LET_SLOTS=64 };
+static struct CheckedLet {
+    Id value,context[DEPTH];
+    unsigned env;
+    CofCtx faces;
+} checked_lets[LET_SLOTS];
+static unsigned let_count;
+static bool checked_let(Id value,unsigned env) {
+    for(unsigned i=let_count;i;i--) {
+        const struct CheckedLet *saved=&checked_lets[i-1];
+        if(saved->value==value && saved->env==env &&
+           !memcmp(ctx,saved->context,env*sizeof *ctx) &&
+           !memcmp(&cur_cof,&saved->faces,sizeof cur_cof)) return true;
+    }
+    return false;
+}
 static void check(Id x,Id expected,unsigned env,unsigned d) {
     step(d);
     if(env>=DEPTH) fail("context limit");
@@ -2305,8 +2327,18 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         return;
     }
     if(t[x].k==LET) {
-        (void)infer(t[x].a,env,d+1);
-        check(instantiate(t[x].b,t[x].a),expected,env,d+1);
+        Id binding=t[x].a;
+        (void)infer(binding,env,d+1);
+        unsigned mark=let_count;
+        if(t[binding].k==ASC && let_count<LET_SLOTS) {
+            struct CheckedLet *entry=&checked_lets[let_count++];
+            entry->value=binding;
+            entry->env=env;
+            memcpy(entry->context,ctx,env*sizeof *ctx);
+            memcpy(&entry->faces,&cur_cof,sizeof cur_cof);
+        }
+        check(instantiate(t[x].b,binding),expected,env,d+1);
+        let_count=mark;
         return;
     }
     if(t[x].k==VIN) {
@@ -2919,6 +2951,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
         fail("unknown field");
     }
     case ASC:
+        if(checked_let(x,env)) return e.a;
         formation(e.a,env,d+1);
         check(e.b,e.a,env,d+1);
         return e.a;

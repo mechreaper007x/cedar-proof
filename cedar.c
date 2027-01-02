@@ -88,20 +88,30 @@ static int surface_fixity_for_name(const char *name) {
         if(!strcmp(surface_fixities[i].name,name)) return (int)i;
     return -1;
 }
-static bool surface_operator_at(const char *p,size_t *length) {
-    size_t best=0;
-    if(!surface) return false;
-    for(unsigned i=0;i<surface_fixity_count;i++) {
-        size_t n=strlen(surface_fixities[i].token);
-        if(n>best && !strncmp(p,surface_fixities[i].token,n)) best=n;
-    }
-    if(!best) return false;
-    *length=best;
-    return true;
+/* A declared operator may be part of a longer name, e.g. z≤n.
+   Preserve the core parser's compact bracket and dimension syntax. */
+static size_t surface_word(const char *p) {
+    if(!surface) return 0;
+    if(!strncmp(p,"[]",2)) return 2;
+    size_t n=0;
+    while(p[n] && !strchr(" (){}.;,@\"[]",p[n]) &&
+          strncmp(p+n,"⟨",3) && strncmp(p+n,"⟩",3) &&
+          strncmp(p+n,"⦃",3) && strncmp(p+n,"⦄",3) &&
+          strncmp(p+n,"«",2) && strncmp(p+n,"»",2)) ++n;
+    return n;
 }
 static bool identifier(void) {
     if(tok[0]=='"' || operator_name_text(tok)) return true;
     if(!strcmp(tok,"Υ")) return false;
+    if(surface) {
+        if(!tok[0] || isdigit((unsigned char)tok[0]) || declared_infix_token(tok)) return false;
+        if(is("[]")) return true;
+        if(strchr("(){}.;,@[]",tok[0]) || is("=") || is(":") || is("|") ||
+           is("→") || is("↦") || is("λ") || is("×") || is("⊔") || is("𝕀") ||
+           is("𝔽") || is("⟨") || is("⟩") || is("∧") || is("∨") || is("+") ||
+           is("*") || is("?")) return false;
+        return !strstr(tok,"◌");
+    }
     return letter(tok[0]) || greek_at(tok) || extra_letter_len(tok) || !strcmp(tok,"ℓ") || !strcmp(tok,"ℕ") || !strcmp(tok,"ℤ") || !strcmp(tok,"𝔹");
 }
 static Name lvlname[64];
@@ -111,7 +121,7 @@ static void next(void) {
     while(*pos==' ') ++pos;
     char *start=pos;
     if(!*pos || !strncmp(pos,"--",2)) { tok[0]=0; return; }
-    size_t operator_length=0;
+    size_t word_length=surface_word(pos);
     if(surface && !strncmp(pos,"«",2)) {
         pos+=2;
         char *word=pos;
@@ -129,7 +139,7 @@ static void next(void) {
         pos+=2;
         return;
     }
-    if(surface_operator_at(pos,&operator_length)) pos+=operator_length;
+    if(word_length) pos+=word_length;
     else if(!strncmp(pos,"→",3) || !strncmp(pos,"↦",3) || !strncmp(pos,"⟨",3) || !strncmp(pos,"⟩",3) || !strncmp(pos,"⊔",3) || !strncmp(pos,"∧",3) || !strncmp(pos,"∨",3) || !strncmp(pos,"⊤",3) || !strncmp(pos,"⊥",3) || !strncmp(pos,"≤",3)) pos+=3;
     else if(!strncmp(pos,"λ",2) || !strncmp(pos,"×",2)) pos+=2;
     else if(!strncmp(pos,"ℕ",3) || !strncmp(pos,"ℤ",3) || !strncmp(pos,"ℓ",3)) pos+=3;
@@ -250,7 +260,7 @@ static void name(Name out) {
         next();
         return;
     }
-    if(!identifier() || is("in") || is("let") || is("the") || is("elim") || is("Type")) fail("expected identifier");
+    if(!identifier() || is("in") || is("let") || (!surface && is("the")) || is("elim") || is("Type")) fail("expected identifier");
     strcpy(out,tok);
     next();
 }
@@ -468,7 +478,7 @@ static Id cof_expr(unsigned env,unsigned d) {
 static bool surface_bound_name(unsigned env) {
     if(!surface) return false;
     for(unsigned i=0;i<env;i++) if(is(local[i])) return true;
-    for(unsigned i=0;i<count;i++) if(is(names[i])) return true;
+    for(unsigned i=prelude_count;i<count;i++) if(is(names[i])) return true;
     return false;
 }
 static Id operand_type(Id x,unsigned env);
@@ -502,8 +512,8 @@ static Id simple(unsigned env,unsigned d) {
     }
     if(take("𝕀")) return node(INTERVAL,0,0);
     if(take("𝔽")) return node(COF_TYPE,0,0);
-    if(take("⊤")) return node(COF_TOP,0,0);
-    if(take("⊥")) return node(COF_BOT,0,0);
+    if(is("⊤") && !surface_bound_name(env)) { next(); return node(COF_TOP,0,0); }
+    if(is("⊥") && !surface_bound_name(env)) { next(); return node(COF_BOT,0,0); }
     if(take("Υ")) return lookup_sym();
     if(take("*")) return node(STAR,0,0);
     if(take("Sub")) {
@@ -670,7 +680,8 @@ static Id simple(unsigned env,unsigned d) {
         pos=sp;
         strcpy(tok,st);
     }
-    if(take("V")) {
+    if(is("V") && !surface_bound_name(env)) {
+        next();
         Id r=atom(env,d+1);
         Id A=v_arg(env,d+1);
         Id B=v_arg(env,d+1);
@@ -694,7 +705,8 @@ static Id simple(unsigned env,unsigned d) {
         Id pr=v_arg(env,d+1);
         return make_vproj(r,A,B,ev,pr);
     }
-    if(take("box")) {
+    if(is("box") && !surface_bound_name(env)) {
+        next();
         Id r=atom(env,d+1);
         Id s=atom(env,d+1);
         Id A=v_arg(env,d+1);
@@ -725,7 +737,8 @@ static Id simple(unsigned env,unsigned d) {
         Id cap=v_arg(env,d+1);
         return make_box(r,s,A,bsys,cap);
     }
-    if(take("cap")) {
+    if(is("cap") && !surface_bound_name(env)) {
+        next();
         Id r=atom(env,d+1);
         Id s=atom(env,d+1);
         Id A=v_arg(env,d+1);
@@ -804,7 +817,8 @@ static Id simple(unsigned env,unsigned d) {
         } else cap=v_arg(env,d+1);
         return make_hcom(r,s,ty,sys,cap);
     }
-    if(take("the")) {
+    if(is("the") && !surface_bound_name(env)) {
+        next();
         Id type;
         if(take("[")) {
             Id phi=cof_expr(env,d+1);
@@ -1962,7 +1976,13 @@ static const char surface_prelude[]=
     "tr A a P b e = J {l, k} A a (λ y q. P y → P a) (λ x. x) b e\n"
     "record Unit {l} : Type l where\n"
     "tt {l} : Unit {l}\n"
-    "tt = record {}\n";
+    "tt = record {}\n"
+    "Path {l} : (A : Type l) → A → A → Type l\n"
+    "Path A a b = Path A a b\n"
+    "IsProp {l} : Type l → Type l\n"
+    "IsProp A = (x y : A) → Path A x y\n"
+    "IsSet {l} : Type l → Type l\n"
+    "IsSet A = (x y : A) → IsProp {l} (Path A x y)\n";
 int main(int argc,char **argv) {
     if(argc>1 && !strcmp(argv[1],"--diagnostic-tsv")) {
         diagnostic_tsv=true;

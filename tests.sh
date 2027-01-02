@@ -31,6 +31,31 @@ surface_tuple() {
 if surface_tuple 'bad : (x : Bit) × Id Bit x off' 'bad = (on, refl)' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if surface_tuple 'bad : Bit × Bit' 'bad = (on, off, on)' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if surface_tuple 'bad : Bit' 'bad = let p = dup Bit in on' | ./cedar --surface 2>/dev/null; then exit 1; fi
+./cedar --surface <<'ANTT'
+data 𝟙 : Type 0 where
+  z≤n : 𝟙
+record ⊤ : Type 0 where
+data ⊥ : Type 0 where
+data V : Type 0 where
+  [] : V
+abbrev the {ℓ'} : (A : Type ℓ') → A → A
+the A x = x
+abbrev k2ₓ : ⊤ → V
+k2ₓ _ = the V []
+abbrev pr : (A : Type 0) → IsProp A → (x y : A) → Prim.Path A x y
+pr A h x y = h x y
+ANTT
+shared_pairs() {
+    printf '%s\n' 'data B : Type 0 where' '  on off : B' \
+        'abbrev f : (B → B → B) → B × B' 'f op = let p0 : B × B = (on, off) in'
+    for ((i=1; i<=24; i++)); do
+        prev=p$((i-1))
+        printf '  let p%d : B × B = (op %s.0 %s.1, op %s.1 %s.0) in\n' "$i" "$prev" "$prev" "$prev" "$prev"
+    done
+    printf '  %s\n' "$1"
+}
+shared_pairs p24 | ./cedar --surface
+if shared_pairs '(p24.0, B)' | ./cedar --surface 2>/dev/null; then exit 1; fi
 surface_bool() {
     printf '%s\n' 'data Bool : Type 0 where' '  yes no : Bool' \
         'abbrev id : Bool → Bool' 'id x = x' 'abbrev answer : Bool' 'answer = id no'
