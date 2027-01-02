@@ -2398,11 +2398,34 @@ static void open_declaration(void) {
     if(t[root].k!=RSORT) fail("expected record value");
     Data *s=&data[t[root].b];
     need("use");
+    unsigned start_opens=open_alias_count,start_fix=surface_fixity_count;
+    unsigned block_first=module_depth ? modules[module_depth-1].first : prelude_count;
+    unsigned block_opens=module_depth ? modules[module_depth-1].opens : 0;
+    Name first_alias={0};
     do {
         Name field,alias;
         name(field);
         strcpy(alias,field);
         if(take("as")) name(alias);
+        if(!first_alias[0]) strcpy(first_alias,alias);
+        for(unsigned j=0;j<module_arity;j++) if(!strcmp(module_names[j],alias)) {
+            open_alias_count=start_opens;
+            surface_fixity_count=start_fix;
+            checking=first_alias;
+            reject_as("Scope","opened name shadowed by variable in scope");
+        }
+        for(unsigned j=block_first;j<count;j++) if(!strcmp(names[j],alias)) {
+            open_alias_count=start_opens;
+            surface_fixity_count=start_fix;
+            checking=first_alias;
+            reject_as("Scope","opened name clashes with declaration in block");
+        }
+        for(unsigned j=block_opens;j<open_alias_count;j++) if(!strcmp(open_aliases[j].alias,alias)) {
+            open_alias_count=start_opens;
+            surface_fixity_count=start_fix;
+            checking=first_alias;
+            reject_as("Scope","duplicate opened name in block");
+        }
         Id label=intern_label(field);
         unsigned fi=0;
         while(fi<s->fields && s->reclabel[fi]!=label) ++fi;
