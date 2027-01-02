@@ -1321,6 +1321,21 @@ reject 'bad : (A : Type 0) (a b : A) (i : 𝕀) (T : Sub (Type 0) [i = 0 ↦ Pat
   → [i = 0] → Path A (p @ 0) b' 'bad = λ A a b (i : 𝕀) T p. λ [i = 0]. ⟨_⟩ b'
 
 # The expected family in a face must carry both levels, in declaration order.
+surface_edge() {
+    cat <<EOF
+data Bit : Type 0 where
+  on : Bit
+data Box (A : Type 0) : Type 0 where
+  item : A → Box A
+  edge : (x : A) (i : 𝕀) → Box A [ i = 0 ↦ item x ]
+abbrev result : Box Bit
+result = edge $1 0
+EOF
+}
+surface_edge on | ./cedar --surface
+surface_edge 'Bit on' | ./cedar --surface
+if surface_edge Bit | ./cedar --surface 2>/dev/null; then exit 1; fi
+
 level_face() {
     cat <<EOF
 data Loop {u v} (A : Type u) (B : Type v) : Type (u ⊔ v) where

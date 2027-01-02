@@ -256,6 +256,37 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
    Repeated positions are checked by conversion in the final judgment. */
 static Id specialize_result(Id body,Id expected,unsigned env) {
     Term f=t[body];
+    /* Path constructors carry uniform parameters in the kernel spine.
+       Recover only a completely omitted prefix from the declared sort. */
+    if(f.k==APP && t[expected].k==APP) {
+        Id head=body,fields[FIELDS];
+        unsigned count=0;
+        while(t[head].k==APP && count<FIELDS) {
+            fields[count++]=t[head].b;
+            head=t[head].a;
+        }
+        Id ctor=t[head].k==LAPPLY ? t[head].a : head;
+        if(t[ctor].k==CTOR) {
+            Data *c=&data[t[ctor].b], *sort=&data[t[c->owner].b];
+            if(c->ndim && count==c->fields && sort->nparam) {
+                Id params[FIELDS],target=expected;
+                unsigned arity=sort->nparam+sort->nindex;
+                for(unsigned i=arity;i;i--) {
+                    if(t[target].k!=APP) return body;
+                    if(i<=sort->nparam) params[i-1]=t[target].b;
+                    target=t[target].a;
+                }
+                if(t[target].k==LAPPLY) {
+                    if(head==ctor) head=node(LAPPLY,ctor,t[target].b);
+                    target=t[target].a;
+                }
+                if(target!=c->owner) return body;
+                for(unsigned i=0;i<sort->nparam;i++) head=app(head,params[i]);
+                while(count) head=app(head,fields[--count]);
+                return head;
+            }
+        }
+    }
     /* A partial call with an untyped lambda can take its missing
        domain from the expected function type. In the result of
        {A} -> callback -> A -> R, A is one binder behind callback. */
