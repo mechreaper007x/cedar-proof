@@ -396,20 +396,6 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
             target=subst_params_fields(target,c->fields,actual,s->nparam,values);
         }
         Id rest=branch_result(&view,motive,s,target,value,n-prefix,true);
-        while(!is("=")) {
-            if(n>=DEPTH) fail("clause depth limit");
-            if(t[rest].k!=PI || dom_sort(t[rest].a)!=DOM_TERM)
-                fail("expected ordinary clause argument");
-            if(omitted_pattern(rest)) local[n][0]=0;
-            else {
-                bool implicit=take("{");
-                if(implicit!=implicit_pi(rest)) fail("clause binder visibility mismatch");
-                surface_pattern(rest,n,implicit);
-                if(implicit) need("}");
-            }
-            surface_domain[n++]=t[rest].a;
-            rest=t[rest].b;
-        }
         Id orig_rest=0;
         if(orig_goal) {
             orig_rest=s->nindex ?
@@ -417,20 +403,40 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
                 instantiate(walk(orig_goal,1,false,n-prefix,0),value);
         }
         Id goal=orig_rest ? orig_rest : rest;
+        Id orig_after_fields=goal;
+        while(!is("=")) {
+            if(n>=DEPTH) fail("clause depth limit");
+            enum DomSort ds=dom_sort(t[goal].a);
+            if(t[goal].k!=PI || (ds!=DOM_TERM && ds!=DOM_DIM))
+                fail("expected ordinary clause argument");
+            if(ds==DOM_TERM && omitted_pattern(goal)) local[n][0]=0;
+            else {
+                bool implicit=ds==DOM_TERM && take("{");
+                if(ds==DOM_TERM && implicit!=implicit_pi(goal)) fail("clause binder visibility mismatch");
+                surface_pattern(goal,n,implicit);
+                if(implicit) need("}");
+            }
+            surface_domain[n++]=t[goal].a;
+            goal=t[goal].b;
+        }
         need("=");
         Id saved_line_orig=recursive_line_orig;
         recursive_line_orig=orig_goal;
         Id method=extension_lambda(specialize_result(surface_rhs(n,goal,0),goal,n),goal,0);
         recursive_line_orig=saved_line_orig;
-        if(orig_goal) method=pack_line_term(goal,method,0);
         recursive_name=NULL;
         recursive_base=recursive_prefix=recursive_slots=0;
         if(tok[0]) fail("extra clause input");
         /* A path constructor's method is a cube over its dimensions.
            The kernel compares the cube on each prescribed face with
            the previously supplied methods, including recursive ones. */
+        while(n>fields_end) {
+            --n;
+            method=node(LAM,dom_sort(surface_domain[n]),method);
+            surface_domain[n]=0;
+        }
+        if(orig_goal) method=pack_line_term(orig_after_fields,method,0);
         for(unsigned j=prefix;j<n;j++) surface_domain[j]=0;
-        while(n>fields_end) { --n; method=node(LAM,0,method); }
         if(c->ndim) {
             n-=c->ndim;
             method=node(PLAM,c->ndim-1,method);
