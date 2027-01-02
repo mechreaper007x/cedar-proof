@@ -482,6 +482,25 @@ static Id specialize_result(Id body,Id expected,unsigned env) {
             return inner==t[body].b ? body : node(LAM,t[body].a,inner);
         }
     }
+    if(t[body].k==REC && surface) {
+        Id row=head(expected,0);
+        if(t[row].k==APP || t[row].k==RSORT || t[row].k==LAPPLY) row=instantiate_record(row);
+        if(row && t[row].k==ROW) {
+            Id cur_b=body,cur_r=row,out=node(REC,0,0),tail=out;
+            bool changed=false;
+            for(;t[cur_b].a && cur_r && t[cur_r].k==ROW && t[cur_r].a;cur_b=t[cur_b].b) {
+                Term item=t[t[cur_b].a],field=t[t[cur_r].a];
+                if(item.b!=field.b) { changed=false; break; }
+                Id val=extension_lambda(specialize_result(item.a,field.a,env),field.a,0);
+                if(val!=item.a) changed=true;
+                t[tail].a=node(FIELD,val,item.b);
+                t[tail].b=node(REC,0,0);
+                tail=t[tail].b;
+                cur_r=instantiate(t[cur_r].b,val);
+            }
+            if(changed && !t[cur_b].a && cur_r && t[cur_r].k==ROW && !t[cur_r].a) return out;
+        }
+    }
     body=specialize_point(body,expected,env);
     Term f=t[body];
     /* Path constructors carry uniform parameters in the kernel spine.
