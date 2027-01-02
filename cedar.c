@@ -480,6 +480,22 @@ static Id simple(unsigned env,unsigned d) {
         bool outer_let=in_let_type;
         in_let_type=false;
         Id x=expr(env,d+1);
+        if(surface && is(",")) {
+            /* Tuple values are flat record literals. Unlike the product
+               telescope, no component binds a name for the next one. */
+            Id tuple=node(REC,0,0),tail=tuple;
+            for(unsigned index=0;;index++) {
+                if(index>=DEPTH-env) fail("tuple limit");
+                char key[16];
+                snprintf(key,sizeof key,"%u",index);
+                t[tail].a=node(FIELD,x,intern_label(key));
+                t[tail].b=node(REC,0,0);
+                tail=t[tail].b;
+                if(!take(",")) break;
+                x=expr(env,d+1);
+            }
+            x=tuple;
+        }
         in_let_type=outer_let;
         need(")");
         return x;
@@ -1744,14 +1760,21 @@ static Id expr(unsigned env,unsigned d) {
     if(take("let")) {
         Name binder;
         name(binder);
-        need(":");
-        bool saved_let=in_let_type;
-        in_let_type=true;
-        Id type=expr(env,d+1);
-        in_let_type=saved_let;
+        Id type=0;
+        if(!surface || !is("=")) {
+            need(":");
+            bool saved_let=in_let_type;
+            in_let_type=true;
+            type=expr(env,d+1);
+            in_let_type=saved_let;
+        }
         need("=");
         Id value=expr(env,d+1);
         need("in");
+        if(!type) {
+            type=operand_type(value,env);
+            if(!type) fail_at("CannotInfer",__func__,line,checking,"cannot infer let type");
+        }
         strcpy(local[env],binder);
         Id saved=surface_domain[env];
         surface_domain[env]=type;

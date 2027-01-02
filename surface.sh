@@ -113,6 +113,8 @@ opaque/InsideAModuleBlock.antt no
 opaque/ALineForAModuleBlock.antt no
 records/FieldIsALineTwin.antt no
 signatures/ParameterIsALineTwin.antt no
+core/AFieldsTypeNamesSomeEarlierFields.antt no
+core/WhereIsANameInMarks.antt no
 core/AnOperatorThatTwoTypesShareFirst.antt no
 core/AnOperatorThatTwoTypesShareSecond.antt no
 core/AnUnderscoreInANameMarksNothing.antt match
@@ -158,7 +160,9 @@ opaque/UnfoldingIsTransitive.antt no
 signatures/Parametrized.antt match
 BASELINE
 # Require the axiom policy and conditional verdict together.
-for source in TheEscapedWordIsAName AnAxiomAtTwoLevels AnAxiomOnAnUnfoldingLineIsIdle; do
+for source in TheEscapedWordIsAName AnAxiomAtTwoLevels AnAxiomOnAnUnfoldingLineIsIdle \
+    APathTypedAxiom AnAxiomInAModuleBlock AnAxiomIsARigidHead AnAxiomsTypeRestsOnAnother \
+    RecordsAndDataOverAnAxiom RestsOnAnAxiomAtSeveralRemoves; do
     awk -F '\t' -v path="$root/accept/axioms/$source.antt" '
         $1==path && $3=="accept-with-axioms" && $5=="conditional-core" {found=1}
         END {if(!found) {print "Surface assumption regression",path; exit 1}}

@@ -21,6 +21,16 @@ if surface_identity | ./cedar 2>/dev/null; then exit 1; fi
 if ./cedar --surface </dev/null 2>/dev/null; then exit 1; fi
 surface_identity 'data Id : Type 0 where' '  refl : Id' \
     'mine : Id' 'mine = refl' 'original : Prim.Id Bit on on' 'original = Prim.refl' | ./cedar --surface
+surface_tuple() {
+    printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
+        'abbrev dup : Bit → Bit × Bit' 'dup x = (x, x)' \
+        'abbrev dep : (x : Bit) × Id Bit x on × (Bit × Bit)' 'dep = (on, refl, (off, on))' \
+        'abbrev test : Bit' 'test = let p = dup dep.2.0 in p.1' "$@"
+}
+[[ $(surface_tuple | ./cedar --surface --nf test) == off ]]
+if surface_tuple 'bad : (x : Bit) × Id Bit x off' 'bad = (on, refl)' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if surface_tuple 'bad : Bit × Bit' 'bad = (on, off, on)' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if surface_tuple 'bad : Bit' 'bad = let p = dup Bit in on' | ./cedar --surface 2>/dev/null; then exit 1; fi
 surface_bool() {
     printf '%s\n' 'data Bool : Type 0 where' '  yes no : Bool' \
         'abbrev id : Bool → Bool' 'id x = x' 'abbrev answer : Bool' 'answer = id no'
