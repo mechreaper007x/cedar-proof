@@ -174,7 +174,7 @@ static Id block_call(const char *key,unsigned env,unsigned d) {
     Id args[MATRIX_ARGS]={0};
     for(unsigned j=0;j<m->arity;j++) {
         Id binder=binder_at(m->type,j);
-        bool hidden=implicit_pi(binder);
+        bool hidden=j<MATRIX_ARGS ? ((m->implicit_mask>>j)&1ULL) : implicit_pi(binder);
         if(!omitted_pattern(binder)) {
             if(hidden) {
                 need("{");
@@ -185,10 +185,23 @@ static Id block_call(const char *key,unsigned env,unsigned d) {
             if(!take("_")) args[j]=hidden ? expr(env,d+1) : atom(env,d+1);
             if(hidden) need("}");
         }
-        if(m->fixed[j]) {
-            if(args[j] && !same_pattern_term(args[j],var(env-m->fixed[j]),0))
-                reject_as("NotStructural","shared parameter changed");
-        } else if(!m->index[j] && !args[j]) reject_as("Unsolved","missing mutual argument");
+        if(m->fixed[j] && args[j] && !same_pattern_term(args[j],var(env-m->fixed[j]),0))
+            reject_as("NotStructural","shared parameter changed");
+    }
+    /* Infer omitted non-fixed, non-index arguments (such as `{B}` in
+       `mapF f fr`) rigidly from later explicit operand types, matching
+       `matrix_call`. The kernel checks the resulting projection spine. */
+    for(unsigned j=m->arity;j;j--) {
+        unsigned i=j-1;
+        if(m->fixed[i] || m->index[i] || args[i]) continue;
+        Id sig=m->type;
+        for(unsigned k=0;k<m->arity;k++,sig=t[sig].b) {
+            if(k<=i || !args[k]) continue;
+            Id actual=operand_type(args[k],env);
+            args[i]=rigid_candidate(t[sig].a,actual,k-1-i,0);
+            if(args[i]) break;
+        }
+        if(!args[i]) reject_as("Unsolved","missing mutual argument");
     }
     for(unsigned i=0;i<leaf->nh;i++) {
         MatchHyp *h=&leaf->ih[i];
