@@ -496,6 +496,10 @@ implicit_data() {
         '  branch : Forest → Forest' "$@"
 }
 implicit_data 'abbrev same : Eq {N} z z' 'same = rf' | ./cedar --surface
+implicit_data 'abbrev same : Eq z z' 'same = rf' | ./cedar --surface
+implicit_data 'infix 4 ◌≡◌' 'data ◌≡◌ {A : Type 0} (x : A) : A → Type 0 where' \
+    '  ident : x ≡ x' 'same : z ≡ z' 'same = ident' | ./cedar --surface
+if implicit_data 'wrong : Eq z (s z)' 'wrong = rf' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if implicit_data 'abbrev wrong : Eq {N} z (s z)' 'wrong = rf' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if implicit_data | ./cedar 2>/dev/null; then exit 1; fi
 operator_patterns() {

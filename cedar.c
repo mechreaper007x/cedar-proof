@@ -1132,7 +1132,8 @@ static Id insert_uniform(Id x,Data *sort,unsigned *args,unsigned env) {
     if(!sort || is("{")) return x;
     MutualGroup *g=&groups[sort->group_id-1];
     while(*args<sort->nparam && g->implicit_param[*args]) {
-        if(g->complete) fail("supply implicit data argument in braces");
+        /* Published families wait for the next explicit operand. */
+        if(g->complete) break;
         if(env<sort->nparam) fail("uniform parameter out of scope");
         x=app(x,var(env-1-*args));
         ++*args;
@@ -1540,6 +1541,26 @@ static Id callback_domain_call(Id fn,Id *value,unsigned env) {
     return app(infer_call_level(fn,input,env),input);
 }
 #include "points.h"
+/* A published family's implicit uniform parameters can be read from
+   rigid positions in the type of the next explicit argument. Use the
+   original telescope so the missing variables retain their offsets. */
+static Id uniform_from_operand(Id fn,Id root,Data *s,unsigned *at,Id arg,unsigned env) {
+    MutualGroup *g=&groups[s->group_id-1];
+    unsigned first=*at,end=first;
+    while(end<s->nparam && g->implicit_param[end]) ++end;
+    if(end==first) return fn;
+    Id formal=binder_at(t[root].a,end);
+    Id actual=operand_type(arg,env);
+    if(!formal || !actual) reject_as("Unsolved","cannot infer uniform argument");
+    for(unsigned j=first;j<end;j++) {
+        Id candidate=rigid_candidate(t[formal].a,actual,end-1-j,0);
+        if(!candidate) reject_as("Unsolved","cannot infer uniform argument");
+        if(fn==root) fn=infer_call_level(fn,candidate,env);
+        fn=app(fn,candidate);
+    }
+    *at=end;
+    return fn;
+}
 static Id spine(unsigned env,unsigned d) {
     const char *start=surface && identifier() ? pos-strlen(tok) : NULL;
     bool paren=is("(");
@@ -1661,6 +1682,8 @@ static Id spine(unsigned env,unsigned d) {
         }
         pending_middle=surface && !paren && !written_implicit && args && args<FIELDS &&
             (f.k==GLOBAL || f.k==PARAM || f.k==SEALED) && middle_implicit[f.b]==args;
+        if(sort && !written_implicit && groups[sort->group_id-1].complete)
+            x=uniform_from_operand(x,root,sort,&args,arg,env);
         /* Only published sorts infer levels here. Recursive constructor
            signatures are closed separately by wrap_sort_levels_group. */
         if(surface && !args && !paren && x==root &&
@@ -1683,6 +1706,8 @@ static Id spine(unsigned env,unsigned d) {
         if(signature) x=silent_proofs(x,signature,&args);
         x=insert_uniform(x,sort,&args,env);
     }
+    if(sort && args<sort->nparam && groups[sort->group_id-1].implicit_param[args])
+        reject_as("Unsolved","missing uniform argument");
     if(!paren && t[root].k==CTOR && !data[t[root].b].ndim) {
         Data *rc=&data[t[root].b];
         if(args!=rc->fields) {
@@ -1806,6 +1831,19 @@ static Id operand_type(Id x,unsigned env) {
 }
 static Id operator_application(Id fn,Id left,Id right,unsigned env) {
     Term f=t[fn];
+    if(f.k==SORT && data[f.b].group_id) {
+        Data *s=&data[f.b];
+        MutualGroup *g=&groups[s->group_id-1];
+        unsigned at=0;
+        if(g->complete) fn=uniform_from_operand(fn,fn,s,&at,left,env);
+        else {
+            if(env<s->nparam) fail("uniform parameter out of scope");
+            while(at<s->nparam && g->implicit_param[at]) {
+                fn=app(fn,var(env-1-at));
+                ++at;
+            }
+        }
+    }
     if((f.k==GLOBAL || f.k==SEALED || f.k==PARAM) && leading_type[f.b]) {
         Id type=operand_type(left,env);
         if(!type) type=operand_type(right,env);

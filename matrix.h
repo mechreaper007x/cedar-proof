@@ -40,15 +40,23 @@ static int matrix_operator;
 
 /* Limit this path to independent argument types. A dependent
    telescope needs index equations or a motive that generalizes it. */
+static bool matrix_independent(Id type,unsigned n) {
+    /* An unknown scope bound can be a closed level application or
+       record. Ask the binder-aware traversal before rejecting it. */
+    if(!n || !t[type].bound) return true;
+    Id arguments[MATRIX_ARGS];
+    for(unsigned i=0;i<n;i++) arguments[i]=i;
+    return !scan_vars_set(type,0,arguments,n,0);
+}
 static bool matrix_signature(Id sig) {
     columns=0;
     for(;t[sig].k==PI;sig=t[sig].b) {
         if(columns==MATRIX_ARGS || implicit_pi(sig) || dom_sort(t[sig].a)!=DOM_TERM ||
-           t[t[sig].a].bound) return false;
+           !matrix_independent(t[sig].a,columns)) return false;
         ++columns;
     }
     matrix_result=sig;
-    return columns && !t[sig].bound;
+    return columns && matrix_independent(sig,columns);
 }
 
 static unsigned ctor_named(const char *key) {
