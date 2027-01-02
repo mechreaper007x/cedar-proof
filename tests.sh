@@ -140,6 +140,21 @@ for bad in 'bad (a , b , c) = a' 'bad (a , a) = a' 'bad (z , b) = b'; do
     if tuple_patterns 'bad : N × N → N' "$bad" | ./cedar --surface 2>/dev/null; then exit 1; fi
 done
 if tuple_patterns 'bad : N × N → N' 'bad (z , b) = b' 'bad (s n , b) = bad (s n , b)' | ./cedar --surface 2>/dev/null; then exit 1; fi
+dependent_matrix() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'data B : Type 0 where' '  yes : B' '  no : B' \
+        'abbrev T : B → Type 0' 'T yes = N' 'T no = B' \
+        'abbrev out : (b : B) → T b → N → T b' \
+        'out yes x z = x' 'out yes x (s k) = out yes (s x) k' "out no x k = $1" \
+        'abbrev self : (n : N) → N → Id N n n' 'self z z = refl' \
+        'self z (s k) = refl' 'self (s n) k = refl' \
+        'abbrev twice : N' 'twice = out yes z (s (s z))' \
+        'abbrev other : B' 'other = out no yes z' "${@:2}"
+}
+[[ $(dependent_matrix x | ./cedar --surface --nf twice) == 's (s z)' ]]
+[[ $(dependent_matrix x | ./cedar --surface --nf other) == 'yes' ]]
+if dependent_matrix z | ./cedar --surface 2>/dev/null; then exit 1; fi
+if dependent_matrix x 'bad : B' 'bad = out no z z' | ./cedar --surface 2>/dev/null; then exit 1; fi
 function_children() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'data Tree : Type 0 where' '  leaf : Tree' '  up : Tree → Tree' \

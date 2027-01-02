@@ -217,6 +217,11 @@ clauses/AVariableWhereAKeptPatternHasAConstructorWithAFieldThatIsTaken.antt no
 clauses/CostlyCallBeneathIndexEquations.antt no
 clauses/SiblingFieldRecursive.antt no
 hits/InfinitaryHypothesisBeneathCube.antt match
+clauses/ACallMayDifferAtAComponentThatTheHypothesisTakes.antt no
+clauses/CourseOfValuesTupleComponent.antt no
+clauses/CourseOfValuesTupleSubWrittenWhole.antt no
+clauses/TheCaseFormInATuplesComponentThatTheHypothesisTakes.antt no
+clauses/TupleConfirmSharing.antt no
 BASELINE
 # Require the axiom policy and conditional verdict together.
 for source in TheEscapedWordIsAName AnAxiomAtTwoLevels AnAxiomOnAnUnfoldingLineIsIdle \
@@ -353,4 +358,9 @@ clauses/ACallInATypeThatAMotiveAbstractsDoesNotDescend.antt
 clauses/InfinitaryRewrapped.antt
 clauses/NotStructural.antt
 clauses/WhereNotStructural.antt
+clauses/CourseOfValuesTupleSub.antt
+clauses/TheScrutineeInAComponentOfATupleBesideTheMatchedArgument.antt
+clauses/TheScrutineeInATupleThatWaitsInACallsArgument.antt
+clauses/TheScrutineeInATuplesComponentThatTheHypothesisTakes.antt
+clauses/TheScrutineeOfAnInnerElimInATuplesComponentThatTheHypothesisTakes.antt
 REJECTIONS

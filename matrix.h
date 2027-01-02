@@ -1,5 +1,5 @@
-/* Unindexed multi-column clauses. Patterns are stored separately from
-   the checked terms. A branch expands one column into constructor fields.
+/* Multi-column clauses. Patterns are stored separately from the
+   checked terms. A branch expands one column into constructor fields.
    Only a kernel-supplied induction hypothesis can implement a call. */
 enum { MATRIX_ARGS=32, MATRIX_ROWS=128, MATRIX_COLUMNS=192,
        MATRIX_PATTERNS=8192, MATRIX_DEPTH=40 };
@@ -36,13 +36,13 @@ static MatchRow mr[MATRIX_ROWS];
 static MatchState branches[MATRIX_DEPTH+1],*leaf;
 static unsigned num_patterns,num_rows,columns;
 static char bodies[LINE*8];
-static Id matrix_result;
+static Id matrix_result,matrix_domain[MATRIX_ARGS];
+static uint32_t matrix_dependencies[MATRIX_ARGS];
 static int matrix_operator;
 static unsigned matrix_start;
 static size_t matrix_indent;
 
-/* Limit this path to independent argument types. A dependent
-   telescope needs index equations or a motive that generalizes it. */
+/* Determine which arguments are fixed by a dependent telescope. */
 static bool matrix_independent(Id type,unsigned n) {
     /* An unknown scope bound can be a closed level application or
        record. Ask the binder-aware traversal before rejecting it. */
@@ -62,12 +62,19 @@ static bool matrix_signature(Id sig,unsigned base) {
     }
     columns=0;
     for(;t[sig].k==PI;sig=t[sig].b) {
-        if(columns==MATRIX_ARGS || implicit_pi(sig) || dom_sort(t[sig].a)!=DOM_TERM ||
-           !matrix_independent(t[sig].a,columns)) return false;
-        ++columns;
+        if(columns==MATRIX_ARGS || implicit_pi(sig) || dom_sort(t[sig].a)!=DOM_TERM) return false;
+        Id dom=t[sig].a;
+        uint32_t deps=0;
+        if(!matrix_independent(dom,columns)) for(unsigned i=0;i<columns;i++) {
+            Id db=columns-1-i;
+            if(scan_vars_set(dom,0,&db,1,0))
+                deps|=(UINT32_C(1)<<i)|matrix_dependencies[i];
+        }
+        matrix_domain[columns]=dom;
+        matrix_dependencies[columns++]=deps;
     }
     matrix_result=sig;
-    return columns && matrix_start+columns<DEPTH && matrix_independent(sig,columns);
+    return columns && matrix_start+columns<DEPTH;
 }
 
 static unsigned ctor_named(const char *key) {
@@ -423,8 +430,9 @@ static unsigned choose_column(const MatchState *st) {
 
 /* Reconstruct a refined pattern when it is passed back as a kept
    argument. A descent replaces exactly one occurrence with its field. */
-static Id column_value(const MatchState *st,unsigned col,unsigned env,
-                       unsigned replace,Id replacement) {
+static Id column_term(const MatchState *st,unsigned col,unsigned env,
+                      unsigned replace,Id replacement,const Id *assigned) {
+    if(assigned && assigned[col]) return assigned[col];
     if(col==replace) return replacement;
     MatchColumn c=st->col[col];
     if(!c.split) return var(env-1-c.slot);
@@ -433,7 +441,7 @@ static Id column_value(const MatchState *st,unsigned col,unsigned env,
         for(unsigned i=c.tuple;i;i--) {
             char label[16];
             snprintf(label,sizeof label,"%u",i-1);
-            Id value=column_value(st,c.first+i-1,env,replace,replacement);
+            Id value=column_term(st,c.first+i-1,env,replace,replacement,assigned);
             term=node(REC,node(FIELD,value,intern_label(label)),term);
         }
         return term;
@@ -448,7 +456,28 @@ static Id column_value(const MatchState *st,unsigned col,unsigned env,
         for(unsigned i=0;i<arity;i++) term=app(term,args[i]);
     }
     for(unsigned j=0;j<ctor->fields;j++)
-        term=app(term,column_value(st,c.first+j,env,replace,replacement));
+        term=app(term,column_term(st,c.first+j,env,replace,replacement,assigned));
+    return term;
+}
+static Id column_value(const MatchState *st,unsigned col,unsigned env,
+                       unsigned replace,Id replacement) {
+    return column_term(st,col,env,replace,replacement,NULL);
+}
+
+/* A signature component starts over [fixed prefix, earlier arguments].
+   Shift only its prefix into the new scope, then substitute the earlier
+   arguments with the current branch's reconstructed patterns. An
+   assigned slot overrides the pattern under the current motive. */
+static Id matrix_instance(const MatchState *st,Id type,unsigned width,unsigned env,
+                          const Id *assigned) {
+    if(env<matrix_start+width || width>MATRIX_ARGS) fail("invalid pattern scope");
+    if(matrix_independent(type,width))
+        return walk(type,0,false,env-matrix_start-width,0);
+    Id term=walk(type,width,false,env-matrix_start,0);
+    for(unsigned i=0;i<width;i++) {
+        Id argument=column_term(st,i,env,MATRIX_COLUMNS,0,assigned);
+        term=walk(term,width-1-i,true,argument,0);
+    }
     return term;
 }
 static bool same_pattern_term(Id x,Id y,unsigned d) {
@@ -602,7 +631,7 @@ static Id matrix_leaf(MatchState *st,unsigned env) {
     next();
     leaf=st;
     matrix_active=true;
-    Id goal=walk(matrix_result,0,false,n-(matrix_start+columns),0);
+    Id goal=matrix_instance(st,matrix_result,columns,n,NULL);
     Id body=surface_rhs(n,goal,0);
     matrix_active=false;
     leaf=NULL;
@@ -709,20 +738,31 @@ static Id matrix_tree(unsigned depth,unsigned env) {
     unsigned nl=chain ? collect_levels(chain,levels,FIELDS) : 0;
     if(nl!=sd->nlevel) fail("pattern level arity");
 
-    /* Keep previous refinements fixed. Each other unsplit argument
-       re-enters as a fresh parameter of the motive and may vary at
-       a recursive call. Independent domains need no permutation. */
+    /* Freeze all arguments needed by the subject or an earlier
+       refinement. The others re-enter the motive in telescope order. */
+    unsigned root_col=col;
+    while(root_col>=columns) root_col=st->col[root_col].parent;
+    uint32_t frozen=matrix_dependencies[root_col];
+    for(unsigned j=0;j<columns;j++)
+        if(st->col[j].split) frozen|=matrix_dependencies[j];
     unsigned gen[MATRIX_ARGS],ngen=0;
-    for(unsigned j=0;j<columns;j++) generalize_columns(st,j,col,gen,&ngen);
-    /* A column's domain lives just before its slot. Move it under
-       each new field and generalized binder, preserving the prefix. */
-    Id codomain=walk(matrix_result,0,false,env+ngen-(matrix_start+columns),0);
-    for(unsigned i=ngen;i;i--) {
-        unsigned from=st->col[gen[i-1]].slot;
-        Id dom=walk(surface_domain[from],0,false,env+i-1-from,0);
-        codomain=pi(dom,codomain);
+    for(unsigned j=0;j<columns;j++)
+        if(!(frozen&(UINT32_C(1)<<j))) generalize_columns(st,j,col,gen,&ngen);
+    if(env+1+ngen>=DEPTH) fail("motive binder limit");
+    Id assigned[MATRIX_COLUMNS]={0},domains[MATRIX_ARGS];
+    assigned[col]=var(0);
+    for(unsigned i=0;i<ngen;i++) {
+        unsigned j=gen[i],from=st->col[j].slot;
+        domains[i]=j<columns ?
+            matrix_instance(st,matrix_domain[j],j,env+i+1,assigned) :
+            walk(surface_domain[from],0,false,env+i+1-from,0);
+        assigned[col]=var(i+1);
+        for(unsigned k=0;k<=i;k++) assigned[gen[k]]=var(i-k);
     }
-    Id result=eliminator(root,goal_universe(codomain,env));
+    Id codomain=matrix_instance(st,matrix_result,columns,env+ngen+1,assigned);
+    for(unsigned i=ngen;i;i--) codomain=pi(domains[i-1],codomain);
+    Id instantiated=instantiate(codomain,var(env-1-slot));
+    Id result=eliminator(root,goal_universe(instantiated,env));
     if(nl) result=node(ELIM,subst_levels(t[result].a,sd->levelatom,levels,nl,0),t[result].b);
     Id ty=t[result].a;
     for(unsigned j=0;j<arity;j++) {
@@ -730,8 +770,12 @@ static Id matrix_tree(unsigned depth,unsigned env) {
         ty=instantiate(t[ty].b,args[j]);
     }
     MemoPlan *plan=&memo_plans[depth];
-    plan_paths(plan,st,col,g);
-    Id motive=node(LAM,0,walk(memo_type(plan,codomain),0,false,1,0));
+    /* Sharing a tuple of descendant results requires the same type
+       at every path. Retain plain induction for dependent motives. */
+    Id db=0;
+    if(scan_vars_set(codomain,0,&db,1,0)) plan->size=1;
+    else plan_paths(plan,st,col,g);
+    Id motive=node(LAM,0,memo_type(plan,codomain));
     result=app(result,motive);
     ty=instantiate(t[ty].b,motive);
 
@@ -782,7 +826,9 @@ static Id matrix_tree(unsigned depth,unsigned env) {
         for(unsigned i=0;i<ngen;i++) {
             unsigned j=gen[i];
             unsigned from=st->col[j].slot;
-            surface_domain[n]=walk(surface_domain[from],0,false,n-from,0);
+            surface_domain[n]=j<columns ?
+                matrix_instance(branch,matrix_domain[j],j,n,NULL) :
+                walk(surface_domain[from],0,false,n-from,0);
             branch->col[j].slot=n++;
         }
         Id method=matrix_tree(depth+1,n);
