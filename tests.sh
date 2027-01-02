@@ -313,6 +313,17 @@ annotated_callback() {
 rc=0
 annotated_callback Unit | ./cedar --surface 2>/dev/null || rc=$?
 [[ $rc == 1 ]]
+./cedar --surface <<'ANTT'
+data Bit : Type 0 where
+  on off : Bit
+abbrev run : {A B : Type 0} → (A → B) → A → B
+run f a = f a
+abbrev project : Bit × Bit → Bit
+project p = run (λ r. r.1) p
+data Box (A : Type 0) : Type 0 where
+  item : A → Box A
+  edge : (x : A) (i : 𝕀) → Box A [ i = 0 ↦ hcom 0 1 (item x) [ ] ]
+ANTT
 two_types() {
     printf '%s\n' 'data Bit : Type 0 where' '  on off : Bit' \
         'data Unit : Type 0 where' '  unit : Unit' \

@@ -1575,6 +1575,21 @@ static Id operand_type(Id x,unsigned env) {
     Term e=t[x];
     if(e.k==U) return node(U,level_shift(e.a,1),0);
     if(e.k==ASC) return e.a;
+    if(e.k==HCOM) return t[e.b].a;
+    if(e.k==PROJ) {
+        Id ty=operand_type(e.a,env);
+        if(!ty) return 0;
+        Id row=head(ty,0);
+        if(t[row].k==APP || t[row].k==RSORT || t[row].k==LAPPLY)
+            row=instantiate_record(row);
+        /* Each later field can refer to earlier projections. */
+        while(row && t[row].k==ROW && t[row].a) {
+            Term field=t[t[row].a];
+            if(field.b==e.b) return field.a;
+            row=instantiate(t[row].b,node(PROJ,e.a,field.b));
+        }
+        return 0;
+    }
     if(e.k==AT && t[e.b].k!=ENDS) {
         Id ty=operand_type(e.a,env);
         if(!ty) return 0;
@@ -1616,6 +1631,11 @@ static Id operand_type(Id x,unsigned env) {
     if(e.k==CTOR) {
         Data *owner=&data[t[data[e.b].owner].b];
         if(!owner->nlevel && !owner->nparam) return e.a;
+        /* A point constructor inside its own group still shares the
+           declaration's uniform slots. Lift across fields and tubes. */
+        if(!owner->nlevel && !data[e.b].ndim && owner->group_id &&
+           !groups[owner->group_id-1].complete && env>=owner->nparam)
+            return walk(e.a,0,false,env-owner->nparam,0);
     }
     return 0;
 }
