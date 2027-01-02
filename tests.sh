@@ -541,7 +541,10 @@ shared_products() {
 shared_products z | ./cedar --surface
 rc=0
 shared_failure=$(shared_products '(s z)' | ./cedar --surface --diagnostic-tsv 2>&1) || rc=$?
-[[ $rc == 1 && $shared_failure == *'TypeMismatch'* ]]
+[[ $rc == 1 && $shared_failure == *'TypeMismatch'* ]] || {
+    printf 'Unexpected result checking shared product mismatch %s\n' "$shared_failure" >&2
+    exit 1
+}
 surface_points() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'data V (A : Type 0) : N → Type 0 where' '  nil : V A z' \

@@ -1800,7 +1800,11 @@ static Id operand_type(Id x,unsigned env) {
     if(e.k==APP) {
         Id args[FIELDS],base,levels_arg;
         unsigned n=appl_args(x,args,FIELDS,&base,&levels_arg);
-        if(t[base].k==CTOR && data[t[data[t[base].b].owner].b].nparam) {
+        /* A boundary in the declaring group still has its uniform
+           parameters in scope. Do not synthesize replacements there. */
+        if(t[base].k==CTOR && !data[t[base].b].ndim &&
+           data[t[data[t[base].b].owner].b].nparam &&
+           groups[data[t[base].b].group_id-1].complete) {
             static unsigned nesting;
             if(nesting>=48) return 0;
             ++nesting;
