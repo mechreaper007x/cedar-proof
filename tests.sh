@@ -607,6 +607,26 @@ if indexed_splits 'k : (x : N) → Id N x x → N' 'k x refl = x' | ./cedar --su
 if indexed_splits 'bad : (n : N) → V N n → N' 'bad n nil = z' 'bad n (cons {m} a xs) = bad n xs' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if indexed_splits 'bad : (n : N) → V N n → N' 'bad n nil = z' 'bad n (cons {m} a xs) = bad z xs' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if indexed_splits 'bad : Id N measured z' 'bad = refl' | ./cedar --surface 2>/dev/null; then exit 1; fi
+nonempty_vectors() {
+    surface_points 'abbrev first : (n : N) → V N (s n) → N' \
+        'first n (cons x xs) = x' \
+        'abbrev tail : (n : N) → V N (s n) → V N n' 'tail n (cons x xs) = xs' \
+        'abbrev local : (n : N) → V N (s n) → V N n' \
+        'local n v = elim v [ cons _ xs ↦ xs ]' \
+        'abbrev again : {n : N} → V N (s n) → N' \
+        'again = elim [ cons x xs ↦ x ]' \
+        'abbrev answer : V N (s z)' 'answer = tail (s z) two' \
+        'abbrev answer2 : V N (s z)' 'answer2 = local (s z) two' \
+        'data Fin : N → Type 0 where' \
+        '  fz : {n : N} → Fin (s n)' '  fs : {n : N} → Fin n → Fin (s n)' \
+        'absurd : Fin z → N' 'absurd = elim [ ]' "$@"
+}
+for form in answer answer2; do
+    [[ $(nonempty_vectors | ./cedar --surface --nf "$form") == 'cons {n = z} z nil' ]]
+done
+if nonempty_vectors 'bad : Fin (s z) → N' 'bad = elim [ ]' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if nonempty_vectors 'bad : (n : N) → V N (s n) → N' 'bad n v = elim v [ nil ↦ z | cons x xs ↦ x ]' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if nonempty_vectors 'bad : (n : N) → V N (s n) → V N n' 'bad n (cons x xs) = nil' | ./cedar --surface 2>/dev/null; then exit 1; fi
 polymorphic_paths() {
     printf '%s\n' 'data Bit : Type 0 where' '  on off : Bit' \
         'infix 4 ◌≡◌' 'abbrev ◌≡◌ {l} : {A : Type l} → A → A → Type l' \

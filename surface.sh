@@ -196,6 +196,22 @@ hits/UniformSiblingsLeafCountsForTheOuterMatch.antt match
 clauses/CourseOfValuesSiblingNeutral.antt match
 clauses/CourseOfValuesSiblingSplit.antt match
 clauses/CourseOfValuesUnderCube.antt no
+clauses/ALocalElimOnTheValueOfARecursiveCall.antt no
+clauses/AMatchBesideAPathConstructorOfAnotherTypeOfTheBlock.antt no
+clauses/CourseOfValues.antt match
+clauses/ElimCaseUsesAHypothesisWhereAParameterAtAOneElementTypeNamesTheIndex.antt no
+clauses/ElimCaseUsesAHypothesisWhereAParameterOnlyNamesTheIndex.antt no
+clauses/ElimNamesAHypothesisAtTheSameIndexThatIsNoVariable.antt no
+clauses/FlatElimOnAMutualFamilyAtAnIndexThatIsNoConstructorForm.antt no
+clauses/HitIndexNoConflictTwin.antt match
+clauses/Map.antt match
+clauses/StuckIndexEquation.antt match
+core/MismatchTooLargeToPrintTwin.antt no
+core/Naturals.antt match
+hits/IndexedRecursivePathCaseAtAVariableIndex.antt no
+signatures/IndexedFamilies.antt match
+signatures/MutualData.antt match
+signatures/RoseAsAMutualFamily.antt match
 BASELINE
 # Require the axiom policy and conditional verdict together.
 for source in TheEscapedWordIsAName AnAxiomAtTwoLevels AnAxiomOnAnUnfoldingLineIsIdle \
@@ -313,4 +329,15 @@ hits/APathCaseUnderAnotherCubeWaitsForItsOwnBoundary.antt
 clauses/CourseOfValuesBeneathLaterCube.antt
 core/ABlankUnderCasesIsSplitOnceBesideAnOpenLet.antt
 core/ACaseInsideACaseGivesTheOtherSide.antt
+clauses/ALaterArgumentLiesOverTheMatchedValue.antt
+clauses/AReflexiveIndexEquationIsLeftStanding.antt
+clauses/AnElimReadsItsScrutineesTypeAndItsGoalUpToConversion.antt
+clauses/AnElimWhoseGoalMustFollowItsScrutinee.antt
+clauses/BlankOnlyTheCallsResolutionFills.antt
+clauses/KByAMatchOnRefl.antt
+clauses/UipByAMatchOnRefl.antt
+clauses/UipThroughAFamilyThatRepeatsItsParameter.antt
+core/AShortConstructorLeavesNoLaterImplicitFieldToABlank.antt
+core/AnEliminatorOfAnIndexedTypeIsNotInverted.antt
+core/MismatchTooLargeToPrint.antt
 REJECTIONS

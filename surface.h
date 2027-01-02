@@ -142,6 +142,8 @@ static Id abstract_slot(Id body,unsigned index) {
     return node(LAM,0,move_to_0(walk(body,index+1,false,1,0),index,0));
 }
 
+#include "inversion.h"
+
 /* Generalize distinct variable indices, preserving uniform arguments.
    Refuse an equation that would identify an index with a parameter
    (in particular Id A a a), and leave dependent prefixes for the
@@ -178,17 +180,29 @@ static Id indexed_motive(Id motive,Data *s,Id *params,Id *domains,
 
 /* Instantiate a motive at the indices of a constructor or recursive
    child. These are derived from its declaration, never from the RHS. */
-static Id branch_result(Id motive,Data *s,Id sort,Id value,unsigned extra,bool refine) {
+static Id branch_result(IndexView *view,Id motive,Data *s,Id sort,Id value,
+                        unsigned extra,bool refine) {
     if(!s->nindex) return instantiate(walk(t[motive].b,1,false,extra,0),value);
     Id args[2*FIELDS],root;
     unsigned n=appl_args(sort,args,2*FIELDS,&root,NULL);
     if(n!=s->nparam+s->nindex || t[root].k!=SORT || &data[t[root].b]!=s)
         fail("branch result arity");
-    if(refine) for(unsigned j=recursive_base;j<recursive_prefix;j++)
-        if(moving_index[j]) refined_value[j]=args[moving_index[j]-1];
+    if(refine) {
+        if(view->ctor) {
+            Id parts[MEMBER_LIMIT],ctor;
+            unsigned nf=appl_args(args[s->nparam],parts,MEMBER_LIMIT,&ctor,NULL);
+            if(ctor!=view->ctor) fail("constructor index mismatch");
+            for(unsigned j=recursive_base;j<recursive_prefix;j++) if(moving_index[j]) {
+                if(moving_index[j]>nf) fail("index field arity");
+                refined_value[j]=parts[moving_index[j]-1];
+            }
+        } else for(unsigned j=recursive_base;j<recursive_prefix;j++)
+            if(moving_index[j]) refined_value[j]=args[moving_index[j]-1];
+    }
     Id result=walk(motive,0,false,extra,0);
     for(unsigned i=s->nparam;i<n;i++) result=instantiate(t[result].b,args[i]);
-    return instantiate(t[result].b,value);
+    result=instantiate(t[result].b,value);
+    return view->ctor && refine ? head(result,0) : result;
 }
 
 /* A named hidden field may skip other hidden fields. Only consume
@@ -231,16 +245,26 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
     surface_domain[prefix]=sort;
     unsigned level=goal_universe(t[type].b,prefix+1);
     surface_domain[prefix]=0;
-    Id motive=indexed_motive(node(LAM,0,t[type].b),s,params,domains,base,prefix);
+    IndexView view={0};
+    Id motive;
+    if(s->nindex==1 && plain_index(params[s->nparam])) {
+        Id subject=0;
+        if(scan_vars_set(t[type].b,0,&subject,1,0)) fail("dependent constructor inversion");
+        Id goal=instantiate(t[type].b,0);
+        motive=constructor_motive(&view,s,params,goal,level,prefix,base,true);
+    } else motive=indexed_motive(node(LAM,0,t[type].b),s,params,domains,base,prefix);
     unsigned levels[FIELDS];
     unsigned nl=chain ? collect_levels(chain,levels,FIELDS) : 0;
     if(nl!=s->nlevel) fail("pattern level arity");
     Id methods[CASES]={0};
+    unsigned needed=0;
     for(unsigned j=0;j<g->nctors;j++) {
-        if(g->ctor_owner[j]!=s->sort_pos)
+        if(g->ctor_owner[j]!=s->sort_pos || view.excluded[j])
             methods[j]=unit_method(&data[g->ctors[j]],g);
+        else ++needed;
     }
-    for(unsigned row=0;row<s->cases;row++) {
+    if(!needed) fail("all cases impossible");
+    for(unsigned row=0;row<needed;row++) {
         if(row) {
             unsigned scope=module_depth;
             if(!read_line() || scope!=module_depth || strspn(buf," ")!=indent)
@@ -280,9 +304,10 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
         unsigned ci=0;
         while(ci<g->nctors && strcmp(names[g->ctors[ci]],key)) ++ci;
         if(ci==g->nctors || g->ctor_owner[ci]!=s->sort_pos) fail("wrong constructor in clause");
+        if(view.excluded[ci]) fail("impossible constructor clause");
         if(methods[ci]) fail("duplicate constructor clause");
         Data *c=&data[g->ctors[ci]];
-        unsigned n=prefix,slots[FIELDS];
+        unsigned n=prefix,slots[FIELDS],explicit_fields=0;
         Id values[FIELDS],actual[FIELDS];
         for(unsigned f=0;f<c->fields;f++) {
             if(n+2>DEPTH) fail("pattern depth limit");
@@ -292,7 +317,8 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
                     need("}");
                 } else local[n][0]=0;
             } else {
-                if(infix_ctor>=0 && f==1) need(surface_fixities[infix_ctor].token);
+                if(infix_ctor>=0 && explicit_fields==1) need(surface_fixities[infix_ctor].token);
+                ++explicit_fields;
                 pattern_variable(n);
             }
             slots[f]=n;
@@ -308,11 +334,11 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
                 unsigned owner=0;
                 if(rec_field_group(c->domain[f],g,NULL,&owner)!=1)
                     fail("unsupported recursive field");
-                recursive_slot[n]=owner==s->sort_pos;
+                recursive_slot[n]=owner==s->sort_pos && !view.ctor;
                 local[++n][0]=0;
                 Id child=walk(surface_domain[n-1],0,false,1,0);
                 surface_domain[n]=owner==s->sort_pos ?
-                    branch_result(motive,s,child,var(0),n-prefix,false) : prim_unit(level);
+                    branch_result(&view,motive,s,child,var(0),n-prefix,false) : prim_unit(level);
                 recursive_slot[n]=false;
             }
             ++n;
@@ -347,7 +373,7 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
             target=nl ? subst_levels(c->result,s->levelatom,levels,nl,0) : c->result;
             target=subst_params_fields(target,c->fields,actual,s->nparam,values);
         }
-        Id rest=branch_result(motive,s,target,value,n-prefix,true);
+        Id rest=branch_result(&view,motive,s,target,value,n-prefix,true);
         while(!is("=")) {
             if(n>=DEPTH) fail("clause depth limit");
             if(t[rest].k!=PI || dom_sort(t[rest].a)!=DOM_TERM)

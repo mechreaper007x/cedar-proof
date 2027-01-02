@@ -213,6 +213,7 @@ static Id surface_rhs(unsigned env,Id goal,unsigned d) {
     unsigned levels[FIELDS],nl=chain ? collect_levels(chain,levels,FIELDS) : 0;
     if(nl!=s->nlevel) fail("scrutinee level arity");
     Id motives[MAX_GROUP_SORTS]={0};
+    IndexView view={0};
     bool written=take("as"),fixed=false;
     unsigned nm=0;
     if(written) {
@@ -222,7 +223,14 @@ static Id surface_rhs(unsigned env,Id goal,unsigned d) {
         } while(!is("["));
         if(nm!=1 && nm!=g->nsorts) fail("wrong number of motives");
     } else {
-        if(s->nindex && !(lambda && env>outer+1)) {
+        if(s->nindex==1 && plain_index(params[uniform])) {
+            fixed=true;
+            if(lambda) {
+                Id db=0;
+                if(scan_vars_set(goal,0,&db,1,0)) fail("dependent constructor inversion");
+            }
+            motives[0]=constructor_motive(&view,s,params,goal,level,env,0,false);
+        } else if(s->nindex && !(lambda && env>outer+1)) {
             if(!field_indices(g,s->sort_pos)) fail("index requires an equation");
             fixed=true;
             motives[0]=constant_motive(goal,s->nindex);
@@ -276,7 +284,8 @@ static Id surface_rhs(unsigned env,Id goal,unsigned d) {
         if(reenters) ++case_reentered[slot];
     }
     for(unsigned ci=0;ci<g->nctors;ci++) {
-        if(!cases[ci] && (all || g->ctor_owner[ci]==s->sort_pos))
+        if(view.excluded[ci] && cases[ci]) fail("impossible constructor case");
+        if(!cases[ci] && !view.excluded[ci] && (all || g->ctor_owner[ci]==s->sort_pos))
             reject_as("MissingCases","missing constructor case");
         if(t[ty].k!=PI) fail("missing method type");
         Id method=flat_method(t[ty].a,g,ci,cases[ci],env,s->sort_pos,all,fixed,d);
