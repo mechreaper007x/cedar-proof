@@ -208,6 +208,15 @@ indexed_matrix() {
 [[ $(indexed_matrix '' | ./cedar --surface --nf out) == 's (s z)' ]]
 indexed_matrix '{n = m}' | ./cedar --surface
 if indexed_matrix '{n = s m}' | ./cedar --surface 2>/dev/null; then exit 1; fi
+flat_after_prefix() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'abbrev total : N → N → N' 'total a z = a' "total a (s b) = total (s a) $1" \
+        'abbrev pick : N → N → N → N' 'pick z z = λ a. a' \
+        'pick z (s n) = λ a. n' 'pick (s n) b = λ a. n' \
+        'abbrev out : N' 'out = pick z z (total z (s (s z)))'
+}
+[[ $(flat_after_prefix b | ./cedar --surface --nf out) == 's (s z)' ]]
+if flat_after_prefix '(s b)' | ./cedar --surface 2>/dev/null; then exit 1; fi
 mutual_functions() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'abbrev mutual' '  f : N → N → N' '  f a z = a' \

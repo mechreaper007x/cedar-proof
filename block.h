@@ -43,7 +43,7 @@ static void member_signature(BlockMember *m) {
     strcpy(matrix_function,m->name);
     need(matrix_function);
     m->first=num_rows;
-    read_matrix();
+    read_matrix(false);
     m->end=num_rows;
 }
 
@@ -227,7 +227,7 @@ static void compile_block(MutualGroup *g) {
     MemoPlan *plan=&memo_plans[0];
     block_plan(plan,g);
     Id motives[MAX_GROUP_SORTS],elims[MAX_GROUP_SORTS],ty=0;
-    unsigned level=0;
+    unsigned level=level_const(0);
     for(unsigned sp=0;sp<g->nsorts;sp++) {
         Id sort=globals[g->sorts[sp]],row=node(ROW,0,0);
         if(data[g->sorts[sp]].nindex || data[g->sorts[sp]].nlevel)

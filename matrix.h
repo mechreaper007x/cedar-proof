@@ -228,7 +228,7 @@ static void start_patterns(void) {
     num_rows=0;
     used_bytes=0;
 }
-static void read_matrix(void) {
+static void read_matrix(bool partial) {
     unsigned begin=num_rows;
     do {
         if(num_rows==MATRIX_ROWS) fail("clause limit");
@@ -241,6 +241,13 @@ static void read_matrix(void) {
         row->used=false;
         row->line=line;
         for(unsigned j=0;j<columns;j++) {
+            /* Remaining arrows can be implemented by the RHS itself.
+               Keep that whole telescope as the motive's result. */
+            if(partial && num_rows==begin+1 && j && is("=")) {
+                matrix_result=matrix_binder[j];
+                columns=j;
+                break;
+            }
             if(matrix_operator>=0 && j==1) need(surface_fixities[matrix_operator].token);
             Id binder=matrix_binder[j];
             if(omitted_pattern(binder)) row->patterns[j]=new_pattern("_");
@@ -1079,10 +1086,21 @@ static Id matrix_clause(Id signature,unsigned base,const char *function,size_t i
     matrix_operator=!indent && surface_infix_lhs ? surface_fixity_for_name(function) : -1;
     matrix_hidden=false;
     int first=matrix_line(buf),second=matrix_line(pending);
-    if(first<0 || (second<0 && first!=MATRIX_PATTERNS) || (first<2 && second<2)) return 0;
+    if(first<0 || (first<2 && second<1)) return 0;
     if(!matrix_signature(signature,base) || (matrix_operator>=0 && columns!=2)) return 0;
+    if(first<2 && second<2) {
+        /* A deeper pattern can arrive after two flat clauses. Also
+           a flat split after another argument can recurse with a
+           changed prefix, so it needs the generalizing compiler. */
+        bool general=false;
+        for(unsigned i=0;i<columns;i++) {
+            MutualGroup *g=pattern_group(matrix_domain[i]);
+            if(g && g->nsorts==1 && is_plain_group(g) && (i || g->nctors>2)) general=true;
+        }
+        if(!general || matrix_operator>=0 || !first) return 0;
+    }
     start_patterns();
-    read_matrix();
+    read_matrix(true);
     preferred_column=recursion_column();
     MatchState *st=&branches[0];
     memset(st,0,sizeof *st);
