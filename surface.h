@@ -270,10 +270,15 @@ static Id specialize_result(Id body,Id expected,unsigned env) {
             Data *c=&data[t[ctor].b], *sort=&data[t[c->owner].b];
             if(c->ndim && count==c->fields && sort->nparam) {
                 Id params[FIELDS],target=expected;
-                unsigned arity=sort->nparam+sort->nindex;
-                for(unsigned i=arity;i;i--) {
+                unsigned np=sort->nparam;
+                if(np>FIELDS) return body;
+                for(unsigned i=sort->nindex;i;i--) {
                     if(t[target].k!=APP) return body;
-                    if(i<=sort->nparam) params[i-1]=t[target].b;
+                    target=t[target].a;
+                }
+                for(unsigned i=np;i;i--) {
+                    if(t[target].k!=APP) return body;
+                    params[i-1]=t[target].b;
                     target=t[target].a;
                 }
                 if(t[target].k==LAPPLY) {
@@ -281,7 +286,7 @@ static Id specialize_result(Id body,Id expected,unsigned env) {
                     target=t[target].a;
                 }
                 if(target!=c->owner) return body;
-                for(unsigned i=0;i<sort->nparam;i++) head=app(head,params[i]);
+                for(unsigned i=0;i<np;i++) head=app(head,params[i]);
                 while(count) head=app(head,fields[--count]);
                 return head;
             }

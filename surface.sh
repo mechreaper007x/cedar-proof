@@ -149,6 +149,7 @@ signatures/ConstructorFieldIsALineTwin.antt no
 hits/ATubeDeadInOneBranchOfADisjunction.antt no
 hits/DeadTubeInEveryBranchOfADisjunction.antt no
 hits/GlobularTorus.antt match
+hits/MutualCompositeFace.antt match
 hits/InfinitaryFace.antt match
 opaque/ANameThatUnfoldsEverywhereIsIdleOnALine.antt no
 opaque/ANormalFormUnfoldsWhatIsAbstract.antt match
