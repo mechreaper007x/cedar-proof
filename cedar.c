@@ -12,7 +12,7 @@ static bool module_hidden[FIELDS];
 static Id module_types[FIELDS];
 static bool surface;
 static unsigned recursive_slots,recursive_prefix,recursive_base,recursive_left;
-static Id recursive_line_orig;
+static Id recursive_line_orig,matrix_line_orig;
 /* The original signature fixes hidden arguments captured by a split. */
 static Id clause_pi[DEPTH];
 static const char *recursive_name;
@@ -1839,6 +1839,9 @@ static Id spine(unsigned env,unsigned d) {
             }
         }
         if(domain && t[head(domain,d+1)].k==PATH) x=node(AT,x,arg);
+        else if(!pair && !paren && (recursive_line_orig || matrix_line_orig) &&
+                t[x].k==LAM && (t[x].a&3u)!=DOM_PROOF)
+            x=instantiate(t[x].b,arg);
         else x=pair ? pair : app(x,arg);
         args++;
         if(signature) x=silent_proofs(x,signature,&args);

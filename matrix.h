@@ -39,7 +39,7 @@ static MatchRow mr[MATRIX_ROWS];
 static MatchState branches[MATRIX_DEPTH+1],*leaf;
 static unsigned num_patterns,num_rows,columns;
 static char bodies[LINE*8];
-static Id matrix_result,matrix_line_orig,matrix_domain[MATRIX_ARGS],matrix_binder[MATRIX_ARGS];
+static Id matrix_result,matrix_domain[MATRIX_ARGS],matrix_binder[MATRIX_ARGS];
 static bool matrix_hidden;
 static uint32_t matrix_dependencies[MATRIX_ARGS];
 static int matrix_operator;
