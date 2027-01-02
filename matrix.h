@@ -14,6 +14,8 @@ typedef struct {
 } MatchRow;
 typedef struct {
     unsigned slot,parent,first,ctor,tuple;
+    Id refined;
+    unsigned scope;
     bool split,fixed;
 } MatchColumn;
 typedef struct {
@@ -25,6 +27,7 @@ static MemoPlan memo_plans[MATRIX_DEPTH];
 typedef struct {
     MemoPlan *plan;
     unsigned column,child,slot,ngen,gen[MATRIX_ARGS];
+    unsigned moving[MATRIX_ARGS];
 } MatchHyp;
 typedef struct {
     MatchColumn col[MATRIX_COLUMNS];
@@ -56,6 +59,14 @@ static bool matrix_independent(Id type,unsigned n) {
 static bool matrix_signature(Id sig,unsigned base) {
     /* Module variables, enclosing locals, and omitted leading implicits
        are fixed. Dependence on these is allowed throughout the tree. */
+    /* Omitted index variables may have to move with the subject.
+       Retain them as columns, including those preceding the first
+       visible argument, if a family in this telescope has indices. */
+    if(matrix_operator<0) for(Id p=sig;t[p].k==PI;p=t[p].b) {
+        Id x=t[p].a;
+        while(t[x].k==APP || t[x].k==LAPPLY) x=t[x].a;
+        if(t[x].k==SORT && data[t[x].b].nindex) matrix_hidden=true;
+    }
     matrix_start=base;
     while(t[sig].k==PI && (matrix_start<module_arity || (!matrix_hidden && implicit_pi(sig)))) {
         if(matrix_start>=DEPTH || dom_sort(t[sig].a)!=DOM_TERM) return false;
@@ -383,30 +394,34 @@ static unsigned memo_descendant(const MatchState *st,const MatchHyp *h,unsigned 
 /* Find a column whose recursive field is passed by every call.
    This affects split order only. Hypothesis lookup at the leaf
    still compares every kept argument and checks structural descent. */
-static bool direct_child(unsigned p,const char *key) {
+static bool named_descendant(unsigned p,const char *key) {
     if(!mp[p].ctor) return false;
     unsigned ref=ctor_named(mp[p].name);
     if(!ref) return false;
     Data *c=&data[ref-1];
     MutualGroup *g=&groups[c->group_id-1];
     unsigned child=mp[p].child;
-    for(unsigned j=0;j<c->fields && child;j++,child=mp[child].next)
-        if(!mp[child].ctor && strcmp(key,"_") && !strcmp(key,mp[child].name) &&
-           rec_field_group(c->domain[j],g,NULL,NULL)==1) return true;
+    for(unsigned j=0;j<c->fields && child;j++,child=mp[child].next) {
+        if(rec_field_group(c->domain[j],g,NULL,NULL)!=1) continue;
+        if(mp[child].ctor) {
+            if(named_descendant(child,key)) return true;
+        } else if(strcmp(key,"_") && !strcmp(key,mp[child].name)) return true;
+    }
     return false;
 }
 static unsigned preferred_column;
+static bool recursive_matrix;
 static unsigned recursion_column(void) {
+    recursive_matrix=false;
     if(columns<2 || matrix_operator>=0) return MATRIX_COLUMNS;
     uint32_t possible=UINT32_MAX;
-    bool call=false;
     for(unsigned i=0;i<num_rows;i++) {
         strcpy(buf,bodies+mr[i].offset);
         pos=buf;
         next();
         while(tok[0]) {
             if(!is(matrix_function)) { next(); continue; }
-            call=true;
+            recursive_matrix=true;
             char *saved=pos;
             next();
             for(unsigned j=0;j<columns;j++) {
@@ -424,7 +439,7 @@ static unsigned recursion_column(void) {
                     }
                     continue;
                 }
-                if(!(possible&bit) || !direct_child(mr[i].patterns[j],tok))
+                if(!(possible&bit) || !named_descendant(mr[i].patterns[j],tok))
                     possible&=~bit;
                 if(take("(")) {
                     unsigned depth=1;
@@ -439,7 +454,7 @@ static unsigned recursion_column(void) {
             next();
         }
     }
-    if(call) for(unsigned i=0;i<columns;i++)
+    if(recursive_matrix) for(unsigned i=0;i<columns;i++)
         if(possible&(UINT32_C(1)<<i)) return i;
     return MATRIX_COLUMNS;
 }
@@ -489,6 +504,10 @@ static Id column_term(const MatchState *st,unsigned col,unsigned env,
     if(assigned && assigned[col]) return assigned[col];
     if(col==replace) return replacement;
     MatchColumn c=st->col[col];
+    if(c.refined) {
+        if(env<c.scope) fail("index refinement outside its branch");
+        return walk(c.refined,0,false,env-c.scope,0);
+    }
     if(!c.split) return var(env-1-c.slot);
     if(c.tuple) {
         Id term=node(REC,0,0);
@@ -516,6 +535,15 @@ static Id column_term(const MatchState *st,unsigned col,unsigned env,
 static Id column_value(const MatchState *st,unsigned col,unsigned env,
                        unsigned replace,Id replacement) {
     return column_term(st,col,env,replace,replacement,NULL);
+}
+
+static Id matrix_refinement(unsigned slot,unsigned env) {
+    for(unsigned j=0;j<leaf->nc;j++) {
+        MatchColumn c=leaf->col[j];
+        if(c.slot==slot && c.refined)
+            return column_value(leaf,j,env,MATRIX_COLUMNS,0);
+    }
+    return 0;
 }
 
 /* A signature component starts over [fixed prefix, earlier arguments].
@@ -591,10 +619,13 @@ static Id at_column(const MatchState *st,const Id *args,unsigned col) {
    separate motive arguments. Otherwise an inner recursion could use
    an outer hypothesis still closed over the original field's value. */
 static unsigned sibling_fields(MatchColumn c) {
-    if(!c.split || c.tuple) return 0;
+    /* A single common recursion axis already binds all the other
+       columns at its root. Extra binders would change the stuck
+       eliminators on only one side of a higher constructor's face. */
+    if(!recursive_matrix || preferred_column<columns || !c.split || c.tuple) return 0;
     Data *ctor=&data[c.ctor];
     MutualGroup *g=&groups[ctor->group_id-1];
-    if(ctor->ndim || data[t[ctor->owner].b].nindex) return 0;
+    if(!is_plain_group(g) || data[t[ctor->owner].b].nindex) return 0;
     for(unsigned i=0;i<ctor->fields;i++)
         if(rec_field_group(ctor->domain[i],g,NULL,NULL) ||
            !matrix_independent(ctor->domain[i],i)) return 0;
@@ -644,8 +675,23 @@ static Id matrix_recursive(const Id *args,unsigned arity,unsigned env) {
                 replacement=actual;
             }
             bool ok=true;
+            Id indices[2*FIELDS],root;
+            unsigned nindices=0;
             for(unsigned j=0;j<arity;j++) {
-                if(!matches_kept(leaf,h,j,args[j],replacement,env)) { ok=false; break; }
+                if(h->moving[j]) {
+                    /* A child of Vec A (s n) has index n. An
+                       explicitly supplied index must name that n,
+                       even though the IH takes no index argument. */
+                    if(!nindices) {
+                        unsigned slot=leaf->col[h->child].slot;
+                        Id child_ty=walk(surface_domain[slot],0,false,env-slot,0);
+                        for(unsigned k=0;k<width;k++) child_ty=instantiate(t[child_ty].b,inputs[k]);
+                        nindices=appl_args(child_ty,indices,2*FIELDS,&root,NULL);
+                    }
+                    if(h->moving[j]>nindices ||
+                       !same_pattern_term(indices[h->moving[j]-1],args[j],0)) ok=false;
+                } else if(!matches_kept(leaf,h,j,args[j],replacement,env)) ok=false;
+                if(!ok) break;
             }
             if(!ok) continue;
             Id call=var(env-1-h->slot);
@@ -812,7 +858,7 @@ static Id tuple_tree(unsigned depth,unsigned env,unsigned col,Id row) {
 static void generalize_columns(MatchState *st,unsigned col,unsigned subject,
                                unsigned *gen,unsigned *n) {
     MatchColumn c=st->col[col];
-    if(col==subject || c.fixed) return;
+    if(col==subject || c.fixed || c.refined) return;
     unsigned fields=c.tuple ? c.tuple : sibling_fields(c);
     if(fields) {
         for(unsigned i=0;i<fields;i++)
@@ -823,6 +869,45 @@ static void generalize_columns(MatchState *st,unsigned col,unsigned subject,
     }
 }
 
+/* Abstract only distinct variable indices outside the parameters.
+   The map records one-based positions in the family's full spine.
+   A repeated variable would need an equation, not two abstractions. */
+static void matrix_indices(const MatchState *st,Data *s,const Id *args,unsigned env,
+                           unsigned *moving) {
+    for(unsigned k=s->nparam;k<s->nparam+s->nindex;k++) {
+        Id x=args[k],db=t[x].a;
+        if(t[x].k!=VAR || db>=env) fail("index requires an equation");
+        unsigned col=0;
+        while(col<columns && st->col[col].slot!=env-1-db) ++col;
+        if(col==columns || st->col[col].split || st->col[col].refined)
+            fail("fixed index requires an equation");
+        if(moving[col]) reject_as("IndexEquationNotSolved","repeated index variable");
+        for(unsigned j=0;j<s->nparam;j++)
+            if(scan_vars_set(args[j],0,&db,1,0))
+                reject_as("IndexEquationNotSolved","index occurs in a parameter");
+        moving[col]=k+1;
+    }
+}
+
+/* Recover the result indices from the declared constructor, with
+   its parameters and fields in the scope of this particular method. */
+static void refine_columns(MatchState *branch,unsigned col,Data *s,Data *c,
+                           const Id *args,unsigned *levels,unsigned env,
+                           unsigned n,const unsigned *moving) {
+    Id params[FIELDS],fields[FIELDS],target[2*FIELDS],root;
+    for(unsigned j=0;j<s->nparam;j++) params[j]=walk(args[j],0,false,n-env,0);
+    for(unsigned j=0;j<c->fields;j++) fields[j]=var(n-1-branch->col[branch->col[col].first+j].slot);
+    Id ty=c->result;
+    if(s->nlevel) ty=subst_levels(ty,s->levelatom,levels,s->nlevel,0);
+    ty=subst_params_fields(ty,c->fields,params,s->nparam,fields);
+    unsigned arity=appl_args(ty,target,2*FIELDS,&root,NULL);
+    if(arity!=s->nparam+s->nindex || root!=c->owner) fail("wrong constructor result");
+    for(unsigned j=0;j<columns;j++) if(moving[j]) {
+        MatchColumn *x=&branch->col[j];
+        x->refined=target[moving[j]-1];
+        x->scope=n;
+    }
+}
 static Id matrix_tree(unsigned depth,unsigned env) {
     step(depth);
     MatchState *st=&branches[depth];
@@ -833,11 +918,15 @@ static Id matrix_tree(unsigned depth,unsigned env) {
     Id sort=head(walk(surface_domain[slot],0,false,env-slot,0),0);
     if(t[sort].k==ROW) return tuple_tree(depth,env,col,sort);
     MutualGroup *g=pattern_group(sort);
-    if(!g || g->nsorts!=1 || !g->nctors) fail("unsupported pattern family");
+    if(!g) reject_as("ExpectedDataType","expected data type");
+    if(g->nsorts!=1 || !g->nctors) fail("unsupported pattern family");
     Id args[2*FIELDS],root,chain;
     unsigned arity=appl_args(sort,args,2*FIELDS,&root,&chain);
     Data *sd=&data[t[root].b];
-    if(sd->nindex || arity!=sd->nparam) fail("unsupported indexed split");
+    if(arity!=sd->nparam+sd->nindex || st->col[col].refined)
+        fail("unsupported indexed split");
+    unsigned moving[MATRIX_ARGS]={0};
+    matrix_indices(st,sd,args,env,moving);
     unsigned levels[FIELDS];
     unsigned nl=chain ? collect_levels(chain,levels,FIELDS) : 0;
     if(nl!=sd->nlevel) fail("pattern level arity");
@@ -869,7 +958,7 @@ static Id matrix_tree(unsigned depth,unsigned env) {
     Id result=eliminator(root,goal_universe(instantiated,env));
     if(nl) result=node(ELIM,subst_levels(t[result].a,sd->levelatom,levels,nl,0),t[result].b);
     Id ty=t[result].a;
-    for(unsigned j=0;j<arity;j++) {
+    for(unsigned j=0;j<sd->nparam;j++) {
         result=app(result,args[j]);
         ty=instantiate(t[ty].b,args[j]);
     }
@@ -877,9 +966,11 @@ static Id matrix_tree(unsigned depth,unsigned env) {
     /* Sharing a tuple of descendant results requires the same type
        at every path. Retain plain induction for dependent motives. */
     Id db=0;
-    if(scan_vars_set(codomain,0,&db,1,0)) plan->size=1;
+    if(sd->nindex || scan_vars_set(codomain,0,&db,1,0)) plan->size=1;
     else plan_paths(plan,st,col,g);
     Id motive=node(LAM,0,memo_type(plan,codomain));
+    for(unsigned j=arity;j>sd->nparam;j--)
+        motive=abstract_slot(motive,t[args[j-1]].a);
     result=app(result,motive);
     ty=instantiate(t[ty].b,motive);
 
@@ -920,11 +1011,13 @@ static Id matrix_tree(unsigned depth,unsigned env) {
                     h->slot=n;
                     h->ngen=ngen;
                     memcpy(h->gen,gen,ngen*sizeof *gen);
+                    memcpy(h->moving,moving,sizeof moving);
                 }
                 surface_domain[n++]=t[method_type].a;
                 method_type=t[method_type].b;
             }
         }
+        if(sd->nindex) refine_columns(branch,col,sd,c,args,levels,env,n,moving);
         unsigned after_fields=n;
         if(n+ngen>=DEPTH) fail("generalized binder limit");
         for(unsigned i=0;i<ngen;i++) {
@@ -947,6 +1040,7 @@ static Id matrix_tree(unsigned depth,unsigned env) {
         result=app(result,method);
         ty=instantiate(t[ty].b,method);
     }
+    for(unsigned j=sd->nparam;j<arity;j++) result=app(result,args[j]);
     result=app(result,var(env-1-slot));
     if(plan->size>1) result=node(PROJ,result,plan->label[0]);
     for(unsigned i=0;i<ngen;i++) result=app(result,var(env-1-st->col[gen[i]].slot));

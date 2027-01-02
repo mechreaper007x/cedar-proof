@@ -60,6 +60,7 @@ static unsigned surface_fixity_count;
 static bool surface_infix_lhs,matrix_active;
 static Name matrix_function;
 static Id matrix_call(unsigned env,unsigned d);
+static Id matrix_refinement(unsigned slot,unsigned env);
 static Id matrix_infix(Id a,Id b,unsigned env);
 /* Only the written signature is needed while parsing its clauses.
    Keep binder visibility outside the kernel's term representation. */
@@ -975,6 +976,10 @@ static Id simple(unsigned env,unsigned d) {
             if(!skip) {
                 if(case_blocked[i-1])
                     fail_at("ScrutineeInCase",__func__,line,checking,"scrutinee used in case");
+                if(matrix_active) {
+                    Id value=matrix_refinement(i-1,env);
+                    if(value) return value;
+                }
                 if(i<=recursive_prefix && moving_index[i-1]) {
                     if(env<recursive_slots) fail("refinement outside its branch");
                     return walk(refined_value[i-1],0,false,env-recursive_slots,0);

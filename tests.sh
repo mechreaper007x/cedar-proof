@@ -185,6 +185,29 @@ hidden_matrix() {
 for bad in 'go {bad = n} v m' 'go {n = z} v m' 'go v (s m)'; do
     if hidden_matrix "$bad" | ./cedar --surface 2>/dev/null; then exit 1; fi
 done
+# The common decreasing argument must have a data type before the
+# earlier flag has been inspected, even for a two-level descent.
+if printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+    'data B : Type 0 where' '  yes : B' '  no : B' \
+    'abbrev D : B → Type 0' 'D yes = N' 'D no = N' \
+    'bad : (b : B) → D b → N' 'bad yes z = z' 'bad yes (s z) = z' \
+    'bad yes (s (s n)) = bad yes n' 'bad no z = z' \
+    'bad no (s z) = z' 'bad no (s (s n)) = bad no n' | ./cedar --surface 2>/dev/null; then exit 1; fi
+indexed_matrix() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'data V (A : Type 0) : N → Type 0 where' '  nil : V A z' \
+        '  cons : {n : N} → A → V A n → V A (s n)' \
+        'abbrev measure : {A : Type 0} → {n : N} → V A n → N → N' \
+        'measure nil z = z' 'measure nil (s k) = s k' \
+        "measure (cons {n = m} x xs) k = s (measure $1 xs k)" \
+        'abbrev size : (n : N) → V N n → N → N' \
+        'size n nil z = n' 'size n nil (s k) = n' 'size n (cons x xs) k = n' \
+        'abbrev one : V N (s z)' 'one = cons z nil' \
+        'abbrev out : N' 'out = measure one (size (s z) one z)'
+}
+[[ $(indexed_matrix '' | ./cedar --surface --nf out) == 's (s z)' ]]
+indexed_matrix '{n = m}' | ./cedar --surface
+if indexed_matrix '{n = s m}' | ./cedar --surface 2>/dev/null; then exit 1; fi
 function_children() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'data Tree : Type 0 where' '  leaf : Tree' '  up : Tree → Tree' \
