@@ -496,7 +496,7 @@ static bool datatype(void) {
             bool named=false;
             Name group[DEPTH];
             unsigned m=0;
-            if(is("(")) {
+            if(is("(") && !(surface && named_component(false))) {
                 next();
                 char *probe=pos;
                 Name probeTok;
@@ -527,7 +527,23 @@ static bool datatype(void) {
                 const char *after=pos;
                 while(*after==' ') ++after;
                 if(!strncmp(after,"where",5) && !after[5+strspn(after+5," ")]) parse_error("sort requires a universe");
-                Id type=spine(env,0);
+                Id type;
+                if(surface && named_component(false)) {
+                    Id saved_dom[DEPTH];
+                    for(unsigned j=0;j<env;j++) { saved_dom[j]=surface_domain[j]; surface_domain[j]=ctx[j]; }
+                    Name binder;
+                    type=component(env,0,binder);
+                    type=product(env,0,type,binder);
+                    for(unsigned j=0;j<env;j++) surface_domain[j]=saved_dom[j];
+                } else {
+                    type=spine(env,0);
+                    if(surface && is("×")) {
+                        Id saved_dom[DEPTH];
+                        for(unsigned j=0;j<env;j++) { saved_dom[j]=surface_domain[j]; surface_domain[j]=ctx[j]; }
+                        type=product(env,0,type,"");
+                        for(unsigned j=0;j<env;j++) surface_domain[j]=saved_dom[j];
+                    }
+                }
                 local[env][0]=0;
                 sindextype[g->nsorts][ni]=type;
                 ctx[env]=type;

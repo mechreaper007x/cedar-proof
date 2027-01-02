@@ -232,6 +232,24 @@ hidden_module() {
 [[ $(hidden_module '' | ./cedar --surface --nf out) == 's z' ]]
 hidden_module '{A = N}' | ./cedar --surface
 if hidden_module '{A = Type 0}' | ./cedar --surface 2>/dev/null; then exit 1; fi
+infix_elim_and_product_index() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'infixr 5 ◌∷◌' 'data L {l} (A : Type l) : Type l where' \
+        '  [] : L A' '  ◌∷◌ : A → L A → L A' \
+        'abbrev len {l} : {A : Type l} → L A → N' \
+        'len = elim [ [] ↦ z | _ ∷ (_ → n) ↦ s n ]' \
+        'abbrev three : N' 'three = len (z ∷ z ∷ z ∷ [])' \
+        'data DT : N × N → Type 0 where' \
+        '  dt0 : {a b : N} → DT (a , b)' \
+        '  dt2 : {b : N} → DT (z , b)' \
+        'abbrev mkDT : (a b : N) → DT (a , b)' \
+        'mkDT a b = dt0 {a} {b}' \
+        'data Dp : (a : N) × N → Type 0 where' \
+        '  dp0 : (a : N) → Dp (a , a)' \
+        'okDp : Dp (s z , s z)' 'okDp = dp0 (s z)' "$@"
+}
+[[ $(infix_elim_and_product_index | ./cedar --surface --nf three) == 's (s (s z))' ]]
+if infix_elim_and_product_index 'bad : Dp (z , s z)' 'bad = dp0 z' | ./cedar --surface 2>/dev/null; then exit 1; fi
 flat_after_prefix() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'abbrev total : N → N → N' 'total a z = a' "total a (s b) = total (s a) $1" \

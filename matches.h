@@ -44,19 +44,63 @@ static void case_name(unsigned base,unsigned slot) {
 /* Keep the input positions instead of copying expressions. Dependency
    order is the declaration order even when cases are written differently.
    Only a bracket at the outermost level ends the current elimination. */
-static char *case_table(MutualGroup *g,unsigned owner,bool all,char **cases,bool *reenters) {
+static char *case_table(MutualGroup *g,unsigned owner,bool all,char **cases,Name *case_head,bool *reenters) {
     need("[");
     if(is("]")) return pos;
     (void)take("|");
     do {
-        Name key;
-        char *args=pos;
-        name(key);
-        unsigned k=0;
-        while(k<g->nctors && strcmp(key,names[g->ctors[k]])) k++;
-        if(k==g->nctors || (!all && g->ctor_owner[k]!=owner)) fail("wrong constructor in case");
-        if(cases[k]) fail("duplicate case");
-        cases[k]=args;
+        char *lhs_pos=pos;
+        Name lhs_tok;
+        strcpy(lhs_tok,tok);
+        bool saw_infix=false,lhs_reenter=false;
+        unsigned k=g->nctors;
+        if(surface) {
+            if(is("(")) {
+                unsigned depth=1;
+                next();
+                while(depth && tok[0]) {
+                    if(is("(")) ++depth;
+                    else if(is(")")) --depth;
+                    else if(take("→")) { if(!is("_")) lhs_reenter=true; continue; }
+                    next();
+                }
+            } else if(identifier() || is("_")) {
+                next();
+            }
+            int op=surface_fixity(tok);
+            if(op>=0) {
+                unsigned idx=0;
+                while(idx<g->nctors && strcmp(surface_fixities[op].name,names[g->ctors[idx]])) idx++;
+                if(idx<g->nctors && (all || g->ctor_owner[idx]==owner)) {
+                    Data *c=&data[g->ctors[idx]];
+                    unsigned visible=0;
+                    for(unsigned i=0;i<c->fields;i++) if(!c->hidden[i]) ++visible;
+                    if(!c->ndim && visible==2) {
+                        k=idx;
+                        saw_infix=true;
+                        if(lhs_reenter) *reenters=true;
+                    }
+                }
+            }
+        }
+        char *args=lhs_pos;
+        if(saw_infix) {
+            if(cases[k]) fail("duplicate case");
+            cases[k]=lhs_pos;
+            strcpy(case_head[k],lhs_tok);
+        } else {
+            pos=lhs_pos;
+            strcpy(tok,lhs_tok);
+            Name key;
+            args=pos;
+            name(key);
+            k=0;
+            while(k<g->nctors && strcmp(key,names[g->ctors[k]])) k++;
+            if(k==g->nctors || (!all && g->ctor_owner[k]!=owner)) fail("wrong constructor in case");
+            if(cases[k]) fail("duplicate case");
+            cases[k]=args;
+            case_head[k][0]=0;
+        }
         unsigned brackets=0;
         bool lhs=true;
         while(tok[0]) {
@@ -104,16 +148,27 @@ static bool same_child_indices(Data *c,unsigned field) {
     }
     return true;
 }
-static Id flat_method(Id method_type,MutualGroup *g,unsigned ci,char *args,
+static Id flat_method(Id method_type,MutualGroup *g,unsigned ci,char *args,const char *head_tok,
                       unsigned env,unsigned owner,bool all,bool fixed,unsigned d) {
     Data *c=&data[g->ctors[ci]];
-    if(args) { pos=args; next(); }
-    unsigned n=env;
+    bool infix=head_tok && head_tok[0];
+    int op=infix ? surface_fixity_for_name(names[g->ctors[ci]]) : -1;
+    if(infix && op<0) fail("missing infix constructor");
+    if(args) {
+        pos=args;
+        if(infix) strcpy(tok,head_tok);
+        else next();
+    }
+    unsigned n=env,explicit_seen=0;
     for(unsigned i=0;i<c->fields;i++) {
         if(n+2>=DEPTH) fail("case depth limit");
         unsigned target=0;
         bool rec=rec_field_group(c->domain[i],g,NULL,&target)!=0;
         bool bound=args && (!c->hidden[i] || enter_hidden_field(globals[g->ctors[ci]],i));
+        if(infix && bound && !c->hidden[i]) {
+            if(explicit_seen==1) need(surface_fixities[op].token);
+            ++explicit_seen;
+        }
         bool hyp=bound && take("(");
         if(hyp && (!rec || (!all && target!=owner))) fail("invalid induction hypothesis");
         if(bound) case_name(env,n);
@@ -273,8 +328,10 @@ static Id surface_rhs(unsigned env,Id goal,unsigned d) {
         ty=instantiate(t[ty].b,motives[j]);
     }
     char *cases[CASES]={0};
+    Name case_head[CASES];
+    memset(case_head,0,sizeof case_head);
     bool reenters=false;
-    char *end=case_table(g,s->sort_pos,all,cases,&reenters);
+    char *end=case_table(g,s->sort_pos,all,cases,case_head,&reenters);
     if(lambda && reenters) {
         for(unsigned i=1;i<env-outer;i++)
             if(!rigid_argument(sort,i,0))
@@ -291,7 +348,7 @@ static Id surface_rhs(unsigned env,Id goal,unsigned d) {
         if(!cases[ci] && !view.excluded[ci] && (all || g->ctor_owner[ci]==s->sort_pos))
             reject_as("MissingCases","missing constructor case");
         if(t[ty].k!=PI) fail("missing method type");
-        Id method=flat_method(t[ty].a,g,ci,cases[ci],env,s->sort_pos,all,fixed,d);
+        Id method=flat_method(t[ty].a,g,ci,cases[ci],case_head[ci],env,s->sort_pos,all,fixed,d);
         result=app(result,method);
         ty=instantiate(t[ty].b,method);
     }

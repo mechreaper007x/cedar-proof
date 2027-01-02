@@ -1197,6 +1197,14 @@ static Id extension_lambda(Id value,Id expected,unsigned d) {
     if(t[value].k!=LAM || (t[value].a&3u)!=DOM_TERM) return value;
     step(d);
     Term type=t[head(expected,d+1)];
+    if(surface && type.k==PI) {
+        enum DomSort ds=dom_sort(type.a);
+        if(ds==DOM_DIM || ds==DOM_TERM) {
+            Id body=extension_lambda(t[value].b,type.b,d+1);
+            if(ds==DOM_DIM) return node(LAM,(t[value].a&~3u)|DOM_DIM,body);
+            return body==t[value].b ? value : node(LAM,t[value].a,body);
+        }
+    }
     if(type.k!=PATH && type.k!=CUBE) return value;
     unsigned width=type.k==PATH ? 1 : type.a+1;
     Id body=value;
@@ -1790,6 +1798,13 @@ static Id spine(unsigned env,unsigned d) {
             (t[x].k==APP && ((infer_pair && args==2) ||
              (t[root].k==VAR && args<FIELDS)))))
             domain=operand_type(x,env);
+        if(surface && !pair && !written_implicit && t[arg].k==LAM && (t[arg].a&3u)==DOM_TERM) {
+            Id fn_ty=domain ? domain : operand_type(x,env);
+            if(fn_ty) {
+                Id fhead=head(fn_ty,d+1);
+                if(t[fhead].k==PI) arg=extension_lambda(arg,t[fhead].a,d+1);
+            }
+        }
         if(domain && t[head(domain,d+1)].k==PATH) x=node(AT,x,arg);
         else x=pair ? pair : app(x,arg);
         args++;
