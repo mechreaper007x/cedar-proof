@@ -118,6 +118,14 @@ static MutualGroup *pattern_group(Id type) {
     return group ? &groups[group-1] : NULL;
 }
 
+static Id specialize_result(Id body,Id expected,unsigned env);
+
+/* Replace the scrutinee in the motive with a term in the branch
+   context. Extra slots include both fields and induction hypotheses. */
+static Id branch_result(Id type,Id value,unsigned extra) {
+    return instantiate(walk(t[type].b,1,false,extra,0),value);
+}
+
 /* Split on an inductive argument with uniform parameters. Each branch is a closed
    method, with an extra induction hypothesis after each recursive field.
    No reference to the definition being checked enters the kernel. */
@@ -168,11 +176,17 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
         if(ci==g->nctors) fail("wrong constructor in clause");
         if(methods[ci]) fail("duplicate constructor clause");
         Data *c=&data[g->ctors[ci]];
-        if(c->ndim) fail("unsupported constructor pattern");
-        unsigned n=prefix;
+        unsigned n=prefix,slots[FIELDS];
+        Id values[FIELDS],actual[FIELDS];
         for(unsigned f=0;f<c->fields;f++) {
             if(n+2>DEPTH) fail("pattern depth limit");
             pattern_variable(n);
+            slots[f]=n;
+            for(unsigned j=0;j<f;j++) values[j]=var(n-1-slots[j]);
+            for(unsigned j=0;j<arity;j++) actual[j]=walk(params[j],0,false,n-prefix,0);
+            Id dom=c->domain[f];
+            if(nl) dom=subst_levels(dom,s->levelatom,levels,nl,0);
+            surface_domain[n]=subst_params_fields(dom,f,actual,arity,values);
             recursive_slot[n]=false;
             if(recursive_field_group(c,g,f)) {
                 /* Only a direct recursive field supplies a hypothesis
@@ -181,6 +195,7 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
                     fail("unsupported recursive field");
                 recursive_slot[n]=true;
                 local[++n][0]=0;
+                surface_domain[n]=branch_result(type,var(0),n-prefix);
                 recursive_slot[n]=false;
             }
             ++n;
@@ -199,7 +214,14 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
         recursive_base=base;
         recursive_prefix=prefix;
         recursive_slots=n;
-        Id rest=t[type].b;
+        unsigned fields_end=n;
+        Id value=globals[g->ctors[ci]];
+        if(c->ndim) {
+            if(chain) value=node(LAPPLY,value,chain);
+            for(unsigned j=0;j<arity;j++) value=app(value,walk(params[j],0,false,n-prefix,0));
+        }
+        for(unsigned j=0;j<c->fields;j++) value=app(value,var(n-1-slots[j]));
+        Id rest=branch_result(type,value,n-prefix);
         while(!is("=")) {
             if(n>=DEPTH) fail("clause depth limit");
             if(t[rest].k!=PI || dom_sort(t[rest].a)!=DOM_TERM)
@@ -211,14 +233,24 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
                 surface_pattern(rest,n,implicit);
                 if(implicit) need("}");
             }
-            ++n;
+            surface_domain[n++]=t[rest].a;
             rest=t[rest].b;
         }
         need("=");
-        Id method=extension_lambda(expr(n,0),rest,0);
+        Id method=extension_lambda(specialize_result(expr(n,0),rest,n),rest,0);
         recursive_name=NULL;
         recursive_base=recursive_prefix=recursive_slots=0;
         if(tok[0]) fail("extra clause input");
+        /* A path constructor's method is a cube over its dimensions.
+           The kernel compares the cube on each prescribed face with
+           the previously supplied methods, including recursive ones. */
+        for(unsigned j=prefix;j<n;j++) surface_domain[j]=0;
+        while(n>fields_end) { --n; method=node(LAM,0,method); }
+        if(c->ndim) {
+            n-=c->ndim;
+            method=node(PLAM,c->ndim-1,method);
+            if(c->ndim==1 && local[n][0]) t[method].hint=(uint16_t)(intern_label(local[n])+1);
+        }
         while(n>prefix) { --n; method=node(LAM,0,method); }
         methods[ci]=method;
     }

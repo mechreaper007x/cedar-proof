@@ -158,6 +158,15 @@ opaque/ANormalFormUnfoldsWhatIsAbstract.antt match
 opaque/AnOpaqueDefinitionAndALemmaThatUnfoldsIt.antt no
 opaque/UnfoldingIsTransitive.antt no
 signatures/Parametrized.antt match
+clauses/NestedSharedLets.antt no
+core/AFilesOwnPathHidesThePreludes.antt no
+core/AuxiliaryDefinitionsUnderAnUnnamedComponent.antt no
+core/PrimPath.antt no
+core/TwoEqualChainsOfSixteenArrows.antt no
+cubical/DimensionLetBoundTwin.antt no
+opaque/ASharedSolutionGoesAlongWithAClausesQuestionUnderALine.antt no
+opaque/ASharedSolutionNeedsASymbolThatItsTelescopeLeavesOut.antt no
+records/Tuples.antt match
 BASELINE
 # Require the axiom policy and conditional verdict together.
 for source in TheEscapedWordIsAName AnAxiomAtTwoLevels AnAxiomOnAnUnfoldingLineIsIdle \
@@ -184,4 +193,8 @@ hits/PathConstructorFaceArity.antt
 holes/AnUndeterminedImplicitIsNeverAdmitted.antt
 signatures/DataAtTheLargestWrittenLevel.antt
 signatures/MutualFieldTargetLevels.antt
+axioms/ABlocksDimensionLeadsAnAxiomsType.antt
+core/ALambdaOverADimensionStatesNoType.antt
+records/EmptyRecordWithNothingExpected.antt
+records/RecordValueWithNothingExpected.antt
 REJECTIONS

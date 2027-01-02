@@ -56,6 +56,15 @@ shared_pairs() {
 }
 shared_pairs p24 | ./cedar --surface
 if shared_pairs '(p24.0, B)' | ./cedar --surface 2>/dev/null; then exit 1; fi
+circle_case() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'data T : Type 0 where' '  pt : T' '  next : T → T' \
+        '  loop : (i : 𝕀) → T [ i = 0 ↦ pt | i = 1 ↦ pt ]' \
+        'abbrev f : T → (i : 𝕀) → N [ ]' 'f pt = λ i. z' \
+        'f (next x) = λ i. f x 0' "f (loop j) = λ i. $1"
+}
+circle_case z | ./cedar --surface
+if circle_case 's z' | ./cedar --surface 2>/dev/null; then exit 1; fi
 surface_bool() {
     printf '%s\n' 'data Bool : Type 0 where' '  yes no : Bool' \
         'abbrev id : Bool → Bool' 'id x = x' 'abbrev answer : Bool' 'answer = id no'
