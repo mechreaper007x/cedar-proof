@@ -76,6 +76,23 @@ flat_elim 'abbrev id : N → N' 'id x = elim x as (λ _. N) [ z ↦ x | s a ↦ 
 for bad in 'z ↦ z' 'z ↦ z | z ↦ z' 'z ↦ x | s a ↦ a' 'z ↦ N | s a ↦ a'; do
     if flat_elim 'broken : N → N' "broken x = elim x [ $bad ]" | ./cedar --surface 2>/dev/null; then exit 1; fi
 done
+hidden_list() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'infixr 5 ◌∷◌' 'data List (A : Type 0) : Type 0 where' \
+        '  [] : List A' '  ◌∷◌ : A → List A → List A' \
+        'abbrev len : {A : Type 0} → List A → N' 'len [] = z' \
+        "len {T} (x ∷ xs) = s (len $1 xs)" 'abbrev one : List N' 'one = z ∷ []' \
+        'abbrev n : N' 'n = len one'
+}
+[[ $(hidden_list '' | ./cedar --surface --nf n) == 's z' ]]
+hidden_list '{A = T}' | ./cedar --surface
+if hidden_list '{N}' | ./cedar --surface 2>/dev/null; then exit 1; fi
+recursive_case() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'abbrev f : N → N' 'f z = z' "f (s n) = elim n [ z ↦ f n | s (m → $1) ↦ m ]"
+}
+recursive_case _ | ./cedar --surface
+if recursive_case h | ./cedar --surface 2>/dev/null; then exit 1; fi
 surface_bool() {
     printf '%s\n' 'data Bool : Type 0 where' '  yes no : Bool' \
         'abbrev id : Bool → Bool' 'id x = x' 'abbrev answer : Bool' 'answer = id no'

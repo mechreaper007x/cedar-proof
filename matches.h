@@ -44,7 +44,7 @@ static void case_name(unsigned base,unsigned slot) {
 /* Keep the input positions instead of copying expressions. Dependency
    order is the declaration order even when cases are written differently.
    Only a bracket at the outermost level ends the current elimination. */
-static char *case_table(MutualGroup *g,unsigned owner,bool all,char **cases) {
+static char *case_table(MutualGroup *g,unsigned owner,bool all,char **cases,bool *reenters) {
     need("[");
     if(is("]")) return pos;
     (void)take("|");
@@ -58,7 +58,13 @@ static char *case_table(MutualGroup *g,unsigned owner,bool all,char **cases) {
         if(cases[k]) fail("duplicate case");
         cases[k]=args;
         unsigned brackets=0;
+        bool lhs=true;
         while(tok[0]) {
+            if(lhs && is("↦")) lhs=false;
+            if(lhs && take("→")) {
+                if(!is("_")) *reenters=true;
+                continue;
+            }
             if(!brackets && (is("|") || is("]"))) break;
             if(is("[")) ++brackets;
             else if(is("]")) --brackets;
@@ -113,6 +119,24 @@ static Id flat_method(Id method_type,MutualGroup *g,unsigned ci,char *args,
     if(c->ndim) { n-=c->ndim; body=node(PLAM,c->ndim-1,body); }
     while(n>env) { --n; body=node(LAM,0,body); }
     return body;
+}
+
+/* A bare named hypothesis can recover an implicit from a rigid
+   data/record spine. A product field or a stuck function is not
+   such a position, even when the implicit occurs in its syntax. */
+static bool rigid_argument(Id x,unsigned index,unsigned d) {
+    step(d);
+    x=head(x,d+1);
+    if(t[x].k==VAR) return t[x].a==index;
+    Id root=x;
+    while(t[root].k==APP) root=t[root].a;
+    if(t[root].k==LAPPLY) root=t[root].a;
+    if(t[root].k!=SORT && t[root].k!=RSORT && t[root].k!=CTOR) return false;
+    while(t[x].k==APP) {
+        if(rigid_argument(t[x].b,index,d+1)) return true;
+        x=t[x].a;
+    }
+    return false;
 }
 
 static Id surface_rhs(unsigned env,Id goal,unsigned d) {
@@ -189,10 +213,19 @@ static Id surface_rhs(unsigned env,Id goal,unsigned d) {
         ty=instantiate(t[ty].b,motives[j]);
     }
     char *cases[CASES]={0};
-    char *end=case_table(g,s->sort_pos,all,cases);
+    bool reenters=false;
+    char *end=case_table(g,s->sort_pos,all,cases,&reenters);
+    if(lambda && reenters) {
+        for(unsigned i=1;i<env-outer;i++)
+            if(!rigid_argument(sort,i,0))
+                fail_at("CannotInfer",__func__,line,checking,"undecided implicit of a hypothesis");
+    }
     bool hide=!written && t[subject].k==VAR;
     unsigned slot=hide ? env-1-t[subject].a : 0;
-    if(hide) ++case_blocked[slot];
+    if(hide) {
+        ++case_blocked[slot];
+        if(reenters) ++case_reentered[slot];
+    }
     for(unsigned ci=0;ci<g->nctors;ci++) {
         if(!cases[ci] && (all || g->ctor_owner[ci]==s->sort_pos))
             fail("missing constructor case");
@@ -201,7 +234,10 @@ static Id surface_rhs(unsigned env,Id goal,unsigned d) {
         result=app(result,method);
         ty=instantiate(t[ty].b,method);
     }
-    if(hide) --case_blocked[slot];
+    if(hide) {
+        --case_blocked[slot];
+        if(reenters) --case_reentered[slot];
+    }
     pos=end;
     next();
     for(unsigned j=s->nparam;j<arity;j++) result=app(result,params[j]);

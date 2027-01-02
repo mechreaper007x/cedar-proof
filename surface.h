@@ -135,9 +135,14 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
     /* Slots below base belong to the enclosing clause. They are
        captured by local methods, never supplied by recursive calls. */
     if(indent && surface_infix_lhs) fail("unsupported local infix split");
-    if(prefix>=DEPTH-1 || (prefix>1 && surface_infix_lhs)) fail("unsupported split prefix");
+    if(prefix>=DEPTH-1) fail("unsupported split prefix");
+    recursive_left=0;
     for(unsigned j=0;j<prefix;j++) {
         if(j>=base && dom_sort(domains[j])!=DOM_TERM) fail("unsupported split domain");
+        if(j>=base && !implicit_pi(clause_pi[j])) {
+            if(recursive_left && surface_infix_lhs) fail("unsupported split prefix");
+            recursive_left=j+1;
+        }
         recursive_slot[j]=false;
         surface_domain[j]=domains[j];
     }
@@ -162,16 +167,31 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
             }
         }
         if(row) {
-            for(unsigned j=base;j<prefix;j++) pattern_variable(j);
-            if(prefix && surface_infix_lhs) {
+            for(unsigned j=base;j<prefix;j++) {
+                Id binder=clause_pi[j];
+                if(omitted_pattern(binder)) { local[j][0]=0; continue; }
+                bool hidden=implicit_pi(binder);
+                if(hidden) need("{");
+                surface_pattern(binder,j,hidden);
+                if(hidden) need("}");
+            }
+            if(recursive_left && surface_infix_lhs) {
                 int op=surface_fixity_for_name(names[count]);
                 if(op<0) fail("missing operator declaration");
                 need(surface_fixities[op].token);
             }
         }
         bool paren=take("(");
-        Name key;
+        char *first_pos=pos;
+        Name key,first;
+        strcpy(first,tok);
         name(key);
+        int infix_ctor=paren ? surface_fixity(tok) : -1;
+        if(infix_ctor>=0) {
+            strcpy(key,surface_fixities[infix_ctor].name);
+            pos=first_pos;
+            strcpy(tok,first);
+        }
         unsigned ci=0;
         while(ci<g->nctors && strcmp(names[g->ctors[ci]],key)) ++ci;
         if(ci==g->nctors) fail("wrong constructor in clause");
@@ -181,6 +201,7 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
         Id values[FIELDS],actual[FIELDS];
         for(unsigned f=0;f<c->fields;f++) {
             if(n+2>DEPTH) fail("pattern depth limit");
+            if(infix_ctor>=0 && f==1) need(surface_fixities[infix_ctor].token);
             pattern_variable(n);
             slots[f]=n;
             for(unsigned j=0;j<f;j++) values[j]=var(n-1-slots[j]);
@@ -202,7 +223,7 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
             ++n;
         }
         if(paren) need(")");
-        if(surface_infix_lhs && !prefix) {
+        if(surface_infix_lhs && !recursive_left) {
             int op=surface_fixity_for_name(names[count]);
             if(op<0 || !is(surface_fixities[op].token))
                 fail("missing infix operator in clause");
@@ -424,6 +445,7 @@ static Id where_body(unsigned base,Id expected) {
                 if(value) break;
             }
             pattern_variable(end);
+            clause_pi[end]=rest;
             surface_domain[end++]=t[rest].a;
             rest=t[rest].b;
         }
@@ -485,8 +507,9 @@ static Id surface_clause(Id expected) {
         if(n>=DEPTH) fail("parameter limit");
         domains[n]=p.a;
         bool implicit=implicit_pi(expected);
-        if(implicit || sort!=DOM_TERM) plain_prefix=false;
-        MutualGroup *g=plain_prefix ? pattern_group(p.a) : NULL;
+        clause_pi[n]=expected;
+        if(sort!=DOM_TERM) plain_prefix=false;
+        MutualGroup *g=plain_prefix && !implicit ? pattern_group(p.a) : NULL;
         if(g) {
             for(unsigned i=0;i<g->nctors;i++)
                 if(is("(") || is(names[g->ctors[i]])) {

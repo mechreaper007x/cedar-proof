@@ -10,10 +10,19 @@ static struct { unsigned first,arity,levels; size_t indent; } modules[FIELDS];
 static Name module_names[FIELDS];
 static Id module_types[FIELDS];
 static bool surface;
-static unsigned recursive_slots,recursive_prefix,recursive_base;
+static unsigned recursive_slots,recursive_prefix,recursive_base,recursive_left;
+/* The original signature fixes hidden arguments captured by a split. */
+static Id clause_pi[DEPTH];
 static const char *recursive_name;
 static bool recursive_slot[DEPTH];
-static unsigned case_blocked[DEPTH];
+static unsigned case_blocked[DEPTH],case_reentered[DEPTH];
+static void check_recursive_capture(unsigned field) {
+    if(case_reentered[field])
+        fail_at("ScrutineeInCase",__func__,line,checking,"recursive field is a re-entered scrutinee");
+    for(unsigned i=0;i<recursive_prefix;i++)
+        if(case_reentered[i])
+            fail_at("ScrutineeInCase",__func__,line,checking,"call captures a re-entered scrutinee");
+}
 static char buf[LINE], *pos;
 static bool is(const char *s) { return !strcmp(tok,s); }
 static bool letter(unsigned char c) { return isalpha(c) || c=='_'; }
@@ -483,6 +492,25 @@ static bool surface_bound_name(unsigned env) {
     return false;
 }
 static Id operand_type(Id x,unsigned env);
+/* Check agreement in the original line before transport. A target
+   with record eta can otherwise identify distinct source values.
+   The generated let carries an ordinary kernel-checked partial section
+   over the union of the tube faces and the cap face j = r. Its value
+   is unused, so reduction still computes exactly the lowered hcom. */
+static Id com_agreement(Id r,Id family,Id source,Id tubes,Id result) {
+    Id cover=node(COF_EQ,var(0),walk(r,0,false,1,0));
+    Id section=node(SYS,node(ENDS,cover,walk(source,0,false,1,0)),0);
+    for(Id tube=tubes;tube;tube=t[tube].b) {
+        Term pair=t[t[tube].a];
+        Id phi=walk(pair.a,0,false,1,0);
+        cover=node(COF_OR,cover,phi);
+        section=node(SYS,node(ENDS,phi,pair.b),section);
+    }
+    Id type=pi(node(INTERVAL,0,0),pi(node(PROOF_SORT,cover,0),walk(family,0,false,1,0)));
+    Id value=node(LAM,DOM_DIM,node(LAM,DOM_PROOF,node(ENDS,cover,walk(section,0,false,1,0))));
+    return node(LET,node(ASC,type,value),walk(result,0,false,1,0));
+}
+
 static Id simple(unsigned env,unsigned d) {
     if(is("{")) return row_expr(env,d,false);
     if(take("record")) return row_expr(env,d,true);
@@ -784,7 +812,7 @@ static Id simple(unsigned env,unsigned d) {
         }
         Id ty=v_arg(env,d+1);
         need("[");
-        Id sys=0, *tail=&sys;
+        Id sys=0, *tail=&sys,original=0;
         if(!take("]")) {
             do {
                 Id phi=cof_expr(env,d+1);
@@ -796,8 +824,11 @@ static Id simple(unsigned env,unsigned d) {
                 Id body=expr(env+1,d+1);
                 /* Transport each tube from its own coordinate to s.
                    Its binder is outside the family's dimension. */
-                if(family) body=make_coe(var(0),walk(s,0,false,1,d+1),
-                                        walk(family,1,false,1,d+1),body);
+                if(family) {
+                    original=node(HCOM_SYS,node(ENDS,phi,body),original);
+                    body=make_coe(var(0),walk(s,0,false,1,d+1),
+                                  walk(family,1,false,1,d+1),body);
+                }
                 Id hsn=node(HCOM_SYS,node(ENDS,phi,body),0);
                 if(local[env][0]) { Id lid=intern_label(local[env])+1; if(lid<65536) t[hsn].hint=(uint16_t)lid; }
                 *tail=hsn;
@@ -807,7 +838,7 @@ static Id simple(unsigned env,unsigned d) {
         }
         /* The surface form puts the cap before the tubes. Core writes
            the type there and supplies its cap after the tubes. */
-        Id cap;
+        Id cap,source=ty;
         if(family) {
             cap=make_coe(r,s,family,ty);
             ty=instantiate(family,s);
@@ -816,7 +847,8 @@ static Id simple(unsigned env,unsigned d) {
             ty=operand_type(cap,env);
             if(!ty) fail_at("CannotInfer",__func__,line,checking,"cannot infer hcom cap type");
         } else cap=v_arg(env,d+1);
-        return make_hcom(r,s,ty,sys,cap);
+        Id result=make_hcom(r,s,ty,sys,cap);
+        return original ? com_agreement(r,family,source,original,result) : result;
     }
     if(is("the") && !surface_bound_name(env)) {
         next();
@@ -881,8 +913,17 @@ static Id simple(unsigned env,unsigned d) {
         /* The method closes over each prefix binder. Names must resolve
            to those exact slots even beneath a shadowing lambda. */
         for(unsigned j=recursive_base;j<recursive_prefix;j++) {
+            bool hidden=implicit_pi(clause_pi[j]);
+            if(hidden && !take("{")) continue;
             Name fixed;
             name(fixed);
+            if(hidden && take("=")) {
+                unsigned label_id=t[clause_pi[j]].hint;
+                if(!label_id || label_id>label_count || strcmp(fixed,labels[label_id-1]))
+                    fail("implicit argument name mismatch");
+                name(fixed);
+            }
+            if(hidden) need("}");
             unsigned i=env;
             while(i && strcmp(local[i-1],fixed)) --i;
             if(i!=j+1) fail("recursive prefix changed");
@@ -892,6 +933,7 @@ static Id simple(unsigned env,unsigned d) {
         for(unsigned i=env;i;i--) {
             if(strcmp(local[i-1],field)) continue;
             if(i>=env || i>=recursive_slots || !recursive_slot[i-1]) break;
+            check_recursive_capture(i-1);
             return var(env-i-1);
         }
         fail("recursive call requires an immediate recursive field");
@@ -1422,8 +1464,16 @@ static Id callback_family_call(Id fn,Id value,unsigned env) {
 static Id callback_domain_call(Id fn,Id *value,unsigned env) {
     Term sig=t[t[fn].a];
     if(sig.k!=PI || t[sig.b].k!=PI) return fn;
+    Id domain=t[sig.b].a;
+    if(t[domain].k==APP) {
+        Id arg=argument_candidate(domain,operand_type(*value,env),false,0,0);
+        if(arg) {
+            if(t[sig.a].k==U) fn=infer_call_level(fn,arg,env);
+            return app(fn,arg);
+        }
+    }
     if(t[sig.a].k!=U) return callback_family_call(fn,*value,env);
-    Term formal=t[t[sig.b].a];
+    Term formal=t[domain];
     if(formal.k!=PI || t[formal.a].k!=VAR || t[formal.a].a!=0) return fn;
     Id cb=*value,ty=operand_type(cb,env);
     while(ty && t[ty].k==PI && dom_sort(t[ty].a)==DOM_PROOF) {
@@ -1705,15 +1755,16 @@ static Id infix_expression(unsigned env,unsigned d,uint64_t minimum,Name binder)
                 fail("non-associative operator chain");
         }
         if(recursive_slots && !recursive_base && !strcmp(fixity.name,recursive_name)) {
-            if(recursive_prefix && (t[left].k!=VAR || t[left].a!=env-1))
+            if(recursive_left && (t[left].k!=VAR || t[left].a!=env-recursive_left))
                 fail("recursive prefix changed");
-            Id field=recursive_prefix ? right : left;
+            Id field=recursive_left ? right : left;
             if(t[field].k!=VAR || t[field].a>=env)
                 fail("recursive call requires an immediate recursive field");
             unsigned slot=env-t[field].a-1;
             if(slot>=recursive_slots || !recursive_slot[slot] || slot+1>=env)
                 fail("recursive call requires an immediate recursive field");
-            left=recursive_prefix ? var(env-slot-2) : app(var(env-slot-2),right);
+            check_recursive_capture(slot);
+            left=recursive_left ? var(env-slot-2) : app(var(env-slot-2),right);
         } else left=operator_application(infix_function(&fixity),left,right,env);
         binder[0]=0;
     }

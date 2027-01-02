@@ -1418,7 +1418,25 @@ static bool equal_type(Id a,Id b,unsigned env,unsigned d) {
    domain instantiated by the already equal prefix of the two spines. */
 enum FieldComparison { NOT_APPLICABLE, FIELDS_DIFFER, FIELDS_EQUAL };
 static enum FieldComparison equal_point_fields(Id x,Id y,Id ty,Id sort,unsigned env,unsigned d) {
-    Id a=head(x,d+1),b=head(y,d+1),ha=a,hb=b;
+    Id a=head(x,d+1),b=head(y,d+1);
+    /* Strip matching unary constructors at their own type without
+       adding an equality frame for every successor. Stuck tails
+       still go through the full judgment at the same type. */
+    if(ty==sort && !data[t[sort].b].nparam && !data[t[sort].b].nindex &&
+       !data[t[sort].b].nlevel) {
+        bool peeled=false;
+        while(t[a].k==APP && t[b].k==APP && t[a].a==t[b].a && t[t[a].a].k==CTOR) {
+            Data *unary=&data[t[t[a].a].b];
+            if(unary->owner!=sort || unary->fields!=1 || unary->domain[0]!=sort || unary->ndim) break;
+            step(d);
+            peeled=true;
+            if(t[a].b==t[b].b) return FIELDS_EQUAL;
+            a=head(t[a].b,d+1);
+            b=head(t[b].b,d+1);
+        }
+        if(peeled) return equal_at(a,b,ty,env,d+1) ? FIELDS_EQUAL : FIELDS_DIFFER;
+    }
+    Id ha=a,hb=b;
     while(t[ha].k==APP || t[ha].k==LAPPLY) ha=t[ha].a;
     while(t[hb].k==APP || t[hb].k==LAPPLY) hb=t[hb].a;
     if(ha!=hb || t[ha].k!=CTOR) return NOT_APPLICABLE;
@@ -2477,7 +2495,8 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                     unsigned no=cof_dnf(&clauses[ci],prev_phi[pj],env,ov,MAX_DNF,d+1);
                     for(unsigned oi=0;oi<no;oi++) {
                         cur_cof=ov[oi];
-                        if(!equal_at(prev_body[pj],pb.b,expected,env,d+1)) fail("system mismatch");
+                        if(!equal_at(prev_body[pj],pb.b,expected,env,d+1))
+                            fail_at("BoundaryMismatch",__func__,line,checking,"system mismatch");
                     }
                     cof_used=omark;
                 }
