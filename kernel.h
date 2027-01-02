@@ -1,46 +1,120 @@
 /* C17. Closed definitions, de Bruijn indices, predicative universes.
    All allocation and normalization limits fail closed. */
 #include <stdint.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
 #include <stdbool.h>
 
-enum { NODES=1<<22, DEPTH=384, TRAVERSAL_LIMIT=640, STEP_LIMIT=4000000, LINE=65536, DEFINITIONS=8192 };
+enum { NODES=1<<22, DEPTH=832, TRAVERSAL_LIMIT=640, STEP_LIMIT=4000000, LINE=65536, DEFINITIONS=8192 };
 typedef uint32_t Id;
 enum Kind { U, VAR, PI, LAM, APP, ASC, LET, ROW, REC, FIELD, PROJ, PATH, ENDS, PLAM, AT, CUBE, SUB, IN_S, OUT_S, PROOF_SORT, SYS, BOX, BOX_SYS, CAP, VTYPE, VIN, VPROJ, POINT, INTERVAL, PRETYPE, GLOBAL, SORT, CTOR, ELIM, PARAM, RSORT, LEVEL, LAPPLY, COF_TOP, COF_BOT, COF_EQ, COF_AND, COF_OR, COE, HCOM, HCOM_SYS, FCOE, TCOE, COF_TYPE, STAR, SYM, SEALED };
 enum DomSort { DOM_TERM=0, DOM_DIM=1, DOM_COF=2, DOM_PROOF=3 };
 static bool is_ext_sort(enum Kind k) {
     return k==INTERVAL || k==COF_TYPE || k==PROOF_SORT;
 }
-typedef struct { enum Kind k; Id a,b; } Term;
+/* Pack metadata alongside the tag. Both payload words retain all 32 bits.
+   bound is a conservative upper bound on free de Bruijn indices plus one.
+   UINT8_MAX means unknown, including for nodes patched after allocation. */
+typedef struct { uint8_t k,bound; uint16_t hint; Id a,b; } Term;
+_Static_assert(SEALED<=UINT8_MAX,"term tag width");
+_Static_assert(sizeof(Term)==12,"unexpected term padding");
 static Term t[NODES];
-static uint16_t node_hint[NODES];
 static Id used=1,ctx[DEPTH];
 static unsigned line, fuel, assumptions;
 static const char *checking="";
-static _Noreturn void fail(const char *msg) {
-    fprintf(stderr,"line %u: %s [%s]\n",line,msg,checking);
+static bool diagnostic_tsv,surface_diagnostics;
+static struct {
+    uint64_t allocations,steps;
+    unsigned peak_nodes,peak_cof,depth;
+} metrics;
+static void diagnostic(const char *kind,const char *rule,unsigned at,const char *decl) {
+    if(!diagnostic_tsv) return;
+    /* The surface checker reports failed constructor unification at
+       the expected type. Core callers distinguish its index judgment. */
+    if(surface_diagnostics) {
+        if(!strcmp(kind,"IndexMismatch")) kind="TypeMismatch";
+        else if(!strcmp(kind,"UnboundName")) kind="Scope";
+        else if(!strcmp(kind,"ExpectedFunction")) kind="ExpectedFunctionType";
+    }
+    fprintf(stderr,"@cedar\t%s\t%u\t%s\t",kind,at,rule);
+    for(const unsigned char *p=(const unsigned char *)decl;*p;p++) {
+        if(*p<32 || *p==127 || *p=='%') fprintf(stderr,"%%%02X",(unsigned)*p);
+        else fputc(*p,stderr);
+    }
+    fputc('\n',stderr);
+}
+#define reject_as(kind,msg) fail_at((kind),__func__,line,checking,(msg))
+#define fail(msg) reject_as("Unclassified",(msg))
+#define parse_error(msg) fail_at("Parse",__func__,line,checking,(msg))
+static _Noreturn void fail_at(const char *kind,const char *rule,unsigned at,const char *decl,const char *msg) {
+    diagnostic(kind,rule,at,decl);
+    fprintf(stderr,"line %u: %s [%s]\n",at,msg,decl);
     exit(1);
 }
 static void spend_step(unsigned d,const char *site) {
     if(d>=TRAVERSAL_LIMIT || !fuel) {
+        diagnostic("ResourceLimit",site,line,checking);
         fprintf(stderr,"line %u: %s limit in %s [%s]\n",line,
                 d>=TRAVERSAL_LIMIT ? "depth" : "step",site,checking);
         exit(1);
     }
     --fuel;
+    ++metrics.steps;
+    if(d>metrics.depth) metrics.depth=d;
 }
 #define step(d) spend_step((d),__func__)
 static Id node(enum Kind k, Id a, Id b) {
     if(used==NODES) fail("arena exhausted");
-    t[used]=(Term){k,a,b};
-    node_hint[used]=0;
+    t[used]=(Term){.k=(uint8_t)k,.a=a,.b=b};
+    unsigned bound=UINT8_MAX;
+    switch(k) {
+    case VAR:
+        if(a<UINT8_MAX-1) bound=a+1;
+        break;
+    case U: case POINT: case GLOBAL: case CTOR: case ELIM: case SORT:
+    case PARAM: case RSORT: case SEALED: case LEVEL:
+    case COF_TOP: case COF_BOT: case INTERVAL: case PRETYPE:
+    case SYM: case COF_TYPE: case STAR:
+        /* These heads are atomic in walk_term. */
+        bound=0;
+        break;
+    case FIELD: case PROJ:
+        /* b is a label, not a term. */
+        if(a && a<used) bound=t[a].bound;
+        break;
+    case PI: case LET:
+        if(a && b && a<used && b<used && t[b].bound!=UINT8_MAX) {
+            unsigned outer=t[b].bound ? t[b].bound-1u : 0;
+            bound=t[a].bound>outer ? t[a].bound : outer;
+        }
+        break;
+    case PLAM: case CUBE:
+        if(b && b<used && t[b].bound!=UINT8_MAX)
+            bound=t[b].bound>a ? t[b].bound-a-1u : 0;
+        break;
+    /* Restrict propagation to immutable children. List tails, record
+       rows and systems can be patched after node() returns. */
+    case LAPPLY: case COF_EQ: case COF_AND: case COF_OR: case ASC:
+    case APP:
+        if(a && b && a<used && b<used)
+            bound=t[a].bound>t[b].bound ? t[a].bound : t[b].bound;
+        break;
+    case LAM:
+        if((a&3u)!=DOM_PROOF && b && b<used && t[b].bound!=UINT8_MAX)
+            bound=t[b].bound ? t[b].bound-1u : 0;
+        break;
+    default: break;
+    }
+    t[used].bound=(uint8_t)bound;
+    ++metrics.allocations;
+    if(used+1>metrics.peak_nodes) metrics.peak_nodes=used+1;
     return used++;
 }
 static Id copy_hint(Id dst,Id src) {
-    node_hint[dst]=node_hint[src];
+    t[dst].hint=t[src].hint;
     return dst;
 }
 /* Levels are saturated max-plus forms: a constant and per-variable
@@ -52,15 +126,19 @@ static Id copy_hint(Id dst,Id src) {
    constant by b's constant or a variable offset reaching it, and a
    variable only by the same variable at no smaller offset. */
 enum { LARGE=65536, LEVEL_VARS=8, LEVEL_LIMIT=8192 };
-typedef struct { unsigned c; unsigned n; unsigned var[LEVEL_VARS]; unsigned off[LEVEL_VARS]; } LevelForm;
+/* Source numerals are bounded separately. Composing level substitutions
+   across declarations may produce offsets wider than any literal. */
+typedef uint64_t Offset;
+typedef struct { Offset c,off[LEVEL_VARS]; unsigned n,var[LEVEL_VARS]; } LevelForm;
 static LevelForm levels[LEVEL_LIMIT];
 static unsigned level_count, level_atoms_used;
 static unsigned fresh_level_atom(void) {
-    if(level_atoms_used>=64) fail("level parameter limit");
+    if(level_atoms_used>=LEVEL_LIMIT) fail("level parameter limit");
     return level_atoms_used++;
 }
-static unsigned level_intern(unsigned c,unsigned *vars,unsigned *offs,unsigned n) {
-    unsigned mv[LEVEL_VARS], mo[LEVEL_VARS];
+static unsigned level_intern(Offset c,unsigned *vars,Offset *offs,unsigned n) {
+    unsigned mv[LEVEL_VARS];
+    Offset mo[LEVEL_VARS];
     unsigned mn=0;
     for(unsigned i=0;i<n;i++) {
         unsigned j;
@@ -71,12 +149,11 @@ static unsigned level_intern(unsigned c,unsigned *vars,unsigned *offs,unsigned n
         }
     }
     for(unsigned i=1;i<mn;i++) {
-        unsigned v=mv[i], o=mo[i], j=i;
+        unsigned v=mv[i], j=i;
+        Offset o=mo[i];
         while(j>0 && mv[j-1]>v) { mv[j]=mv[j-1]; mo[j]=mo[j-1]; --j; }
         mv[j]=v; mo[j]=o;
     }
-    if(c>16777217u) fail("level limit");
-    for(unsigned i=0;i<mn;i++) if(mo[i]>16777217u) fail("level limit");
     if(c) for(unsigned i=0;i<mn;i++) if(mo[i]>=c) { c=0; break; }
     for(unsigned i=0;i<level_count;i++) {
         LevelForm *f=&levels[i];
@@ -91,15 +168,16 @@ static unsigned level_intern(unsigned c,unsigned *vars,unsigned *offs,unsigned n
     for(unsigned i=0;i<mn;i++) { f->var[i]=mv[i]; f->off[i]=mo[i]; }
     return level_count++;
 }
-static unsigned level_const(unsigned c) { return level_intern(c,NULL,NULL,0); }
-static unsigned level_var(unsigned atom) { unsigned o=0; return level_intern(0,&atom,&o,1); }
-static unsigned level_shift(unsigned id,unsigned k) {
+static unsigned level_const(Offset c) { return level_intern(c,NULL,NULL,0); }
+static unsigned level_var(unsigned atom) { Offset o=0; return level_intern(0,&atom,&o,1); }
+static unsigned level_shift(unsigned id,Offset k) {
     if(!k) return id;
     LevelForm *f=&levels[id];
-    unsigned vars[LEVEL_VARS], offs[LEVEL_VARS];
-    if(f->c>UINT32_MAX-k) fail("level limit");
+    unsigned vars[LEVEL_VARS];
+    Offset offs[LEVEL_VARS];
+    if(f->c>UINT64_MAX-k) fail("level limit");
     for(unsigned i=0;i<f->n;i++) {
-        if(f->off[i]>UINT32_MAX-k) fail("level limit");
+        if(f->off[i]>UINT64_MAX-k) fail("level limit");
         vars[i]=f->var[i]; offs[i]=f->off[i]+k;
     }
     return level_intern(f->c+k,vars,offs,f->n);
@@ -107,7 +185,8 @@ static unsigned level_shift(unsigned id,unsigned k) {
 static unsigned level_join(unsigned a,unsigned b) {
     if(a==b) return a;
     LevelForm *fa=&levels[a], *fb=&levels[b];
-    unsigned vars[2*LEVEL_VARS], offs[2*LEVEL_VARS];
+    unsigned vars[2*LEVEL_VARS];
+    Offset offs[2*LEVEL_VARS];
     unsigned n=0;
     for(unsigned i=0;i<fa->n;i++) { vars[n]=fa->var[i]; offs[n]=fa->off[i]; ++n; }
     for(unsigned i=0;i<fb->n;i++) { vars[n]=fb->var[i]; offs[n]=fb->off[i]; ++n; }
@@ -152,6 +231,7 @@ static unsigned walk_generation;
 static Id walk_term(Id x,unsigned c,bool sub,Id n,unsigned d);
 static Id walk_cached(Id x,unsigned c,bool sub,Id n,unsigned d) {
     if(!x || (!sub && !n)) return x;
+    if(t[x].bound!=UINT8_MAX && t[x].bound<=c) return x;
     unsigned hash=x*2654435761u ^ c*2246822519u ^ n*3266489917u ^ (unsigned)sub;
     WalkEntry *entry=&walks[hash % WALK_SLOTS];
     if(entry->generation==walk_generation && entry->x==x && entry->cutoff==c &&
@@ -232,7 +312,16 @@ static Id walk_term(Id x, unsigned c, bool sub, Id n, unsigned d) {
     }
     Id a=(e.k==LAM) ? e.a : walk_cached(e.a,c+(e.k==PATH),sub,n,d+1);
     Id b=walk_cached(e.b,c+(e.k==PI || e.k==LAM || e.k==LET || e.k==ROW),sub,n,d+1);
-    return a==e.a && b==e.b ? x : copy_hint(node(e.k,a,b),x);
+    if(a==e.a && b==e.b) return x;
+    Id result=copy_hint(node(e.k,a,b),x);
+    /* Rows are linked incrementally when parsed, so node() cannot
+       assume their tails are final. A row rebuilt by substitution
+       has a complete tail. Record closedness only when every field
+       is already closed, even without using the row's binders. */
+    if(e.k==ROW && a && b && t[a].k==FIELD && !t[a].bound &&
+       t[b].k==ROW && (!t[b].a || !t[b].bound))
+        t[result].bound=0;
+    return result;
 }
 static Id instantiate(Id body,Id arg) {
     return walk(body,0,true,arg,0);
@@ -415,6 +504,8 @@ static Id apply_equiv(unsigned lvl,Id A,Id B) {
     return node(APP,node(APP,h,A),B);
 }
 #include "inductive.h"
+static Id head_ep(Id x,unsigned env,unsigned d);
+static Id known_boundary(Id x,unsigned env,unsigned d);
 #include "cubical.h"
 static Id head(Id x,unsigned d) {
     while(t[x].k==APP || t[x].k==GLOBAL || t[x].k==SEALED || t[x].k==ASC || t[x].k==LET || t[x].k==PROJ || t[x].k==AT || t[x].k==LAPPLY || t[x].k==COE || t[x].k==FCOE || t[x].k==TCOE || t[x].k==HCOM || t[x].k==BOX || t[x].k==CAP || t[x].k==VTYPE || t[x].k==VIN || t[x].k==VPROJ || t[x].k==OUT_S || t[x].k==SYS) {
@@ -537,6 +628,18 @@ static Id head(Id x,unsigned d) {
         }
         if(t[x].k==AT) {
             step(d);
+            /* On a face the checked signature can determine an endpoint
+               without unfolding a recursive definition at a generic point. */
+            if(cur_cof.active) {
+                Id base=t[x].a;
+                while(t[base].k==APP) { step(d); base=t[base].a; }
+                if(t[base].k==GLOBAL) {
+                    Id mark=used;
+                    Id value=known_boundary(x,cur_cof.env,d+1);
+                    if(value) { x=value; continue; }
+                    used=mark;
+                }
+            }
             Id fn=head(t[x].a,d+1);
             if(t[fn].k!=PLAM) return fn==t[x].a ? x : node(AT,fn,t[x].b);
             unsigned n=1;
@@ -619,7 +722,8 @@ static bool equal(Id x,Id y,unsigned d);
 /* Each live clause must be covered by a tube on the other side.
    A system was already checked for agreement on overlaps. Checking
    both inclusions also rules out extra live faces on either side. */
-static bool tubes_included(Id left,Id right,unsigned d) {
+static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d);
+static bool tubes_included(Id left,Id right,Id ty,unsigned d) {
     unsigned env=cur_cof.env;
     if(env>=DEPTH) fail("context limit");
     CofCtx original=cur_cof;
@@ -638,7 +742,8 @@ static bool tubes_included(Id left,Id right,unsigned d) {
                 Id old=ctx[env];
                 ctx[env]=0;
                 (void)cof_push_env(env);
-                covered=equal(pb.b,other.b,d+1);
+                covered=ty ? equal_at(pb.b,other.b,walk(ty,0,false,1,d+1),env+1,d+1)
+                           : equal(pb.b,other.b,d+1);
                 ctx[env]=old;
                 break;
             }
@@ -739,11 +844,24 @@ static bool equal(Id x,Id y,unsigned d) {
         cur_cof=saved_cof;
         return ok;
     }
-    if(a.k==PI || a.k==ROW || a.k==PATH) {
+    if(a.k==PATH) {
+        /* Endpoints are in the ambient context. Only the family binds i. */
+        unsigned be=cur_cof.env;
+        if(be>=DEPTH) fail("context limit");
+        if(!equal(a.b,b.b,d+1)) return false;
+        Id old=ctx[be];
+        ctx[be]=0;
+        CofCtx saved=cof_push_env(be);
+        bool ok=equal(a.a,b.a,d+1);
+        cur_cof=saved;
+        ctx[be]=old;
+        return ok;
+    }
+    if(a.k==PI || a.k==ROW) {
         if(a.k==ROW && (!a.a || !b.a)) return a.a==b.a;
         if(!equal(a.a,b.a,d+1)) return false;
         unsigned be=cur_cof.env;
-        bool is_dim=(a.k==PATH) || (a.k==PI && t[head(a.a,0)].k==INTERVAL);
+        bool is_dim=a.k==PI && t[head(a.a,0)].k==INTERVAL;
         Id sc=be<DEPTH ? ctx[be] : 0;
         if(be<DEPTH) ctx[be]=is_dim ? 0 : nondim_id;
         CofCtx saved_cof=cof_push_env(be);
@@ -776,29 +894,41 @@ static bool equal(Id x,Id y,unsigned d) {
         cur_cof=saved_cof;
         return ok;
     }
-    if(a.k==VTYPE) {
-        Term ara=t[a.a], bra=t[b.a], abe=t[a.b], bbe=t[b.b];
-        if(!cof_dims_equal(&cur_cof,ara.a,bra.a,cur_cof.env) && !equal(ara.a,bra.a,d+1)) return false;
-        return equal(ara.b,bra.b,d+1) && equal(abe.a,bbe.a,d+1) && equal(abe.b,bbe.b,d+1);
-    }
-    if(a.k==VIN) {
-        Term ara=t[a.a], bra=t[b.a], ab=t[a.b], bb=t[b.b], ae=t[ab.b], be=t[bb.b], auv=t[ae.b], buv=t[be.b];
-        if(!cof_dims_equal(&cur_cof,ara.a,bra.a,cur_cof.env) && !equal(ara.a,bra.a,d+1)) return false;
-        return equal(ara.b,bra.b,d+1) && equal(ab.a,bb.a,d+1) && equal(ae.a,be.a,d+1)
-            && equal(auv.a,buv.a,d+1) && equal(auv.b,buv.b,d+1);
-    }
-    if(a.k==VPROJ) {
-        Term ara=t[a.a], bra=t[b.a], ab=t[a.b], bb=t[b.b], ae=t[ab.b], be=t[bb.b];
-        if(!cof_dims_equal(&cur_cof,ara.a,bra.a,cur_cof.env) && !equal(ara.a,bra.a,d+1)) return false;
-        return equal(ara.b,bra.b,d+1) && equal(ab.a,bb.a,d+1) && equal(ae.a,be.a,d+1) && equal(ae.b,be.b,d+1);
+    if(a.k==VTYPE || a.k==VIN || a.k==VPROJ) {
+        Term ra=t[a.a],rb=t[b.a],pa=t[a.b],pb=t[b.b];
+        if(!cof_dims_equal(&cur_cof,ra.a,rb.a,cur_cof.env) && !equal(ra.a,rb.a,d+1)) return false;
+        /* B, the projected principal and vin's second component live
+           in the ambient context. A, e and the first component do not. */
+        if(!equal(pa.a,pb.a,d+1)) return false;
+        Id ea=pa.b,eb=pb.b,ua=0,ub=0;
+        if(a.k!=VTYPE) {
+            ea=t[pa.b].a;
+            eb=t[pb.b].a;
+            Id va=t[pa.b].b,vb=t[pb.b].b;
+            if(a.k==VIN) {
+                ua=t[va].a;
+                ub=t[vb].a;
+                va=t[va].b;
+                vb=t[vb].b;
+            }
+            if(!equal(va,vb,d+1)) return false;
+        }
+        unsigned axis;
+        if(!dim_to_node(ra.a,cur_cof.env,&axis)) return false;
+        CofCtx saved=cur_cof;
+        bool live=cof_add_eq(&cur_cof,axis,0);
+        bool ok=!live || (equal(ra.b,rb.b,d+1) && equal(ea,eb,d+1) &&
+                          (a.k!=VIN || equal(ua,ub,d+1)));
+        cur_cof=saved;
+        return ok;
     }
     if(a.k==HCOM || a.k==BOX || a.k==CAP) {
         Term ars=t[a.a], brs=t[b.a], aa_sc=t[a.b], ba_sc=t[b.b], asc=t[aa_sc.b], bsc=t[ba_sc.b];
         if(!cof_dims_equal(&cur_cof,ars.a,brs.a,cur_cof.env) && !equal(ars.a,brs.a,d+1)) return false;
         if(!cof_dims_equal(&cur_cof,ars.b,brs.b,cur_cof.env) && !equal(ars.b,brs.b,d+1)) return false;
         if(!equal(aa_sc.a,ba_sc.a,d+1) || !equal(asc.b,bsc.b,d+1)) return false;
-        if(a.k!=HCOM || asc.a==bsc.a) return equal(asc.a,bsc.a,d+1);
-        return tubes_included(asc.a,bsc.a,d+1) && tubes_included(bsc.a,asc.a,d+1);
+        if(a.k==BOX || asc.a==bsc.a) return equal(asc.a,bsc.a,d+1);
+        return tubes_included(asc.a,bsc.a,0,d+1) && tubes_included(bsc.a,asc.a,0,d+1);
     }
     if(a.k==BOX_SYS) {
         Term apbu=t[a.a], bpbu=t[b.a], abu=t[apbu.b], bbu=t[bpbu.b];
@@ -833,6 +963,7 @@ static bool equal(Id x,Id y,unsigned d) {
     return equal(a.a,b.a,d+1) && equal(a.b,b.b,d+1);
 }
 static Id infer(Id x,unsigned env,unsigned d);
+
 /* Non-rechecking type synthesis for neutral terms. Never calls check()
    on arguments and returns 0 when the head type cannot be determined
    without an expected type (e.g. parameterized constructors or bare
@@ -882,14 +1013,14 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
     case APP: {
         Id fty=synth_neutral(e.a,env,d+1);
         if(!fty) return 0;
-        Term p=t[head(fty,d+1)];
+        Term p=t[head_ep(fty,env,d+1)];
         if(p.k!=PI) return 0;
         return instantiate(p.b,e.b);
     }
     case PROJ: {
         Id rty=synth_neutral(e.a,env,d+1);
         if(!rty) return 0;
-        Id row=head(rty,d+1);
+        Id row=head_ep(rty,env,d+1);
         if(t[row].k==APP || t[row].k==RSORT || t[row].k==LAPPLY) {
             Id named=instantiate_record(row);
             if(named) row=named;
@@ -914,7 +1045,7 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
     case OUT_S: {
         Id sty=synth_neutral(e.a,env,d+1);
         if(!sty) return 0;
-        sty=head(sty,d+1);
+        sty=head_ep(sty,env,d+1);
         return t[sty].k==SUB ? t[sty].a : 0;
     }
     case HCOM: case CAP: case VPROJ: {
@@ -923,7 +1054,7 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
     case AT: {
         Id pty=synth_neutral(e.a,env,d+1);
         if(!pty) return 0;
-        Term path=t[head(pty,d+1)];
+        Term path=t[head_ep(pty,env,d+1)];
         if(path.k==PATH && t[e.b].k!=ENDS) return instantiate(path.a,e.b);
         if(path.k==CUBE) return cube_at(t[path.b].a,e.b,path.a+1);
         return 0;
@@ -931,9 +1062,47 @@ static Id synth_neutral(Id x,unsigned env,unsigned d) {
     default: return 0;
     }
 }
+/* Return zero when the current equations do not force a component. */
+static Id known_boundary(Id x,unsigned env,unsigned d) {
+    Id ty=synth_neutral(t[x].a,env,d+1);
+    if(!ty) return 0;
+    Term path=t[head_ep(ty,env,d+1)];
+    Id r=t[x].b;
+    if(path.k==PATH && t[r].k!=ENDS) {
+        Term ends=t[path.b];
+        if(cof_dims_equal(&cur_cof,r,node(POINT,0,0),env)) return ends.a;
+        if(cof_dims_equal(&cur_cof,r,node(POINT,1,0),env)) return ends.b;
+    }
+    if(path.k==CUBE && (t[r].k==ENDS || !path.a)) {
+        for(Id cur=t[path.b].b;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
+            Term pb=t[t[cur].a];
+            Id phi=cube_at(pb.a,r,path.a+1);
+            if(cof_entails(&cur_cof,phi,env)) return cube_at(pb.b,r,path.a+1);
+        }
+    }
+    return 0;
+}
 static Id endpoint_step(Id x,unsigned env,unsigned d) {
     step(d);
     if(t[x].k==APP) {
+        /* A face may reveal a constructor after an eliminator was stuck.
+           Inspect only its subject, never a method or unrelated argument. */
+        Id base=x;
+        unsigned count=0;
+        while(t[base].k==APP && count<MAX_ELIM_ARGS) {
+            base=t[base].a;
+            ++count;
+        }
+        if(t[base].k==ELIM) {
+            Data *sd=&data[t[base].b];
+            MutualGroup *g=&groups[sd->group_id-1];
+            if(count==sd->nparam+g->nsorts+g->nctors+sd->nindex+1) {
+                Id subject=head(t[x].b,d+1);
+                Id reduced=endpoint_step(subject,env,d+1);
+                if(reduced!=subject) return app(t[x].a,reduced);
+            }
+            return x;
+        }
         Id ha=head(t[x].a,d+1);
         Id r0=endpoint_step(ha,env,d+1);
         if(r0!=ha) return app(r0,t[x].b);
@@ -976,7 +1145,7 @@ static Id endpoint_step(Id x,unsigned env,unsigned d) {
     if(t[x].k==OUT_S) {
         Id sty=synth_neutral(t[x].a,env,d+1);
         if(sty) {
-            sty=head(sty,d+1);
+            sty=head_ep(sty,env,d+1);
             if(t[sty].k==SUB) {
                 Term pu=t[t[sty].b];
                 if(cof_entails(&cur_cof,pu.a,env)) return pu.b;
@@ -988,54 +1157,9 @@ static Id endpoint_step(Id x,unsigned env,unsigned d) {
         return x;
     }
     if(t[x].k!=AT) return x;
+    Id boundary=known_boundary(x,env,d);
+    if(boundary) return boundary;
     Id r=t[x].b;
-    if(t[r].k==ENDS) {
-        Id pty=synth_neutral(t[x].a,env,d+1);
-        if(pty) {
-            Term path=t[head(pty,d+1)];
-            if(path.k==CUBE) {
-                Id csys=t[path.b].b;
-                if(csys) {
-                    for(Id cur=csys;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
-                        Term pb=t[t[cur].a];
-                        Id phi=cube_at(pb.a,r,path.a+1);
-                        if(cof_entails(&cur_cof,phi,env)) return cube_at(pb.b,r,path.a+1);
-                    }
-                }
-            }
-        }
-        Id ha=head(t[x].a,d+1);
-        Id r0=endpoint_step(ha,env,d+1);
-        if(r0!=ha) return node(AT,r0,r);
-        return x;
-    }
-    int side=-1;
-    if(cof_dims_equal(&cur_cof,r,node(POINT,0,0),env)) side=0;
-    else if(cof_dims_equal(&cur_cof,r,node(POINT,1,0),env)) side=1;
-    if(side>=0) {
-        Id pty=synth_neutral(t[x].a,env,d+1);
-        if(pty) {
-            Term path=t[head(pty,d+1)];
-            if(path.k==PATH) {
-                Term ends=t[path.b];
-                Id end_val=side ? ends.b : ends.a;
-                if(end_val) return end_val;
-            }
-        }
-    }
-    {
-        Id pty=synth_neutral(t[x].a,env,d+1);
-        if(pty) {
-            Term path=t[head(pty,d+1)];
-            if(path.k==CUBE && path.a==0 && t[path.b].b) {
-                for(Id cur=t[path.b].b;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
-                    Term pb=t[t[cur].a];
-                    Id phi=cube_at(pb.a,r,1);
-                    if(cof_entails(&cur_cof,phi,env)) return cube_at(pb.b,r,1);
-                }
-            }
-        }
-    }
     Id ha=head(t[x].a,d+1);
     Id r0=endpoint_step(ha,env,d+1);
     if(r0!=ha) return node(AT,r0,r);
@@ -1096,8 +1220,42 @@ static bool equal_spine(Id a,Id b,unsigned env,unsigned d) {
    Decomposes matching neutral spines before falling back to untyped
    equality so unit/record eta short-circuits before evaluating unused
    arguments. */
+static bool equal_type(Id a,Id b,unsigned env,unsigned d);
+/* Compare checked compositions, including compositions in a universe.
+   A cap may be a path application that only reduces on the current face. */
+static bool equal_hcom(Id x,Id y,unsigned env,unsigned d) {
+    if(equal(x,y,d+1)) return true;
+    Term a=t[t[x].a],b=t[t[y].a];
+    Term l=t[t[x].b],r=t[t[y].b],ls=t[l.b],rs=t[r.b];
+    return cof_dims_equal(&cur_cof,a.a,b.a,env)
+        && cof_dims_equal(&cur_cof,a.b,b.b,env)
+        && equal_type(l.a,r.a,env,d+1)
+        && equal_at(ls.b,rs.b,l.a,env,d+1)
+        && tubes_included(ls.a,rs.a,l.a,d+1)
+        && tubes_included(rs.a,ls.a,l.a,d+1);
+}
+/* Reflexivity on already formed types. Only descend through ordinary
+   applications and their explicit universe arguments. Distinct globals
+   and all other nodes fall back to the normal conversion rules. */
+static bool same_application(Id a,Id b,unsigned *budget,unsigned d) {
+    if(a==b) return true;
+    if(!a || !b || !*budget || d>=TRAVERSAL_LIMIT || t[a].k!=t[b].k) return false;
+    --*budget;
+    step(d);
+    switch(t[a].k) {
+    case U: case VAR: case LEVEL: return t[a].a==t[b].a;
+    case APP: case LAPPLY: case ENDS:
+        return same_application(t[a].a,t[b].a,budget,d+1) &&
+               same_application(t[a].b,t[b].b,budget,d+1);
+    default: return false;
+    }
+}
 static bool equal_type(Id a,Id b,unsigned env,unsigned d) {
     if(a==b) return true;
+    if(t[a].k==APP && t[b].k==APP) {
+        unsigned budget=64;
+        if(same_application(a,b,&budget,d+1)) return true;
+    }
     step(d);
     if(!a || !b) return false;
     Id mark=used;
@@ -1174,9 +1332,17 @@ static bool equal_type(Id a,Id b,unsigned env,unsigned d) {
         Id saved[DEPTH];
         CofCtx saved_cof=cur_cof;
         ok=true;
+        Id prev_a=0,prev_b=0;
         while(t[ra].a && t[rb].a) {
             Term fa=t[t[ra].a], fb=t[t[rb].a];
-            if(fa.b!=fb.b || e>=DEPTH || !equal_type(fa.a,fb.a,e,d+1)) { ok=false; break; }
+            /* Weakening by an ordinary record field preserves a
+               comparison of the same two closed subtrees. Labels
+               and the two row lengths still agree positionally. */
+            bool shared=prev_a && fa.a==prev_a && fb.a==prev_b &&
+                        !t[fa.a].bound && !t[fb.a].bound;
+            if(fa.b!=fb.b || e>=DEPTH || (!shared && !equal_type(fa.a,fb.a,e,d+1))) { ok=false; break; }
+            prev_a=fa.a;
+            prev_b=fb.a;
             saved[e-env]=ctx[e];
             (void)cof_push_env(e);
             ctx[e++]=fa.a;
@@ -1267,7 +1433,8 @@ static bool equal_type(Id a,Id b,unsigned env,unsigned d) {
         used=mark;
         return ok;
     }
-    ok=equal(a,b,d+1);
+    ok=(t[a].k==HCOM && t[b].k==HCOM)
+        ? equal_hcom(a,b,env,d) : equal(a,b,d+1);
     used=mark;
     return ok;
 }
@@ -1276,7 +1443,25 @@ static bool equal_type(Id a,Id b,unsigned env,unsigned d) {
    domain instantiated by the already equal prefix of the two spines. */
 enum FieldComparison { NOT_APPLICABLE, FIELDS_DIFFER, FIELDS_EQUAL };
 static enum FieldComparison equal_point_fields(Id x,Id y,Id ty,Id sort,unsigned env,unsigned d) {
-    Id a=head(x,d+1),b=head(y,d+1),ha=a,hb=b;
+    Id a=head(x,d+1),b=head(y,d+1);
+    /* Strip matching unary constructors at their own type without
+       adding an equality frame for every successor. Stuck tails
+       still go through the full judgment at the same type. */
+    if(ty==sort && !data[t[sort].b].nparam && !data[t[sort].b].nindex &&
+       !data[t[sort].b].nlevel) {
+        bool peeled=false;
+        while(t[a].k==APP && t[b].k==APP && t[a].a==t[b].a && t[t[a].a].k==CTOR) {
+            Data *unary=&data[t[t[a].a].b];
+            if(unary->owner!=sort || unary->fields!=1 || unary->domain[0]!=sort || unary->ndim) break;
+            step(d);
+            peeled=true;
+            if(t[a].b==t[b].b) return FIELDS_EQUAL;
+            a=head(t[a].b,d+1);
+            b=head(t[b].b,d+1);
+        }
+        if(peeled) return equal_at(a,b,ty,env,d+1) ? FIELDS_EQUAL : FIELDS_DIFFER;
+    }
+    Id ha=a,hb=b;
     while(t[ha].k==APP || t[ha].k==LAPPLY) ha=t[ha].a;
     while(t[hb].k==APP || t[hb].k==LAPPLY) hb=t[hb].a;
     if(ha!=hb || t[ha].k!=CTOR) return NOT_APPLICABLE;
@@ -1297,6 +1482,118 @@ static enum FieldComparison equal_point_fields(Id x,Id y,Id ty,Id sort,unsigned 
     }
     return FIELDS_EQUAL;
 }
+/* Checked transport congruence (theory.md F6/J9; theory-data R12).
+   The arguments of coe/fcoe inhabit the line at its SOURCE endpoint.
+   Comparing their syntax, or comparing them at the target, can miss
+   endpoint computation and eta at a source type. Both callers have
+   already checked the transports at the same expected type. */
+static bool equal_coercions_at(Id x,Id y,unsigned env,unsigned d) {
+    step(d);
+    Term ars=t[t[x].a],brs=t[t[y].a],aba=t[t[x].b],bba=t[t[y].b];
+    if(!equal(ars.a,brs.a,d+1) || !equal(ars.b,brs.b,d+1) || env>=DEPTH) return false;
+    Id old=ctx[env];
+    ctx[env]=0;
+    CofCtx saved=cof_push_env(env);
+    bool same=equal_type(aba.a,bba.a,env+1,d+1);
+    cur_cof=saved;
+    ctx[env]=old;
+    if(!same) return false;
+    return equal_at(aba.b,bba.b,instantiate(aba.a,ars.a),env,d+1);
+}
+/* Total-space coercions are congruent when their parameter lines,
+   source index telescopes and source elements are congruent. Their
+   target indices are the *result* of mcoe, not the comparison type of
+   the stored indices. Mirror TCOE inference's source substitutions. */
+static bool equal_tcoe_at(Id x,Id y,unsigned env,unsigned d) {
+    step(d);
+    Term ars=t[t[x].a],brs=t[t[y].a],asa=t[t[x].b],bsa=t[t[y].b];
+    Term asi=t[asa.a],bsi=t[bsa.a];
+    if(!equal(ars.a,brs.a,d+1) || !equal(ars.b,brs.b,d+1) || env>=DEPTH) return false;
+    Id pa[FIELDS],pb[FIELDS],ha,hb,la=0,lb=0;
+    unsigned na=appl_args(asi.a,pa,FIELDS,&ha,&la),nb=appl_args(bsi.a,pb,FIELDS,&hb,&lb);
+    if(t[ha].k!=SORT || t[hb].k!=SORT || t[ha].b!=t[hb].b) return false;
+    Data *sd=&data[t[ha].b];
+    if(!sd->nindex || na!=sd->nparam || nb!=na) return false;
+    unsigned lvls[FIELDS],other[FIELDS];
+    unsigned nl=la ? collect_levels(la,lvls,FIELDS) : 0;
+    unsigned nr=lb ? collect_levels(lb,other,FIELDS) : 0;
+    if(nl!=sd->nlevel || nr!=nl) return false;
+    for(unsigned i=0;i<nl;i++) if(lvls[i]!=other[i]) return false;
+    Id old=ctx[env];
+    ctx[env]=0;
+    CofCtx saved=cof_push_env(env);
+    bool same=true;
+    for(unsigned j=0;j<na && same;j++) {
+        Id pty=sd->paramtype[j];
+        for(unsigned i=0;i<j;i++) pty=walk(pty,j-1-i,true,pa[i],d+1);
+        if(nl) pty=subst_levels(pty,sd->levelatom,lvls,nl,d+1);
+        same=equal_at(pa[j],pb[j],pty,env+1,d+1);
+    }
+    cur_cof=saved;
+    ctx[env]=old;
+    if(!same) return false;
+    Id ps[FIELDS],ia[FIELDS],ib[FIELDS];
+    for(unsigned j=0;j<na;j++) ps[j]=instantiate(pa[j],ars.a);
+    Id ac=asi.b,bc=bsi.b;
+    for(unsigned i=0;i<sd->nindex;i++) {
+        if(!ac || !bc || t[ac].k!=ENDS || t[bc].k!=ENDS) return false;
+        ia[i]=t[ac].a; ib[i]=t[bc].a;
+        ac=t[ac].b; bc=t[bc].b;
+    }
+    if(ac || bc) return false;
+    for(unsigned i=0;i<sd->nindex;i++) {
+        Id ity=subst_params_fields(sd->indextype[i],i,ps,sd->nparam,ia);
+        if(nl) ity=subst_levels(ity,sd->levelatom,lvls,nl,d+1);
+        if(!equal_at(ia[i],ib[i],ity,env,d+1)) return false;
+    }
+    Id source=build_sort_app(ha,sd,la,ps,ia);
+    return equal_at(asa.b,bsa.b,source,env,d+1);
+}
+/* Cheap sufficient test for equality of checked terms. Unfold only
+   transparent monomorphic definitions. Compare their syntax under
+   binders without reducing applications, so shared computations never
+   have to be expanded just to establish reflexivity. A miss is unknown. */
+static bool same_unfolding(Id x,Id y,unsigned *remaining,unsigned d) {
+    if(x==y) return true;
+    if(!x || !y || !*remaining || d>=TRAVERSAL_LIMIT) return false;
+    --*remaining;
+    step(d);
+    Term a=t[x], b=t[y];
+    if(a.k==GLOBAL && !data[a.b].nlevel)
+        return same_unfolding(global_body[a.b],y,remaining,d+1);
+    if(b.k==GLOBAL && !data[b.b].nlevel)
+        return same_unfolding(x,global_body[b.b],remaining,d+1);
+    if(a.k!=b.k) return false;
+    switch(a.k) {
+    case VAR: case U: return a.a==b.a;
+    case APP: case PI:
+        return same_unfolding(a.a,b.a,remaining,d+1)
+            && same_unfolding(a.b,b.b,remaining,d+1);
+    case LAM:
+        return (a.a&3u)==(b.a&3u) && (a.a&3u)!=DOM_PROOF
+            && same_unfolding(a.b,b.b,remaining,d+1);
+    case ELIM:
+        return a.b==b.b && same_unfolding(a.a,b.a,remaining,d+1);
+    default: return false;
+    }
+}
+/* A finite value of an ordinary inductive sort cannot equal a unary
+   constructor applied to itself. Only use this negative test when a
+   transparent closed definition is visibly the same as the field.
+   Indices, parameters, path constructors and open terms fall through. */
+static bool proper_extension(Id value,Id wrapped,Id sort,unsigned d) {
+    if(t[value].k!=GLOBAL || data[t[value].b].nlevel || t[wrapped].k!=APP)
+        return false;
+    Id fn=t[wrapped].a, field=t[wrapped].b;
+    if(t[fn].k!=CTOR || t[field].k!=GLOBAL || data[t[field].b].nlevel) return false;
+    Data *ctor=&data[t[fn].b], *owner=&data[t[sort].b];
+    if(ctor->owner!=sort || ctor->fields!=1 || ctor->domain[0]!=sort ||
+       owner->nlevel || owner->nparam || owner->nindex || !owner->group_id) return false;
+    MutualGroup *group=&groups[owner->group_id-1];
+    if(!group->complete || group->nsorts!=1 || !is_plain_group(group)) return false;
+    unsigned remaining=2048;
+    return same_unfolding(value,field,&remaining,d+1);
+}
 /* Type-directed definitional equality: both x and y must inhabit ty at
    (env, ctx). Checks unit/record/function eta BEFORE normalizing x or y,
    then decomposes matching neutral spines before untyped fallback. */
@@ -1306,6 +1603,10 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
     if(!x || !y) return false;
     Id mark=used;
     bool ok=false;
+    if(t[x].k==GLOBAL || t[y].k==GLOBAL) {
+        unsigned remaining=2048;
+        if(same_unfolding(x,y,&remaining,d+1)) return true;
+    }
     /* Simplify path endpoints before a transport expands into a box.
        Its principal would otherwise be buried in every generated tube. */
     if(t[x].k==COE) {
@@ -1329,6 +1630,16 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
         /* Eta at extension types. Use the body's expected type under
            fresh coordinates so path endpoints and record eta still fire. */
         if(e.k==PATH || e.k==CUBE) {
+            /* Compare the checked lines before eta expands one split
+               boundary and two separate faces into different syntax.
+               A failed congruence test still permits pointwise equality. */
+            Id before=used;
+            if((t[x].k==COE && t[y].k==COE && equal_coercions_at(x,y,env,d+1))
+               || (t[x].k==HCOM && t[y].k==HCOM && equal_hcom(x,y,env,d+1))) {
+                used=mark;
+                return true;
+            }
+            used=before;
             unsigned n=e.k==PATH ? 1 : e.a+1;
             if(n>=DEPTH-env) fail("context limit");
             Id coords=n==1 ? var(0) : 0;
@@ -1357,6 +1668,10 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
         if(t[base].k==SORT) {
             Data *sd=&data[t[base].b];
             if(nargs==sd->nparam+sd->nindex) {
+                if(r==base && (proper_extension(x,y,base,d) || proper_extension(y,x,base,d))) {
+                    used=mark;
+                    return false;
+                }
                 enum FieldComparison cmp=equal_point_fields(x,y,r,base,env,d+1);
                 /* A known constructor mismatch is final. Retrying via
                    equal_spine duplicates the same recursive comparison. */
@@ -1481,6 +1796,22 @@ static bool equal_at(Id x,Id y,Id ty,unsigned env,unsigned d) {
     if(ex!=x) { ok=equal_at(ex,y,ty,env,d+1); used=mark; return ok; }
     Id ey=endpoint_step(y,env,d+1);
     if(ey!=y) { ok=equal_at(x,ey,ty,env,d+1); used=mark; return ok; }
+    if(x==y) { used=mark; return true; }
+    if(t[x].k==HCOM && t[y].k==HCOM) {
+        ok=equal_hcom(x,y,env,d);
+        used=mark;
+        return ok;
+    }
+    if(t[x].k==t[y].k && (t[x].k==COE || t[x].k==FCOE)) {
+        ok=equal_coercions_at(x,y,env,d+1);
+        used=mark;
+        return ok;
+    }
+    if(t[x].k==TCOE && t[y].k==TCOE) {
+        ok=equal_tcoe_at(x,y,env,d+1);
+        used=mark;
+        return ok;
+    }
     if((t[x].k==AT && t[y].k==AT) || (t[x].k==APP && t[y].k==APP) || (t[x].k==PROJ && t[y].k==PROJ && t[x].b==t[y].b) || (t[x].k==OUT_S && t[y].k==OUT_S)) {
         if(equal_spine(x,y,env,d+1)) { used=mark; return true; }
     }
@@ -1730,55 +2061,77 @@ static bool sys_covered(Id sys,unsigned env,unsigned d) {
     }
     return cof_entails(&cur_cof,disj,env);
 }
-static unsigned formation_mode(Id x,unsigned env,unsigned d,bool allow_pretype) {
+enum FormationGoal { ANY_FORM, UNIVERSE_FORM, KAN_FORM };
+static unsigned formation_mode(Id x,unsigned env,unsigned d,enum FormationGoal goal) {
+    bool allow_pretype=goal==ANY_FORM;
     if(env>=DEPTH) fail("context limit");
     step(d);
-    if(t[x].k==LET) {
+    while(t[x].k==LET) {
+        step(d);
         (void)infer(t[x].a,env,d+1);
-        return formation_mode(instantiate(t[x].b,t[x].a),env,d+1,allow_pretype);
+        x=instantiate(t[x].b,t[x].a);
     }
-    if(!allow_pretype && t[x].k==PI) {
-        enum DomSort ds=dom_sort(t[x].a);
-        if(ds!=DOM_TERM) fail("expected a type");
-        unsigned a=formation_mode(t[x].a,env,d+1,false);
-        Id saved_ctx=ctx[env];
-        CofCtx saved_cof=cof_push_env(env);
-        ctx[env]=t[x].a;
-        unsigned b=formation_mode(t[x].b,env+1,d+1,false);
-        cur_cof=saved_cof;
-        ctx[env]=saved_ctx;
-        return level_join(a,b);
+    /* Consume a telescope in a single frame. Proof domains still go
+       through infer, which checks each live clause independently. */
+    if(t[x].k==PI && dom_sort(t[x].a)!=DOM_PROOF) {
+        CofCtx outer=cur_cof;
+        unsigned base=env, level=level_const(0);
+        Id saved[DEPTH];
+        while(t[x].k==PI && dom_sort(t[x].a)!=DOM_PROOF) {
+            step(d);
+            if(env>=DEPTH) fail("context limit");
+            Id dom=t[x].a;
+            enum DomSort ds=dom_sort(dom);
+            if(!allow_pretype && ds!=DOM_TERM) fail("expected a type");
+            unsigned dl=ds==DOM_TERM ? formation_mode(dom,env,d+1,allow_pretype ? ANY_FORM : UNIVERSE_FORM) : LARGE;
+            level=(dl==LARGE || level==LARGE) ? LARGE : level_join(level,dl);
+            saved[env-base]=ctx[env];
+            ctx[env]=ds==DOM_DIM ? 0 : dom;
+            (void)cof_push_env(env);
+            ++env;
+            x=t[x].b;
+        }
+        unsigned result=formation_mode(x,env,d+1,allow_pretype ? ANY_FORM : UNIVERSE_FORM);
+        while(env>base) { --env; ctx[env]=saved[env-base]; }
+        cur_cof=outer;
+        return (level==LARGE || result==LARGE) ? LARGE : level_join(level,result);
     }
-    Id hx=t[x].k==SYS ? x : head(x,d+1);
-    if(t[hx].k==SYS) {
-        if(!sys_covered(hx,env,d+1)) fail("uncovered system");
+    if(!allow_pretype && t[x].k==PI) fail("expected a type");
+    /* Only an explicit system needs clause-by-clause formation.
+       For applications infer the sort without evaluating the term:
+       a family may be cheap only once a face has been assumed. */
+    if(t[x].k==SYS) {
+        if(!sys_covered(x,env,d+1)) fail("uncovered system");
         unsigned sort=0;
         bool has_sort=false;
         CofCtx saved_cof=cur_cof;
         Id prev_phi[MAX_DNF], prev_ty[MAX_DNF];
         unsigned nprev=0;
-        for(Id cur=hx;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
+        for(Id cur=x;cur && t[cur].k==SYS && t[cur].a;cur=t[cur].b) {
             Term pb=t[t[cur].a];
+            if(!allow_pretype && t[pb.b].k==SUB) fail_at("IllSorted",__func__,line,checking,"pretype used as a term");
             unsigned cmark=cof_used;
             CofCtx *clauses=cof_alloc(MAX_DNF);
             unsigned nc=cof_dnf(&saved_cof,pb.a,env,clauses,MAX_DNF,d+1);
             if(!nc) walk_raw(pb.b,env,allow_pretype,d+1);
             for(unsigned ci=0;ci<nc;ci++) {
                 cur_cof=clauses[ci];
-                unsigned s=formation_mode(pb.b,env,d+1,allow_pretype);
+                unsigned s=formation_mode(pb.b,env,d+1,allow_pretype ? ANY_FORM : UNIVERSE_FORM);
                 if(!allow_pretype && s==LARGE) fail("expected a type");
                 if(!has_sort) { sort=s; has_sort=true; }
-                else if(sort!=s) fail("system sort mismatch");
+                /* A sort disagreement on an overlap violates boundary
+                   agreement. Disjoint components must still share a sort. */
                 for(unsigned pj=0;pj<nprev;pj++) {
                     unsigned omark=cof_used;
                     CofCtx *ov=cof_alloc(MAX_DNF);
                     unsigned no=cof_dnf(&clauses[ci],prev_phi[pj],env,ov,MAX_DNF,d+1);
                     for(unsigned oi=0;oi<no;oi++) {
                         cur_cof=ov[oi];
-                        if(!equal_type(prev_ty[pj],pb.b,env,d+1)) fail("system type mismatch");
+                        if(sort!=s || !equal_type(prev_ty[pj],pb.b,env,d+1)) reject_as("BoundaryMismatch","system type mismatch");
                     }
                     cof_used=omark;
                 }
+                if(sort!=s) fail("system sort mismatch");
             }
             cof_used=cmark;
             cur_cof=saved_cof;
@@ -1790,16 +2143,21 @@ static unsigned formation_mode(Id x,unsigned env,unsigned d,bool allow_pretype) 
         cur_cof=saved_cof;
         return has_sort ? sort : LARGE;
     }
-    Term ty=t[head(infer(x,env,d+1),0)];
+    /* A neutral path of universes can expose a universe at an
+       endpoint without doing so at a fresh transport dimension. */
+    Id inferred=head(infer(x,env,d+1),0);
+    if(t[inferred].k==AT) inferred=head_ep(inferred,env,d+1);
+    Term ty=t[inferred];
     if(ty.k==PRETYPE) {
         if(!allow_pretype) fail("expected a type");
         return LARGE;
     }
+    if(ty.k!=U && goal==KAN_FORM) fail_at("NotKan",__func__,line,checking,"transport requires a Kan type");
     if(ty.k!=U) fail("expected a type or pretype");
     return ty.a;
 }
 static unsigned formation(Id x,unsigned env,unsigned d) {
-    return formation_mode(x,env,d,true);
+    return formation_mode(x,env,d,ANY_FORM);
 }
 static void dimension(Id r,unsigned env) {
     Term e=t[r];
@@ -1807,13 +2165,36 @@ static void dimension(Id r,unsigned env) {
         fail("expected dimension");
 }
 static unsigned universe(Id x,unsigned env,unsigned d) {
-    unsigned lv=formation_mode(x,env,d+1,false);
+    unsigned lv=formation_mode(x,env,d+1,UNIVERSE_FORM);
     if(lv==LARGE) fail("expected a type");
     return lv;
+}
+/* Substituting a let preserves the identity of its ascription at
+   cutoff zero. Rechecking a shared pair at every projection can
+   otherwise multiply work exponentially. Keep only active bindings,
+   after checking the value, and require the very same judgment.
+   Rebuilding under a binder or changing a face forces a fresh check.
+   All entries leave scope before their arena slots can be reused. */
+enum { LET_SLOTS=64 };
+static struct CheckedLet {
+    Id value,context[DEPTH];
+    unsigned env;
+    CofCtx faces;
+} checked_lets[LET_SLOTS];
+static unsigned let_count;
+static bool checked_let(Id value,unsigned env) {
+    for(unsigned i=let_count;i;i--) {
+        const struct CheckedLet *saved=&checked_lets[i-1];
+        if(saved->value==value && saved->env==env &&
+           !memcmp(ctx,saved->context,env*sizeof *ctx) &&
+           !memcmp(&cur_cof,&saved->faces,sizeof cur_cof)) return true;
+    }
+    return false;
 }
 static void check(Id x,Id expected,unsigned env,unsigned d) {
     step(d);
     if(env>=DEPTH) fail("context limit");
+    bool plain_constructor=false;
     /* Point constructors do not spell their uniform parameters or
        indices. Recover both from the expected sort application and
        verify the constructor's result indices against it. Never
@@ -1829,6 +2210,11 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
             Data *c=&data[t[chead].b];
             Id owner=c->owner;
             Data *o=&data[t[owner].b];
+            /* Ordinary nullary and fully applied constructors infer
+               their closed data sort. Partial applications infer Pi
+               types and retain the ordinary conversion diagnostic. */
+            plain_constructor=!c->ndim && !o->nparam && !o->nindex &&
+                              !o->nlevel && n==c->fields;
             if(c->ndim && n==o->nparam+c->fields) {
                 /* Path constructors spell their uniform parameters ps in the spine. */
                 unsigned clvls[FIELDS];
@@ -1861,16 +2247,16 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 }
                 Id actual=subst_params_fields(c->result,c->fields,pvals,o->nparam,fvals);
                 if(nclv) actual=subst_levels(actual,o->levelatom,clvls,nclv,0);
-                if(!equal_type(actual,expected,env,d+1)) fail("type mismatch");
+                if(!equal_type(actual,expected,env,d+1)) reject_as("TypeMismatch","type mismatch");
                 return;
             }
             if(!c->ndim && (o->nparam || o->nindex || o->nlevel)) {
-                if(n!=c->fields) fail("type mismatch");
+                if(n!=c->fields) reject_as("TypeMismatch","type mismatch");
                 Id wargs[2*FIELDS];
                 Id whead;
                 Id wlvl=0;
                 unsigned wn=appl_args(head(expected,0),wargs,2*FIELDS,&whead,&wlvl);
-                if(whead!=owner || wn!=o->nparam+o->nindex) fail("type mismatch");
+                if(whead!=owner || wn!=o->nparam+o->nindex) reject_as("ExpectedDataType","expected data type");
                 unsigned clvls[FIELDS], elvls[FIELDS];
                 unsigned nclv=0, nelv=0;
                 if(clvl) {
@@ -1883,7 +2269,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 }
                 if(clvl && wlvl)
                     for(unsigned i=0;i<nclv;i++)
-                        if(clvls[i]!=elvls[i]) fail("type mismatch");
+                        if(clvls[i]!=elvls[i]) reject_as("TypeMismatch","type mismatch");
                 unsigned *useLv=wlvl?elvls:clvl?clvls:NULL;
                 unsigned nUse=wlvl?nelv:nclv;
                 /* Conversion at an index type assumes well-typed arguments. */
@@ -1900,7 +2286,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                     if(useLv) idx=subst_levels(idx,o->levelatom,useLv,nUse,0);
                     Id idxTy=subst_params_fields(o->indextype[k],k,wargs,o->nparam,wargs+o->nparam);
                     if(useLv) idxTy=subst_levels(idxTy,o->levelatom,useLv,nUse,0);
-                    if(!equal_at(idx,wargs[o->nparam+k],idxTy,env,d+1)) fail("constructor index mismatch");
+                    if(!equal_at(idx,wargs[o->nparam+k],idxTy,env,d+1)) reject_as("IndexMismatch","constructor index mismatch");
                 }
                 return;
             }
@@ -1946,7 +2332,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 unsigned nc=cof_dnf(&base_cof,pb.a,nenv,clauses,MAX_DNF,d+1);
                 for(unsigned ci=0;ci<nc;ci++) {
                     cur_cof=clauses[ci];
-                    if(!equal_at(t[x].b,pb.b,cbody,nenv,d+1)) fail("path boundary mismatch");
+                    if(!equal_at(t[x].b,pb.b,cbody,nenv,d+1)) reject_as("BoundaryMismatch","path boundary mismatch");
                 }
                 cof_used=cmark;
                 cur_cof=base_cof;
@@ -1965,14 +2351,14 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
             if(!(side ? ends.b : ends.a)) continue;
             Id face=instantiate(body,node(POINT,side,0));
             Id endTy=instantiate(path.a,node(POINT,side,0));
-            if(!equal_at(face,side ? ends.b : ends.a,endTy,env,d+1)) fail("path boundary mismatch");
+            if(!equal_at(face,side ? ends.b : ends.a,endTy,env,d+1)) reject_as("BoundaryMismatch","path boundary mismatch");
         }
         return;
     }
     if(t[x].k==REC) {
         Id row=head_ep(expected,env,d+1);
         if(t[row].k==APP || t[row].k==RSORT || t[row].k==LAPPLY) row=instantiate_record(row);
-        if(!row || t[row].k!=ROW) fail("expected record type");
+        if(!row || t[row].k!=ROW) reject_as("ExpectedRecord","expected record type");
         for(;t[x].a;x=t[x].b) {
             step(d);
             Term item=t[t[x].a];
@@ -1984,8 +2370,18 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         return;
     }
     if(t[x].k==LET) {
-        (void)infer(t[x].a,env,d+1);
-        check(instantiate(t[x].b,t[x].a),expected,env,d+1);
+        Id binding=t[x].a;
+        (void)infer(binding,env,d+1);
+        unsigned mark=let_count;
+        if(t[binding].k==ASC && let_count<LET_SLOTS) {
+            struct CheckedLet *entry=&checked_lets[let_count++];
+            entry->value=binding;
+            entry->env=env;
+            memcpy(entry->context,ctx,env*sizeof *ctx);
+            memcpy(&entry->faces,&cur_cof,sizeof cur_cof);
+        }
+        check(instantiate(t[x].b,binding),expected,env,d+1);
+        let_count=mark;
         return;
     }
     if(t[x].k==VIN) {
@@ -1994,7 +2390,17 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         Id r=ra.a, A=ra.b, B=b_eu.a, ev=e_uv.a, u=uv.a, v=uv.b;
         Id Vin=make_vtype(r,A,B,ev);
         (void)universe(Vin,env,d+1);
-        if(!equal_type(Vin,V,env,d+1)) fail("type mismatch");
+        if(!equal_type(Vin,V,env,d+1)) {
+            /* Compare the computed goal with the written dimension,
+               even if the introduction itself computes at an end. */
+            if(t[V].k==VTYPE) {
+                if(cof_dims_equal(&cur_cof,r,t[t[V].a].a,env)) fail("vin annotation mismatch");
+                fail("expected V type");
+            }
+            if(cof_dims_equal(&cur_cof,r,node(POINT,0,0),env) ||
+               cof_dims_equal(&cur_cof,r,node(POINT,1,0),env)) reject_as("TypeMismatch","type mismatch");
+            fail("expected V type");
+        }
         check(v,B,env,d+1);
         unsigned cmark=cof_used;
         CofCtx saved_cof=cur_cof;
@@ -2004,7 +2410,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         for(unsigned ci=0;ci<nc;ci++) {
             cur_cof=clauses[ci];
             check(u,A,env,d+1);
-            if(!equal_at(app(node(PROJ,ev,prim_label_0),u),v,B,env,d+1)) fail("path boundary mismatch");
+            if(!equal_at(app(node(PROJ,ev,prim_label_0),u),v,B,env,d+1)) reject_as("BoundaryMismatch","path boundary mismatch");
         }
         cur_cof=saved_cof;
         cof_used=cmark;
@@ -2025,7 +2431,19 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         }
         Id F_box=make_hcom(rs.a,rs.b,node(U,lvl,0),hsys,A);
         (void)universe(F_box,env,d+1);
-        if(!equal_type(F_box,F,env,d+1)) fail("type mismatch");
+        if(!equal_type(F_box,F,env,d+1)) {
+            if(t[F].k==HCOM) {
+                Term ends=t[t[F].a];
+                if(cof_dims_equal(&cur_cof,rs.a,ends.a,env) &&
+                   cof_dims_equal(&cur_cof,rs.b,ends.b,env)) fail("box annotation mismatch");
+            }
+            /* A diagonal or a holding tube computes the carried type.
+               Its reduct may itself be another composite. */
+            if(cof_dims_equal(&cur_cof,rs.a,rs.b,env)) reject_as("TypeMismatch","type mismatch");
+            for(Id cur=bsys;cur;cur=t[cur].b)
+                if(cof_entails(&cur_cof,t[t[cur].a].a,env)) reject_as("TypeMismatch","type mismatch");
+            fail("expected composite type");
+        }
         check(u0,A,env,d+1);
         CofCtx saved_cof=cur_cof;
         Id prev_phi[MAX_DNF], prev_u[MAX_DNF];
@@ -2043,14 +2461,14 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 cur_cof=clauses[ci];
                 check(u_k,B_s,env,d+1);
                 if(!equal_at(make_coe(rs.b,rs.a,B_line,u_k),u0,A,env,d+1))
-                    fail("path boundary mismatch");
+                    reject_as("BoundaryMismatch","path boundary mismatch");
                 for(unsigned pj=0;pj<nprev;pj++) {
                     unsigned omark=cof_used;
                     CofCtx *ov=cof_alloc(MAX_DNF);
                     unsigned no=cof_dnf(&clauses[ci],prev_phi[pj],env,ov,MAX_DNF,d+1);
                     for(unsigned oi=0;oi<no;oi++) {
                         cur_cof=ov[oi];
-                        if(!equal_at(prev_u[pj],u_k,B_s,env,d+1)) fail("path boundary mismatch");
+                        if(!equal_at(prev_u[pj],u_k,B_s,env,d+1)) reject_as("BoundaryMismatch","path boundary mismatch");
                     }
                     cof_used=omark;
                 }
@@ -2076,7 +2494,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         unsigned nc=cof_dnf(&saved_cof,pu.a,env,clauses,MAX_DNF,d+1);
         for(unsigned ci=0;ci<nc;ci++) {
             cur_cof=clauses[ci];
-            if(!equal_at(t[x].a,pu.b,t[sty].a,env,d+1)) fail("path boundary mismatch");
+            if(!equal_at(t[x].a,pu.b,t[sty].a,env,d+1)) reject_as("BoundaryMismatch","path boundary mismatch");
         }
         cur_cof=saved_cof;
         cof_used=cmark;
@@ -2102,7 +2520,8 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                     unsigned no=cof_dnf(&clauses[ci],prev_phi[pj],env,ov,MAX_DNF,d+1);
                     for(unsigned oi=0;oi<no;oi++) {
                         cur_cof=ov[oi];
-                        if(!equal_at(prev_body[pj],pb.b,expected,env,d+1)) fail("system mismatch");
+                        if(!equal_at(prev_body[pj],pb.b,expected,env,d+1))
+                            fail_at("BoundaryMismatch",__func__,line,checking,"system mismatch");
                     }
                     cof_used=omark;
                 }
@@ -2117,41 +2536,57 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         cur_cof=saved_cof;
         return;
     }
+    if(t[x].k==LAM && (t[x].a&3u)!=DOM_PROOF) {
+        /* Ordinary binders form one telescope. A proof binder still
+           branches over its clauses and must be checked separately. */
+        CofCtx outer=cur_cof;
+        unsigned base=env;
+        Id saved[DEPTH];
+        do {
+            step(d);
+            if(env>=DEPTH) fail("context limit");
+            Term p=t[head_ep(expected,env,d+1)];
+            if(p.k!=PI) reject_as("ExpectedFunction","expected function type");
+            enum DomSort ds=dom_sort(p.a);
+            if((t[x].a&3u)!=ds) reject_as("ExpectedFunction","wrong binder sort");
+            saved[env-base]=ctx[env];
+            ctx[env]=ds==DOM_DIM ? 0 : p.a;
+            (void)cof_push_env(env);
+            ++env;
+            x=t[x].b;
+            expected=p.b;
+        } while(t[x].k==LAM && (t[x].a&3u)!=DOM_PROOF);
+        check(x,expected,env,d+1);
+        while(env>base) { --env; ctx[env]=saved[env-base]; }
+        cur_cof=outer;
+        return;
+    }
     if(t[x].k==LAM) {
         Term p=t[head_ep(expected,env,d+1)];
-        if(p.k!=PI) fail("expected function type");
-        enum DomSort ds=dom_sort(p.a);
-        unsigned tag=t[x].a&3u;
-        if(ds==DOM_PROOF) {
-            if(tag!=DOM_PROOF) fail("wrong binder sort");
-            Id lphi=t[t[x].b].a, lbody=t[t[x].b].b;
-            check_cof(lphi,env,d+1);
-            if(!cof_equiv(&cur_cof,lphi,t[p.a].a,env,d+1)) fail("type mismatch");
-            unsigned cmark=cof_used;
-            CofCtx saved_cof=cur_cof;
-            Id saved_ctx=ctx[env];
-            CofCtx *clauses=cof_alloc(MAX_DNF);
-            unsigned nc=cof_dnf(&saved_cof,t[p.a].a,env,clauses,MAX_DNF,d+1);
-            if(!nc) {
-                ctx[env]=p.a;
-                walk_raw(lbody,env+1,false,d+1);
-            }
-            for(unsigned ci=0;ci<nc;ci++) {
-                cur_cof=clauses[ci];
-                ctx[env]=p.a;
-                (void)cof_push_env(env);
-                check(lbody,p.b,env+1,d+1);
-            }
-            ctx[env]=saved_ctx;
-            cur_cof=saved_cof;
-            cof_used=cmark;
-            return;
+        if(p.k!=PI) reject_as("ExpectedFunction","expected function type");
+        if(dom_sort(p.a)!=DOM_PROOF) reject_as("ExpectedFunction","wrong binder sort");
+        Id lphi=t[t[x].b].a, lbody=t[t[x].b].b;
+        check_cof(lphi,env,d+1);
+        if(!cof_equiv(&cur_cof,lphi,t[p.a].a,env,d+1)) reject_as("TypeMismatch","type mismatch");
+        unsigned cmark=cof_used;
+        CofCtx saved_cof=cur_cof;
+        Id saved_ctx=ctx[env];
+        CofCtx *clauses=cof_alloc(MAX_DNF);
+        unsigned nc=cof_dnf(&saved_cof,t[p.a].a,env,clauses,MAX_DNF,d+1);
+        if(!nc) {
+            ctx[env]=p.a;
+            walk_raw(lbody,env+1,false,d+1);
         }
-        if(tag!=ds) fail("wrong binder sort");
-        ctx[env]=(ds==DOM_DIM) ? 0 : p.a;
-        CofCtx saved_cof=cof_push_env(env);
-        check(t[x].b,p.b,env+1,d+1);
+        for(unsigned ci=0;ci<nc;ci++) {
+            cur_cof=clauses[ci];
+            ctx[env]=p.a;
+            (void)cof_push_env(env);
+            check(lbody,p.b,env+1,d+1);
+        }
+        ctx[env]=saved_ctx;
         cur_cof=saved_cof;
+        cof_used=cmark;
+        return;
     } else {
         Id he=head(expected,0);
         if(t[he].k==COF_TYPE) { check_cof(x,env,d+1); return; }
@@ -2160,7 +2595,17 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
             if(!cof_entails(&cur_cof,t[he].a,env)) fail("cofibration not entailed");
             return;
         }
-        if(!equal_type(infer(x,env,d+1),expected,env,d+1)) fail("type mismatch");
+        Id actual=infer(x,env,d+1);
+        if(!equal_type(actual,expected,env,d+1)) {
+            /* A pretype may occur in formation judgments, but cannot
+               serve as an element of a universe or an ordinary term. */
+            if(t[actual].k==PRETYPE) fail("pretype used as a term");
+            if(t[x].k==SYM) fail("cofibration symbol used as a term");
+            if(t[actual].k==COF_TYPE && t[x].k==VAR) fail("cofibration variable used as a term");
+            if(t[x].k>=COF_TOP && t[x].k<=COF_OR) fail("cofibration used as a term");
+            if(plain_constructor) reject_as("ExpectedDataType","expected data type");
+            reject_as("TypeMismatch","type mismatch");
+        }
     }
 }
 static void check_ext_cof(Id phi,unsigned arity,unsigned d) {
@@ -2200,7 +2645,15 @@ static Id infer(Id x,unsigned env,unsigned d) {
     case GLOBAL: case PARAM: case SEALED:
         if(data[e.b].nlevel) fail("level argument arity");
         return e.a;
-    case SORT: case ELIM: case RSORT: return e.a;
+    case SORT:
+        /* Within its declaration a sort inherits the group levels. */
+        if(data[e.b].nlevel && (!data[e.b].group_id || groups[data[e.b].group_id-1].complete))
+            fail("level argument arity");
+        return e.a;
+    case RSORT:
+        if(data[e.b].nlevel) fail("level argument arity");
+        return e.a;
+    case ELIM: return e.a;
     case LAPPLY: {
         if(t[e.a].k==GLOBAL || t[e.a].k==PARAM || t[e.a].k==SEALED) {
             Data *s=&data[t[e.a].b];
@@ -2236,9 +2689,9 @@ static Id infer(Id x,unsigned env,unsigned d) {
         Id hl=head(ba.a,d+1);
         Id largs[2*FIELDS], lhead=0, lvlchain=0;
         unsigned ln=appl_args(hl,largs,2*FIELDS,&lhead,&lvlchain);
-        if(t[lhead].k!=SORT) fail("expected data type");
+        if(t[lhead].k!=SORT) reject_as("ExpectedDataType","expected data type");
         Data *sd=&data[t[lhead].b];
-        if(!sd->nindex || ln!=sd->nparam+sd->nindex) fail("expected indexed data type");
+        if(!sd->nindex || ln!=sd->nparam+sd->nindex) reject_as("ExpectedDataType","expected indexed data type");
         unsigned lvls[FIELDS];
         unsigned nl=lvlchain ? collect_levels(lvlchain,lvls,FIELDS) : 0;
         if(nl!=sd->nlevel) fail("level argument arity");
@@ -2247,7 +2700,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
             for(unsigned k=0;k<j;k++) pty=walk(pty,j-1-k,true,largs[k],d+1);
             if(nl) pty=subst_levels(pty,sd->levelatom,lvls,nl,d+1);
             Id pr=walk(instantiate(largs[j],rs.a),0,false,1,d+1);
-            if(!equal_at(largs[j],pr,pty,env+1,d+1)) fail("type mismatch");
+            if(!equal_at(largs[j],pr,pty,env+1,d+1)) reject_as("TypeMismatch","type mismatch");
         }
         cur_cof=saved_cof;
         check(ba.b,instantiate(ba.a,rs.a),env,d+1);
@@ -2261,9 +2714,9 @@ static Id infer(Id x,unsigned env,unsigned d) {
         CofCtx saved_cof=cof_push_env(env);
         Id pargs[FIELDS], lhead=0, lvlchain=0;
         unsigned np=appl_args(si.a,pargs,FIELDS,&lhead,&lvlchain);
-        if(t[lhead].k!=SORT) fail("expected data type");
+        if(t[lhead].k!=SORT) fail_at("IllSorted",__func__,line,checking,"tcoe line requires a sort head");
         Data *sd=&data[t[lhead].b];
-        if(!sd->nindex || np!=sd->nparam) fail("expected data type");
+        if(!sd->nindex || np!=sd->nparam) reject_as("ExpectedDataType","expected data type");
         unsigned lvls[FIELDS];
         unsigned nl=lvlchain ? collect_levels(lvlchain,lvls,FIELDS) : 0;
         if(nl!=sd->nlevel) fail("level argument arity");
@@ -2280,7 +2733,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
             if(t[cur].k!=ENDS || ni>=FIELDS) fail("index limit");
             e_in[ni++]=t[cur].a;
         }
-        if(ni!=sd->nindex) fail("index mismatch");
+        if(ni!=sd->nindex) reject_as("IndexMismatch","tcoe index arity mismatch");
         for(unsigned j=0;j<sd->nparam;j++) {
             ps_r[j]=instantiate(pargs[j],rs.a);
             ps_s[j]=instantiate(pargs[j],rs.b);
@@ -2291,7 +2744,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
             check(e_in[m],ity,env,d+1);
         }
         check(sa.b,build_sort_app(lhead,sd,lvlchain,ps_r,e_in),env,d+1);
-        mcoe_indices(rs.a,rs.b,sd,pargs,e_in,e_out,lvls,nl,d+1,node_hint[x]);
+        mcoe_indices(rs.a,rs.b,sd,pargs,e_in,e_out,lvls,nl,d+1,t[x].hint);
         return build_sort_app(lhead,sd,lvlchain,ps_s,e_out);
     }
     case ENDS: case POINT: case PLAM: case LEVEL: case HCOM_SYS: fail("invalid interval term");
@@ -2397,7 +2850,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
                     unsigned no=cof_dnf(&clauses[ci],prev_phi[pj],nenv,ov,MAX_DNF,d+1);
                     for(unsigned oi=0;oi<no;oi++) {
                         cur_cof=ov[oi];
-                        if(!equal_at(prev_m[pj],pb.b,cbody,nenv,d+1)) fail("path boundary mismatch");
+                        if(!equal_at(prev_m[pj],pb.b,cbody,nenv,d+1)) reject_as("BoundaryMismatch","path boundary mismatch");
                     }
                     cof_used=omark;
                 }
@@ -2429,7 +2882,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
         dimension(rs.b,env);
         ctx[env]=0;
         CofCtx saved_cof=cof_push_env(env);
-        universe(ba.a,env+1,d+1);
+        if(formation_mode(ba.a,env+1,d+2,KAN_FORM)==LARGE) fail("expected a type");
         cur_cof=saved_cof;
         check(ba.b,instantiate(ba.a,rs.a),env,d+1);
         return instantiate(ba.a,rs.b);
@@ -2439,7 +2892,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
         dimension(rs.a,env);
         dimension(rs.b,env);
         Id ty=a_sc.a, sys=sc.a, cap=sc.b;
-        universe(ty,env,d+1);
+        if(formation_mode(ty,env,d+2,KAN_FORM)==LARGE) fail("expected a type");
         check(cap,ty,env,d+1);
         Id prev_phi[MAX_DNF], prev_body[MAX_DNF];
         unsigned nprev=0;
@@ -2466,7 +2919,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
                 check(pb.b,walk(ty,0,false,1,d+1),env+1,d+1);
                 cur_cof=clauses[ci];
                 Id at_r=instantiate(pb.b,rs.a);
-                if(!equal_at(at_r,cap,ty,env,d+1)) fail("hcom cap mismatch");
+                if(!equal_at(at_r,cap,ty,env,d+1)) reject_as("BoundaryMismatch","hcom cap mismatch");
                 for(unsigned pj=0;pj<nprev;pj++) {
                     unsigned omark=cof_used;
                     CofCtx *ov=cof_alloc(MAX_DNF);
@@ -2476,7 +2929,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
                         cur_cof=ov[oi];
                         (void)cof_push_env(env);
                         if(!equal_at(prev_body[pj],pb.b,walk(ty,0,false,1,d+1),env+1,d+1))
-                            fail("hcom tube mismatch");
+                            reject_as("BoundaryMismatch","hcom tube mismatch");
                     }
                     cof_used=omark;
                 }
@@ -2494,6 +2947,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
     }
     case AT: {
         Term path=t[head_ep(infer(e.a,env,d+1),env,d+1)];
+        for(Id p=e.b;p && t[p].k==ENDS;p=t[p].b) dimension(t[p].a,env);
         if(path.k==CUBE) {
             if(path.a==0 && t[e.b].k!=ENDS) {
                 dimension(e.b,env);
@@ -2516,11 +2970,18 @@ static Id infer(Id x,unsigned env,unsigned d) {
     case ROW: {
         unsigned level=level_const(0);
         CofCtx saved_cof=cur_cof;
+        Id previous=0;
         for(Id r=x;t[r].a;r=t[r].b) {
             if(env>=DEPTH) fail("record depth");
             Id field=t[t[r].a].a;
-            unsigned k=universe(field,env,d+1);
-            level=level_join(level,k);
+            /* Repeating the very same closed field type adds no
+               universe constraint. Open fields must be rechecked
+               because the same index may refer to a new binder. */
+            if(!previous || field!=previous || t[field].bound) {
+                unsigned k=universe(field,env,d+1);
+                level=level_join(level,k);
+            }
+            previous=field;
             (void)cof_push_env(env);
             ctx[env++]=field;
         }
@@ -2533,7 +2994,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
             Id named=instantiate_record(row);
             if(named) row=named;
         }
-        if(t[row].k!=ROW) fail("expected record");
+        if(t[row].k!=ROW) reject_as("ExpectedRecord","expected record");
         while(t[row].a) {
             Term f=t[t[row].a];
             if(f.b==e.b) return f.a;
@@ -2542,6 +3003,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
         fail("unknown field");
     }
     case ASC:
+        if(checked_let(x,env)) return e.a;
         formation(e.a,env,d+1);
         check(e.b,e.a,env,d+1);
         return e.a;
@@ -2588,16 +3050,51 @@ static Id infer(Id x,unsigned env,unsigned d) {
         return node(U,level_join(a,b),0);
     }
     case APP: {
-        Term p=t[head_ep(infer(e.a,env,d+1),env,d+1)];
-        if(p.k!=PI) fail("application of nonfunction");
-        enum DomSort ds=dom_sort(p.a);
-        if(ds==DOM_DIM) dimension(e.b,env);
-        else if(ds==DOM_COF) check_cof(e.b,env,d+1);
-        else if(ds==DOM_PROOF) {
-            if(t[e.b].k!=STAR) fail("expected proof");
-            if(!cof_entails(&cur_cof,t[head(p.a,0)].a,env)) fail("cofibration not entailed");
-        } else check(e.b,p.a,env,d+1);
-        return instantiate(p.b,e.b);
+        /* Peel the application spine, then instantiate dependent
+           codomains from left to right after checking each argument. */
+        Id prefix=t[x].a;
+        Id args[TRAVERSAL_LIMIT];
+        unsigned n=0;
+        while(t[x].k==APP) {
+            step(d);
+            if(n==TRAVERSAL_LIMIT) fail("application limit");
+            args[n++]=t[x].b;
+            x=t[x].a;
+        }
+        Id ty=infer(x,env,d+1);
+        while(n) {
+            Id arg=args[--n];
+            Term p=t[head_ep(ty,env,d+1)];
+            if(p.k!=PI && t[x].k==CTOR) fail_at("CannotInfer",__func__,line,checking,"constructor applied beyond its fields");
+            if(p.k!=PI) fail("application of nonfunction");
+            enum DomSort ds=dom_sort(p.a);
+            if(ds==DOM_DIM) dimension(arg,env);
+            else if(ds==DOM_COF) check_cof(arg,env,d+1);
+            else if(ds==DOM_PROOF) {
+                if(t[arg].k!=STAR) {
+                    if(t[arg].k==VAR && t[arg].a<env && t[ctx[env-1-t[arg].a]].k==PROOF_SORT)
+                        fail_at("IllSorted",__func__,line,checking,"proof variable used as argument");
+                    fail_at("TypeMismatch",__func__,line,checking,"expected proof");
+                }
+                if(!cof_entails(&cur_cof,t[head(p.a,0)].a,env)) fail("cofibration not entailed");
+            } else {
+                /* For f (f (...)) with the identical checked prefix f,
+                   a constant codomain equal to the domain proves each
+                   intermediate application well typed by induction.
+                   Retain the complete term for evaluation. */
+                if(!n && t[arg].k==APP && t[arg].a==prefix &&
+                   (!t[p.b].bound || (t[p.b].k==VAR && t[p.b].a>0)) &&
+                   equal_type(instantiate(p.b,arg),p.a,env,d+1)) {
+                    do {
+                        step(d);
+                        arg=t[arg].b;
+                    } while(t[arg].k==APP && t[arg].a==prefix);
+                }
+                check(arg,p.a,env,d+1);
+            }
+            ty=instantiate(p.b,arg);
+        }
+        return ty;
     }
     case LAM: fail("lambda needs expected type");
     }

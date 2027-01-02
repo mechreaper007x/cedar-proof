@@ -27,6 +27,11 @@ jobs:
           name: compatibility
           path: |
             compatibility.tsv
+            unresolved.tsv
+            diagnostics.tsv
+            metrics.tsv
+            surface.tsv
+            surface-diagnostics.tsv
             programs.tsv
             normal.tsv
             generated.c

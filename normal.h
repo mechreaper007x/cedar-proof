@@ -1,14 +1,55 @@
 /* Normalize on demand while rendering. Refuse unsupported forms instead
    of substituting a placeholder that could be mistaken for a result. */
 static Name scope[DEPTH];
-/* Invert decode_name for binders and occurrences. Unquoted -- would
-   consume the rest of the line as a comment. */
+/* A bare name must be one complete lexer identifier and must not be
+   interpreted as syntax before lookup. Keep this predicate in step with
+   next(), identifier(), name(), and simple(). All other names round-trip
+   through decode_name's quoted representation. */
+static bool bare_normal_name(const char *s) {
+    if(surface && (!strcmp(s,"[]") || surface_fixity_for_name(s)>=0)) return true;
+    static const char *const reserved[]={
+        "_","Type","in","let","the","elim","record","Sub","in_s","out_s",
+        "Ext","Path","PathP","coe","fcoe","tcoe","V","vin","vproj","box",
+        "cap","hcom","data","symbol","sealed","axiom","where","Prim",NULL
+    };
+    for(unsigned i=0;reserved[i];i++) if(!strcmp(s,reserved[i])) return false;
+    if(!strncmp(s,"λ",2) || !strncmp(s,"Υ",2)) return false;
+    static const char *const atomic[]={"ℕ","ℤ","ℓ","𝔹",NULL};
+    for(unsigned i=0;atomic[i];i++)
+        if(!strncmp(s,atomic[i],strlen(atomic[i]))) return !strcmp(s,atomic[i]);
+    const char *p=s;
+    unsigned n;
+    if(letter((unsigned char)*p)) ++p;
+    else if(greek_at(p)) p+=2;
+    else if((n=extra_letter_len(p))) p+=n;
+    else return false;
+    while(*p) {
+        if(letter((unsigned char)*p) || isdigit((unsigned char)*p) ||
+           *p=='\'' || (*p=='-' && p[1]!='-')) ++p;
+        else if(greek_at(p) && strncmp(p,"Υ",2)) p+=2;
+        else if((n=extra_letter_len(p)) || (n=sup_len(p))) p+=n;
+        else return false;
+    }
+    return true;
+}
+static size_t printed_name_len(const char *s) {
+    if(bare_normal_name(s)) return strlen(s);
+    size_t n=2;
+    for(const unsigned char *p=(const unsigned char*)s;*p;++p) {
+        unsigned c=*p;
+        if(c==1) {
+            if(p[1]=='E' && !p[2]) break;
+            if(p[1]!='0' && p[1]!='1') fail("invalid encoded name");
+            c=*++p-'0';
+        }
+        n+=(c<32 || c==127) ? (c<16 ? 5u : 6u) :
+            (c=='"' || c=='\\') ? 2u : 1u;
+    }
+    return n;
+}
+/* Invert decode_name for binders and occurrences. */
 static void fprint_name(const char *s) {
-    bool quote=!*s || isdigit((unsigned char)*s) || *s=='-' || strstr(s,"--") ||
-        !strcmp(s,"Type") || !strcmp(s,"in") || !strcmp(s,"let") ||
-        !strcmp(s,"the") || !strcmp(s,"elim");
-    for(const unsigned char *p=(const unsigned char *)s; *p; ++p)
-        if(*p<=32 || *p==127 || strchr(".\"\\():=;{}[]|@,+*",*p)) quote=true;
+    bool quote=!bare_normal_name(s);
     if(!quote) { fputs(s,stdout); return; }
     putchar('"');
     for(const unsigned char *p=(const unsigned char *)s; *p; ++p) {
@@ -28,17 +69,38 @@ static void fprint_name(const char *s) {
 }
 
 static void pick_named(Id node_id,unsigned env,const char *fallback,Name out) {
-    uint16_t h=node_hint[node_id];
+    uint16_t h=t[node_id].hint;
     const char *base=h==0xFFFFu ? "x" : h==0xFFFEu ? "w" : h==0xFFFDu ? "y" : h==0xFFFCu ? "j" : h ? labels[h-1] : fallback;
     snprintf(out,sizeof(Name),"%s",base);
     for(unsigned primes=0;primes<8;primes++) {
         bool taken=false;
         for(unsigned j=0;j<env;j++) if(!strcmp(scope[j],out)) { taken=true; break; }
         if(!taken) return;
+        /* The encoded empty name is a complete token. Appending a
+           prime would leave an invalid escape in the middle. */
+        if(out[0]==1 && out[1]=='E' && !out[2]) {
+            snprintf(out,sizeof(Name),"%s",fallback);
+            continue;
+        }
         size_t len=strlen(out);
         if(len+1<sizeof(Name)) { out[len]='\''; out[len+1]=0; }
     }
     snprintf(out,sizeof(Name),"i%u",env);
+}
+/* The new type binders must not hide a printable free/global name. */
+static bool render_name_taken(const char *name,unsigned env) {
+    for(unsigned j=0;j<env;j++) if(!strcmp(scope[j],name)) return true;
+    for(unsigned j=0;j<count;j++) if(!strcmp(names[j],name)) return true;
+    return false;
+}
+static void pick_type_name(Id node_id,unsigned env,const char *fallback,Name out) {
+    pick_named(node_id,env,fallback,out);
+    if(!render_name_taken(out,env) && printed_name_len(out)<sizeof(Name)) return;
+    for(unsigned j=0;j<=DEFINITIONS+DEPTH;j++) {
+        snprintf(out,sizeof(Name),"v%u_%u",env,j);
+        if(!render_name_taken(out,env)) return;
+    }
+    fail("normal binder name limit");
 }
 static void pick_dim_name(Id node_id,unsigned env,Name out) {
     pick_named(node_id,env,"z",out);
@@ -50,16 +112,16 @@ static void cof_clause_print(const CofCtx *c,unsigned env) {
             unsigned rep=cof_find((CofCtx*)c,2+lvl);
             if(rep!=2+lvl) {
                 if(!first) fputs(" ∧ ",stdout);
-                fputs(scope[lvl],stdout);
+                fprint_name(scope[lvl]);
                 fputs(" = ",stdout);
                 if(rep<2) printf("%u",rep);
-                else fputs(scope[rep-2],stdout);
+                else fprint_name(scope[rep-2]);
                 first=false;
             }
         }
         if(cof_is_assumed(c,lvl)) {
             if(!first) fputs(" ∧ ",stdout);
-            fputs(scope[lvl],stdout);
+            fprint_name(scope[lvl]);
             first=false;
         }
     }
@@ -75,6 +137,96 @@ static Id cof_dim_rep(Id x,unsigned env) {
     }
     return x;
 }
+/* In surface syntax only records with two or more consecutive
+   numeric labels can use a tuple. Preserve names on all other rows. */
+static bool numeric_tuple(Id id) {
+    unsigned n=0;
+    for(Id r=id;t[r].a;r=t[r].b) {
+        char label_text[16];
+        snprintf(label_text,sizeof label_text,"%u",n++);
+        if(strcmp(labels[t[t[r].a].b],label_text)) return false;
+    }
+    return n>=2;
+}
+static void render(Id id,unsigned env,unsigned precedence,unsigned d);
+/* A hidden argument is redundant only if the displayed form of a
+   later explicit field can synthesize the relevant index on its own.
+   A point constructor with uniform parameters needs an expected type. */
+static bool printable_inference(Data *c,Id *args,unsigned i,unsigned env) {
+    for(unsigned j=i+1;j<c->fields;j++) {
+        if(c->hidden[j]) continue;
+        Id field=head(args[j],0),root=field;
+        while(t[root].k==APP) root=t[root].a;
+        if(t[root].k!=CTOR) continue;
+        Data *other=&data[t[root].b];
+        Data *sort=&data[t[other->owner].b];
+        if(other->ndim || sort->nparam || sort->nlevel) continue;
+        Id found=rigid_candidate(c->domain[j],operand_type(field,env),j-1-i,0);
+        if(found && same_pattern_term(head(found,0),head(args[i],0),0)) return true;
+    }
+    return false;
+}
+static bool render_point(Id term,unsigned env,unsigned precedence,unsigned d) {
+    Id root=term;
+    unsigned n=0;
+    while(t[root].k==APP && n<MEMBER_LIMIT) { ++n; root=t[root].a; }
+    Id ctor=t[root].k==LAPPLY ? t[root].a : root;
+    if(t[ctor].k!=CTOR) return false;
+    Data *c=&data[t[ctor].b];
+    if(c->ndim || c->fields!=n) return false;
+    unsigned k=0;
+    while(k<n && !c->hidden[k]) ++k;
+    if(k==n) return false;
+    Id args[MEMBER_LIMIT];
+    for(unsigned i=n;i;i--) { args[i-1]=t[term].b; term=t[term].a; }
+    if(precedence>1) putchar('(');
+    render(root,env,1,d+1);
+    for(unsigned i=0;i<n;i++) {
+        if(c->hidden[i] && printable_inference(c,args,i,env)) continue;
+        putchar(' ');
+        if(c->hidden[i]) {
+            unsigned hint=t[binder_at(t[ctor].a,i)].hint;
+            putchar('{');
+            if(hint && hint<=label_count) {
+                fprint_name(labels[hint-1]);
+                fputs(" = ",stdout);
+            }
+            render(args[i],env,0,d+1);
+            putchar('}');
+        } else render(args[i],env,2,d+1);
+    }
+    if(precedence>1) putchar(')');
+    return true;
+}
+static int binary_constructor(Id term) {
+    if(t[term].k!=APP || t[t[term].a].k!=APP) return -1;
+    Id fn=t[t[term].a].a;
+    if(t[fn].k!=CTOR) return -1;
+    Data *c=&data[t[fn].b];
+    if(c->fields!=2 || c->ndim || c->hidden[0] || c->hidden[1]) return -1;
+    return surface_fixity_for_name(names[t[fn].b]);
+}
+static void render_operand(Id term,SurfaceFixity parent,unsigned side,unsigned env,unsigned d) {
+    int idx=binary_constructor(head(term,0));
+    /* Ordinary applications bind more tightly than an infix operator.
+       Equal precedence may omit parentheses on the associative side. */
+    unsigned prec=1;
+    if(idx>=0) {
+        SurfaceFixity child=surface_fixities[idx];
+        if(child.precedence<parent.precedence ||
+           (child.precedence==parent.precedence &&
+            (parent.associativity!=side || child.associativity!=side))) prec=2;
+    }
+    render(term,env,prec,d+1);
+}
+static void render_v_face(Id axis,Id term,unsigned env,unsigned d) {
+    unsigned coord;
+    if(!dim_to_node(axis,env,&coord)) fail("invalid V dimension");
+    CofCtx saved=cur_cof;
+    if(!cof_add_eq(&cur_cof,coord,0)) fail("unreachable V face");
+    render(term,env,2,d+1);
+    cur_cof=saved;
+}
 static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
     step(d);
     for(;;) {
@@ -85,17 +237,42 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
     }
     Term e=t[id];
     switch(e.k) {
+    case ROW:
+        if(e.a) fail("unsupported normal form");
+        fputs("{}",stdout);
+        return;
     case U:
         if(levels[e.a].n) fail("unsupported normal form");
-        printf("Type %u",levels[e.a].c);
+        printf("Type %" PRIu64,levels[e.a].c);
         return;
     case PI: {
         Id zero=0;
-        if(t[e.a].k==INTERVAL || scan_vars_set(e.b,0,&zero,1,0)) fail("unsupported normal form");
+        bool dependent=scan_vars_set(e.b,0,&zero,1,0);
         if(precedence) putchar('(');
-        render(e.a,env,1,d+1);
-        fputs(" → ",stdout);
-        render(walk(e.b,0,true,0,0),env,0,d+1);
+        if(dependent) {
+            if(env>=DEPTH) fail("normal binder limit");
+            Id dom=head(e.a,0);
+            enum DomSort ds=dom_sort(dom);
+            if(ds==DOM_PROOF) fail("unsupported normal form");
+            Name binder;
+            pick_type_name(id,env,"x",binder);
+            putchar('(');
+            fprint_name(binder);
+            fputs(" : ",stdout);
+            render(e.a,env,0,d+1);
+            fputs(") → ",stdout);
+            strcpy(scope[env],binder);
+            Id saved=ctx[env];
+            CofCtx saved_cof=cof_push_env(env);
+            ctx[env]=(ds==DOM_DIM) ? 0 : e.a;
+            render(e.b,env+1,0,d+1);
+            ctx[env]=saved;
+            cur_cof=saved_cof;
+        } else {
+            render(e.a,env,1,d+1);
+            fputs(" → ",stdout);
+            render(walk(e.b,0,true,0,0),env,0,d+1);
+        }
         if(precedence) putchar(')');
         return;
     }
@@ -103,7 +280,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         fputs("elim ",stdout);
         for(unsigned i=0;i<env;i++)
             if(!strcmp(names[e.b],scope[i])) fail("captured name while rendering");
-        fputs(names[e.b],stdout);
+        fprint_name(names[e.b]);
         Data *sd=&data[e.b];
         Id mt=e.a;
         for(unsigned j=0;j<sd->nparam && t[mt].k==PI;j++) mt=t[mt].b;
@@ -111,7 +288,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             Id mdom=t[mt].a;
             for(unsigned j=0;j<=sd->nindex && t[mdom].k==PI;j++) mdom=t[mdom].b;
             mdom=head(mdom,0);
-            if(t[mdom].k==U && !levels[t[mdom].a].n) printf(" {%u}",levels[t[mdom].a].c);
+            if(t[mdom].k==U && !levels[t[mdom].a].n) printf(" {%" PRIu64 "}",levels[t[mdom].a].c);
         }
         return;
     }
@@ -121,18 +298,23 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             if(i!=e.b && t[globals[i]].k==CTOR && !strcmp(names[i],names[e.b])) { dup=true; break; }
         if(dup) {
             Id owner=data[e.b].owner;
-            printf("%s.%s",names[t[owner].b],names[e.b]);
+            const char *owner_name=names[t[owner].b];
+            for(unsigned i=0;i<env;i++)
+                if(!strcmp(owner_name,scope[i])) fail("captured name while rendering");
+            fprint_name(owner_name);
+            putchar('.');
+            fprint_name(names[e.b]);
             return;
         }
         for(unsigned i=0;i<env;i++)
             if(!strcmp(names[e.b],scope[i])) fail("captured name while rendering");
-        fputs(names[e.b],stdout);
+        fprint_name(names[e.b]);
         return;
     }
     case SORT: case PARAM: case SEALED:
         for(unsigned i=0;i<env;i++)
             if(!strcmp(names[e.b],scope[i])) fail("captured name while rendering");
-        fputs(names[e.b],stdout);
+        fprint_name(names[e.b]);
         return;
     case VAR: {
         if(e.a>=env) fail("unbound normal form");
@@ -211,7 +393,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             step(d);
             if(env>=DEPTH) fail("unsupported normal binder");
             if(e.a>>2) strcpy(scope[env],labels[(e.a>>2)-1]);
-            else if(node_hint[id]) pick_named(id,env,"x",scope[env]);
+            else if(t[id].hint) pick_named(id,env,"x",scope[env]);
             else snprintf(scope[env],sizeof(Name),"v%u",env);
             for(unsigned i=0;i<env;i++)
                 if(!strcmp(scope[i],scope[env])) fail("shadowing in normal form");
@@ -230,6 +412,19 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         if(precedence) putchar(')');
         return;
     case APP:
+        if(surface) {
+            int index=binary_constructor(id);
+            if(index>=0) {
+                SurfaceFixity op=surface_fixities[index];
+                if(precedence>1) putchar('(');
+                render_operand(t[e.a].b,op,1,env,d);
+                printf(" %s ",op.token);
+                render_operand(e.b,op,2,env,d);
+                if(precedence>1) putchar(')');
+                return;
+            }
+            if(render_point(id,env,precedence,d)) return;
+        }
         if(precedence>1) putchar('(');
         render(e.a,env,1,d+1);
         putchar(' ');
@@ -244,7 +439,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
     case POINT: printf("%u",e.a); return;
     case PLAM: case CUBE: {
         if(precedence) putchar('(');
-        if(e.k==PLAM) fputs("⟨",stdout);
+        if(e.k==PLAM) fputs(surface ? "λ " : "⟨",stdout);
         else fputs("Ext (",stdout);
         unsigned base_env=env;
         Id saved_ctx[DEPTH];
@@ -257,7 +452,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
                 for(unsigned i=0;i<=pe.a;i++) {
                     step(d);
                     if(env>=DEPTH) fail("normal binder limit");
-                    if(pe.a==0 && node_hint[body]) pick_dim_name(body,env,scope[env]);
+                    if(pe.a==0 && t[body].hint) pick_dim_name(body,env,scope[env]);
                     else if(pe.a==0 && cur_idx==0 && t[head(pe.b,0)].k!=PLAM && env>0) pick_named(body,env,"x",scope[env]);
                     else if(cur_idx<18) snprintf(scope[env],sizeof(Name),"%c",'i'+(int)cur_idx);
                     else snprintf(scope[env],sizeof(Name),"i%u",cur_idx);
@@ -272,7 +467,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
                 }
                 body=head(pe.b,0);
             }
-            fputs("⟩ ",stdout);
+            fputs(surface ? ". " : "⟩ ",stdout);
             render(body,env,0,d+1);
             cur_cof=saved_cof;
             while(env>base_env) { --env; ctx[env]=saved_ctx[env-base_env]; }
@@ -309,10 +504,9 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             fputs("Ext (",stdout);
             step(d);
             if(env>=DEPTH) fail("normal binder limit");
-            for(unsigned j=0;j<env;j++)
-                if(!strcmp(scope[j],"i")) fail("shadowing in normal form");
-            fputs("i. ",stdout);
-            strcpy(scope[env],"i");
+            pick_type_name(id,env,"i",scope[env]);
+            fprint_name(scope[env]);
+            fputs(". ",stdout);
             Id saved=ctx[env];
             CofCtx saved_cof=cof_push_env(env);
             ctx[env]=0;
@@ -323,20 +517,26 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             if(precedence) putchar(')');
             return;
         }
+        if(!ends.a || !ends.b) fail("unsupported normal form");
         if(precedence) putchar('(');
-        fputs("Path ",stdout);
-        {
+        Id zero=0;
+        if(scan_vars_set(e.a,0,&zero,1,0)) {
+            fputs("PathP (",stdout);
             step(d);
             if(env>=DEPTH) fail("normal binder limit");
-            for(unsigned j=0;j<env;j++)
-                if(!strcmp(scope[j],"i")) fail("shadowing in normal form");
-            strcpy(scope[env],"i");
+            pick_type_name(id,env,"i",scope[env]);
+            fprint_name(scope[env]);
+            fputs(". ",stdout);
             Id saved=ctx[env];
             CofCtx saved_cof=cof_push_env(env);
             ctx[env]=0;
-            render(e.a,env+1,2,d+1);
+            render(e.a,env+1,0,d+1);
             cur_cof=saved_cof;
             ctx[env]=saved;
+            putchar(')');
+        } else {
+            fputs("Path ",stdout);
+            render(walk(e.a,0,true,0,0),env,2,d+1);
         }
         putchar(' ');
         render(ends.a,env,2,d+1);
@@ -348,7 +548,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
     case AT: {
         if(precedence>1) putchar('(');
         render(e.a,env,1,d+1);
-        fputs(" @ ",stdout);
+        fputs(surface ? " " : " @ ",stdout);
         Id coords[DEPTH];
         unsigned n=0;
         if(t[e.b].k==ENDS) {
@@ -373,7 +573,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             for(unsigned i=0;i<nl;i++) {
                 if(i) fputs(", ",stdout);
                 if(levels[lvls[i]].n) fail("unsupported normal form");
-                printf("%u",levels[lvls[i]].c);
+                printf("%" PRIu64,levels[lvls[i]].c);
             }
             putchar('}');
         }
@@ -418,11 +618,11 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         fputs("V ",stdout);
         render(ra.a,env,2,d+1);
         putchar(' ');
-        render(ra.b,env,2,d+1);
+        render_v_face(ra.a,ra.b,env,d);
         putchar(' ');
         render(be.a,env,2,d+1);
         putchar(' ');
-        render(be.b,env,2,d+1);
+        render_v_face(ra.a,be.b,env,d);
         if(precedence>1) putchar(')');
         return;
     }
@@ -432,13 +632,13 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         fputs("vin ",stdout);
         render(ra.a,env,2,d+1);
         putchar(' ');
-        render(ra.b,env,2,d+1);
+        render_v_face(ra.a,ra.b,env,d);
         putchar(' ');
         render(b_eu.a,env,2,d+1);
         putchar(' ');
-        render(e_uv.a,env,2,d+1);
+        render_v_face(ra.a,e_uv.a,env,d);
         putchar(' ');
-        render(uv.a,env,2,d+1);
+        render_v_face(ra.a,uv.a,env,d);
         putchar(' ');
         render(uv.b,env,2,d+1);
         if(precedence>1) putchar(')');
@@ -450,11 +650,11 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         fputs("vproj ",stdout);
         render(ra.a,env,2,d+1);
         putchar(' ');
-        render(ra.b,env,2,d+1);
+        render_v_face(ra.a,ra.b,env,d);
         putchar(' ');
         render(b_ep.a,env,2,d+1);
         putchar(' ');
-        render(ep.a,env,2,d+1);
+        render_v_face(ra.a,ep.a,env,d);
         putchar(' ');
         render(ep.b,env,2,d+1);
         if(precedence>1) putchar(')');
@@ -487,7 +687,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             Id saved=ctx[env];
             CofCtx saved_cof=cof_push_env(env);
             ctx[env]=0;
-            printf("%s. ",scope[env]);
+            fprint_name(scope[env]); fputs(". ",stdout);
             render(pb.b,env+1,0,d+1);
             cur_cof=saved_cof;
             ctx[env]=saved;
@@ -520,7 +720,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             Id saved=ctx[env];
             CofCtx saved_cof=cof_push_env(env);
             ctx[env]=0;
-            printf("%s. ",scope[env]);
+            fprint_name(scope[env]); fputs(". ",stdout);
             render(bu.a,env+1,0,d+1);
             cur_cof=saved_cof;
             ctx[env]=saved;
@@ -541,8 +741,8 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         putchar(' ');
         render(rs.b,env,2,d+1);
         putchar(' ');
-        render(a_sc.a,env,2,d+1);
-        fputs(" [",stdout);
+        render(surface ? sc.b : a_sc.a,env,2,d+1);
+        fputs(surface ? " [ " : " [",stdout);
         bool first=true;
         for(Id cur=sc.a;cur;cur=t[cur].b) {
             Term pb=t[t[cur].a];
@@ -560,14 +760,18 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
             Id saved=ctx[env];
             CofCtx saved_cof=cof_push_env(env);
             ctx[env]=0;
-            printf("%s. ",scope[env]);
+            fprint_name(scope[env]); fputs(". ",stdout);
             render(pb.b,env+1,0,d+1);
             cur_cof=saved_cof;
             ctx[env]=saved;
             first=false;
         }
-        fputs("] ",stdout);
-        render(sc.b,env,2,d+1);
+        if(surface && !first) putchar(' ');
+        putchar(']');
+        if(!surface) {
+            putchar(' ');
+            render(sc.b,env,2,d+1);
+        }
         if(precedence>1) putchar(')');
         return;
     }
@@ -585,7 +789,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         Id saved=ctx[env];
         CofCtx saved_cof=cof_push_env(env);
         ctx[env]=0;
-        printf("%s. ",scope[env]);
+        fprint_name(scope[env]); fputs(". ",stdout);
         render(ba.a,env+1,0,d+1);
         cur_cof=saved_cof;
         ctx[env]=saved;
@@ -608,7 +812,7 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         Id saved=ctx[env];
         CofCtx saved_cof=cof_push_env(env);
         ctx[env]=0;
-        printf("%s. ",scope[env]);
+        fprint_name(scope[env]); fputs(". ",stdout);
         render(si.a,env+1,0,d+1);
         cur_cof=saved_cof;
         ctx[env]=saved;
@@ -625,25 +829,32 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         if(precedence>1) putchar(')');
         return;
     }
-    case REC:
-        fputs("record {",stdout);
+    case REC: {
+        bool tuple=surface && numeric_tuple(id);
+        fputs(tuple ? "(" : "record {",stdout);
         for(Id r=id;t[r].a;r=t[r].b) {
             Term field=t[t[r].a];
-            if(r!=id) fputs("; ",stdout);
-            printf("%s = ",labels[field.b]);
+            if(r!=id) fputs(tuple ? ", " : "; ",stdout);
+            if(!tuple) printf("%s = ",labels[field.b]);
             render(field.a,env,0,d+1);
         }
-        putchar('}');
+        putchar(tuple ? ')' : '}');
         return;
+    }
     default: fail("unsupported normal form");
     }
 }
 static void print_nf(const char *key) {
     fuel=STEP_LIMIT;
     cof_init(&cur_cof,0);
-    for(unsigned i=0;i<count;i++) {
+    /* Display runs after the last judgment. Surface normal forms
+       compute through abstract definitions, including the target. */
+    if(surface) for(unsigned j=0;j<sym_count;j++) cof_assume_sym(&cur_cof,j);
+    for(unsigned j=count;j;j--) {
+        unsigned i=j-1;
         if(strcmp(names[i],key)) continue;
-        if(t[globals[i]].k!=GLOBAL) fail("normalization requires a definition");
+        if(t[globals[i]].k!=GLOBAL && !(surface && t[globals[i]].k==SEALED))
+            fail("normalization requires a definition");
         Id id=head(globals[i],0);
         Id ty=t[globals[i]].a;
         unsigned env=0;

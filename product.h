@@ -29,7 +29,7 @@ static Id component(unsigned env,unsigned d,Name binder) {
         need(":");
         Id type=expr(env,d+1);
         need(")");
-        if(is("→")) fail("ambiguous product before arrow");
+        if(is("→")) parse_error("ambiguous product before arrow");
         return type;
     }
     return spine(env,d);

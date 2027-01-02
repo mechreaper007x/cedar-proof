@@ -1,0 +1,13 @@
+fn inc(x: u8) -> u8 requires { x < 255 } ensures { result ≡ x + 1 } { x + 1 }
+fn choose(flag: bool, x: u8) -> u8
+    ensures { ((flag ≡ true) → (result ≡ x)) × ((flag ≡ false) → (result ≡ 0)) }
+{ if flag { x } else { 0 } }
+pub fn run(x: u8, flag: bool) -> u8
+    ensures { ((x ≡ 255) → (result ≡ 0)) × ((x < 255) → ((flag ≡ true) → (result ≡ x + 1))) }
+{
+    let saved: u8 = x;
+    if x < 255 {
+        let saved = inc(saved);
+        choose(flag, saved)
+    } else { 0 }
+}

@@ -3,22 +3,23 @@ static void fresh_name(void) {
     name(names[count]);
     checking=names[count];
     if(!strcmp(names[count],"hcom:V")) fail("duplicate definition");
-    for(unsigned i=0;i<count;i++)
+    for(unsigned i=prelude_count;i<count;i++)
         if(!strcmp(names[i],names[count])) fail("duplicate definition");
 }
 /* Prenex level binders {l k}: fresh atoms, names in scope for the
    whole declaration, no duplicates. The caller restores lvlcount. */
 static void level_binders(Data *s,unsigned *saved) {
     *saved=lvlcount;
-    s->nlevel=0;
+    s->nlevel=lvlcount;
+    for(unsigned i=0;i<lvlcount;i++) s->levelatom[i]=lvlatom[i];
     if(!take("{")) return;
-    if(is("}")) fail("empty level parameter list");
+    if(is("}")) parse_error("empty level parameter list");
     for(;;) {
         if(lvlcount>=64 || s->nlevel>=FIELDS) fail("level parameter limit");
         Name nm;
         name(nm);
-        for(unsigned i=*saved;i<lvlcount;i++)
-            if(!strcmp(lvlname[i],nm)) fail("duplicate level parameter");
+        for(unsigned i=0;i<lvlcount;i++)
+            if(!strcmp(lvlname[i],nm)) parse_error("duplicate level parameter");
         strcpy(lvlname[lvlcount],nm);
         s->levelatom[s->nlevel]=fresh_level_atom();
         lvlatom[lvlcount]=s->levelatom[s->nlevel];
@@ -37,10 +38,7 @@ static Id wrap_sort_levels_group(Id x,MutualGroup *g,unsigned d) {
     if(g->nlevel && t[x].k==SORT) {
         for(unsigned j=0;j<g->nsorts;j++) {
             if(t[x].b==g->sorts[j]) {
-                Id chain=0;
-                for(unsigned i=g->nlevel;i--;)
-                    chain=node(ENDS,node(LEVEL,level_var(g->levelatom[i]),0),chain);
-                return node(LAPPLY,x,chain);
+                return at_group_levels(x,g);
             }
         }
     }
@@ -109,16 +107,15 @@ static void check_b_ext(Id x,MutualGroup *g,Id *bad_rec,unsigned nbad_rec,unsign
     if(nbad_rec && scan_vars_set(x,env_under+ndim,bad_rec,nbad_rec,0))
         fail("boundary external term mentions recursive field");
 }
-static void check_b_dim(Id x,unsigned ndim,unsigned env_under,BoundaryScope term_mask) {
+static void check_b_dim(Id x,unsigned ndim,unsigned env_under,BoundaryScope term_mask,bool tube_face) {
     if(t[x].k==POINT && t[x].a<=1) return;
     if(t[x].k==VAR) {
         if(t[x].a<env_under) {
-            if(boundary_term_at(term_mask,t[x].a)) fail("expected dimension in boundary");
-            return;
+            if(!boundary_term_at(term_mask,t[x].a)) return;
         }
         if(t[x].a<env_under+ndim) return;
     }
-    fail("expected dimension in boundary");
+    fail_at(tube_face ? "IllSorted" : "InvalidSignature",__func__,line,checking,"expected dimension in boundary");
 }
 /* B5 permits compound tube faces. The ordinary HCOM checker still
    checks each tube against the cap and against overlapping tubes. */
@@ -131,8 +128,8 @@ static void check_tube_face(Id phi,unsigned ndim,unsigned under,BoundaryScope ma
         check_tube_face(f.b,ndim,under,mask,d+1);
         return;
     case COF_EQ:
-        check_b_dim(f.a,ndim,under,mask);
-        check_b_dim(f.b,ndim,under,mask);
+        check_b_dim(f.a,ndim,under,mask,true);
+        check_b_dim(f.b,ndim,under,mask,true);
         return;
     case COF_TOP: case COF_BOT: return;
     default: fail("invalid boundary tube face");
@@ -163,8 +160,8 @@ static void check_boundary_term(Id m,Id expected_ty,Data *c,MutualGroup *g,unsig
     if(e.k==HCOM) {
         if(exp_pi) fail("expected function in boundary");
         Term rs=t[e.a], a_sc=t[e.b], sc=t[a_sc.b];
-        check_b_dim(rs.a,ndim,env_under,term_mask);
-        check_b_dim(rs.b,ndim,env_under,term_mask);
+        check_b_dim(rs.a,ndim,env_under,term_mask,false);
+        check_b_dim(rs.b,ndim,env_under,term_mask,false);
         Id hargs[2*FIELDS], hhead=0;
         unsigned hn=appl_args(a_sc.a,hargs,2*FIELDS,&hhead,NULL);
         if(t[hhead].k!=SORT || t[hhead].b!=want_sort) fail("invalid boundary hcom sort");
@@ -186,8 +183,8 @@ static void check_boundary_term(Id m,Id expected_ty,Data *c,MutualGroup *g,unsig
     if(e.k==FCOE) {
         if(exp_pi) fail("expected function in boundary");
         Term rs=t[e.a], ba=t[e.b];
-        check_b_dim(rs.a,ndim,env_under,term_mask);
-        check_b_dim(rs.b,ndim,env_under,term_mask);
+        check_b_dim(rs.a,ndim,env_under,term_mask,false);
+        check_b_dim(rs.b,ndim,env_under,term_mask,false);
         Id fargs[2*FIELDS], fhead=0;
         unsigned fn=appl_args(ba.a,fargs,2*FIELDS,&fhead,NULL);
         if(t[fhead].k!=SORT || t[fhead].b!=want_sort) fail("invalid boundary fcoe sort");
@@ -202,8 +199,8 @@ static void check_boundary_term(Id m,Id expected_ty,Data *c,MutualGroup *g,unsig
         return;
     }
     if(e.k==VAR || e.k==APP || e.k==CTOR || e.k==LAPPLY) {
-        Id args[2*FIELDS], hd=0;
-        unsigned n=appl_args(m,args,2*FIELDS,&hd,NULL);
+        Id args[2*FIELDS], hd=0,levels=0;
+        unsigned n=appl_args(m,args,2*FIELDS,&hd,&levels);
         if(t[hd].k==VAR) {
             if(t[hd].a<env_under+ndim) fail("invalid variable in boundary");
             unsigned rel=t[hd].a-(env_under+ndim);
@@ -228,7 +225,15 @@ static void check_boundary_term(Id m,Id expected_ty,Data *c,MutualGroup *g,unsig
             Data *c2=&data[g->ctors[cj]];
             if(g->sorts[g->ctor_owner[cj]]!=want_sort) fail("boundary constructor sort mismatch");
             unsigned off=c2->ndim ? nparam : 0;
-            if(n!=off+c2->fields) fail("boundary constructor arity");
+            if(n!=off+c2->fields) fail_at(c2->ndim ? "ConstructorArity" : "InvalidSignature",__func__,line,checking,"boundary constructor arity");
+            if(levels) {
+                unsigned actual[FIELDS];
+                unsigned nl=collect_levels(levels,actual,FIELDS);
+                if(nl!=g->nlevel) fail_at("InvalidSignature",__func__,line,checking,"boundary level arity");
+                for(unsigned j=0;j<nl;j++)
+                    if(actual[j]!=level_var(g->levelatom[j]))
+                        fail_at("InvalidSignature",__func__,line,checking,"boundary constructor levels");
+            }
             if(c2->ndim) {
                 for(unsigned j=0;j<nparam;j++)
                     if(!is_exact_param_var(args[j],j,nparam,nterm,ndim,env_under))
@@ -243,15 +248,98 @@ static void check_boundary_term(Id m,Id expected_ty,Data *c,MutualGroup *g,unsig
                     check_b_ext(args[off+f2],g,bad_rec,nbad_rec,env_under,ndim,term_mask);
             }
             for(unsigned f2=c2term;f2<c2->fields;f2++)
-                check_b_dim(args[off+f2],ndim,env_under,term_mask);
+                check_b_dim(args[off+f2],ndim,env_under,term_mask,false);
             return;
         }
     }
     fail("boundary term outside grammar");
 }
-/* Parse uniform parameters into paramtype/local/ctx starting at nparam. */
-static void parse_data_params(Id *paramtype,unsigned *nparam) {
-    while(is("(")) {
+/* Distinguish typed surface parameters from prenex universe levels. */
+static bool typed_data_group(void) {
+    if(!surface || !is("{")) return false;
+    char *saved=pos;
+    next();
+    while(identifier()) next();
+    bool typed=is(":");
+    pos=saved;
+    strcpy(tok,"{");
+    return typed;
+}
+/* Declarations build their telescope in ctx, outside the clause
+   parser. Expose just its checked prefix while reading the next type
+   or boundary. Never carry a field's domain into a later declaration. */
+static Id declaration_expr(unsigned env) {
+    if(!surface) return expr(env,0);
+    if(env>=DEPTH) fail("binder limit");
+    memcpy(surface_domain,ctx,env*sizeof(Id));
+    Id result=expr(env,0);
+    memset(surface_domain,0,env*sizeof(Id));
+    return result;
+}
+static void module_header(void) {
+    if(module_depth>=FIELDS) fail("module nesting limit");
+    need("_");
+    unsigned outer=module_arity,outer_levels=lvlcount;
+    if(is("{") && !typed_data_group()) {
+        Data scope;
+        level_binders(&scope,&outer_levels);
+    }
+    for(unsigned i=0;i<outer;i++) {
+        strcpy(local[i],module_names[i]);
+        ctx[i]=dom_sort(module_types[i])==DOM_DIM ? 0 : module_types[i];
+        (void)cof_push_env(i);
+    }
+    while(is("(") || typed_data_group()) {
+        bool hidden=is("{");
+        next();
+        unsigned base=module_arity;
+        do {
+            if(module_arity>=FIELDS) fail("module parameter limit");
+            Name key;
+            name(key);
+            for(unsigned i=0;i<module_arity;i++)
+                if(!strcmp(module_names[i],key)) fail("duplicate module parameter");
+            module_hidden[module_arity]=hidden;
+            strcpy(module_names[module_arity++],key);
+        } while(!is(":"));
+        need(":");
+        Id ty=declaration_expr(base);
+        need(hidden ? "}" : ")");
+        enum DomSort sort=dom_sort(ty);
+        if(sort==DOM_PROOF || (sort==DOM_TERM && formation(ty,base,0)==LARGE))
+            fail("unsupported module parameter sort");
+        for(unsigned i=base;i<module_arity;i++) {
+            strcpy(local[i],module_names[i]);
+            module_types[i]=walk(ty,0,false,i-base,0);
+            ctx[i]=sort==DOM_DIM ? 0 : module_types[i];
+            (void)cof_push_env(i);
+        }
+    }
+    need("where");
+    if(tok[0]) parse_error("unexpected module header input");
+    size_t indent=strspn(pending," ");
+    if(!indent) parse_error("empty module");
+    modules[module_depth].indent=indent+(module_depth ? modules[module_depth-1].indent : 0);
+    modules[module_depth].first=count;
+    modules[module_depth].arity=module_arity;
+    modules[module_depth].levels=lvlcount;
+    modules[module_depth].fixities=surface_fixity_count;
+    modules[module_depth].opens=open_alias_count;
+    pending_depth=++module_depth;
+    memmove(pending,pending+indent,strlen(pending+indent)+1);
+}
+static void module_parameters(Id *types,unsigned *arity) {
+    for(unsigned i=0;i<module_arity;i++) {
+        strcpy(local[i],module_names[i]);
+        if(dom_sort(module_types[i])!=DOM_TERM) fail("unsupported data parameter sort");
+        ctx[i]=types[i]=module_types[i];
+        (void)cof_push_env(i);
+    }
+    *arity=module_arity;
+}
+static void parse_data_params(Id *paramtype,unsigned *nparam,MutualGroup *g) {
+    while(is("(") || typed_data_group()) {
+        bool implicit=is("{");
         next();
         Name group[DEPTH];
         unsigned m=0;
@@ -264,8 +352,8 @@ static void parse_data_params(Id *paramtype,unsigned *nparam) {
         }
         need(":");
         unsigned before=*nparam;
-        Id type=expr(before,0);
-        need(")");
+        Id type=declaration_expr(before);
+        need(implicit ? "}" : ")");
         for(unsigned j=0;j<before;j++)
             for(unsigned k=0;k<m;k++)
                 if(!strcmp(local[j],group[k])) fail("duplicate parameter name");
@@ -275,6 +363,7 @@ static void parse_data_params(Id *paramtype,unsigned *nparam) {
         if(before+m>FIELDS) fail("parameter limit");
         if(formation(type,before,0)==LARGE) fail("dimension parameter type");
         for(unsigned j=0;j<m;j++) {
+            g->implicit_param[*nparam]=implicit;
             strcpy(local[*nparam],group[j]);
             paramtype[*nparam]=walk(type,0,false,j,0);
             ctx[*nparam]=paramtype[*nparam];
@@ -282,6 +371,42 @@ static void parse_data_params(Id *paramtype,unsigned *nparam) {
             ++(*nparam);
         }
     }
+}
+/* A constructor signature belongs to its result sort. If the result
+   is malformed, retain the constructor name for diagnosis. */
+static const char *signature_owner(Id type,const MutualGroup *group) {
+    while(t[type].k==PI) type=t[type].b;
+    while(t[type].k==APP) type=t[type].a;
+    bool written_levels=t[type].k==LAPPLY;
+    if(written_levels) type=t[type].a;
+    for(unsigned i=0;i<group->nsorts;i++) {
+        if(type!=globals[group->sorts[i]]) continue;
+        const char *owner=names[group->sorts[i]];
+        if(surface && written_levels)
+            fail_at("NotASignature",__func__,line,owner,"constructor target inherits declaration levels");
+        return owner;
+    }
+    return names[count];
+}
+/* A constructor's result indices may not depend on any of its final
+   dimension binders. Check scope before field formation and boundary
+   checking, which can otherwise obscure this signature error. */
+static void check_result_scope(Id type,const MutualGroup *g,unsigned nparam) {
+    unsigned ndim=0;
+    while(t[type].k==PI) {
+        ndim=t[t[type].a].k==INTERVAL ? ndim+1 : 0;
+        type=t[type].b;
+    }
+    if(!ndim || ndim>FIELDS) return;
+    Id args[2*FIELDS],hd,dimensions[FIELDS];
+    unsigned n=appl_args(type,args,2*FIELDS,&hd,NULL);
+    unsigned i=0;
+    while(i<g->nsorts && globals[g->sorts[i]]!=hd) ++i;
+    if(i==g->nsorts || n!=nparam+data[g->sorts[i]].nindex) return;
+    for(unsigned j=0;j<ndim;j++) dimensions[j]=j;
+    for(unsigned j=nparam;j<n;j++)
+        if(scan_vars_set(args[j],0,dimensions,ndim,0))
+            fail_at("NotStrictlyPositive",__func__,line,checking,"result index mentions dimension");
 }
 /* One or more mutual sorts sharing level binders, uniform parameters
    and one declared universe level, with per-sort index telescopes.
@@ -293,7 +418,8 @@ static bool datatype(void) {
     if(group_count>=MAX_GROUPS) fail("group limit");
     unsigned gid=group_count+1;
     MutualGroup *g=&groups[group_count];
-    g->nsorts=0; g->nctors=0; g->nlevel=0;
+    g->nsorts=0; g->nctors=0; g->nlevel=lvlcount;
+    for(unsigned i=0;i<lvlcount;i++) g->levelatom[i]=lvlatom[i];
     unsigned savedLvl=lvlcount;
     CofCtx saved_decl_cof=cur_cof;
     Name snames[MAX_GROUP_SORTS];
@@ -313,21 +439,27 @@ static bool datatype(void) {
         if(count+g->nsorts>=DEFINITIONS) fail("definition limit");
         Name nm;
         name(nm);
-        for(unsigned i=0;i<count;i++)
+        checking=nm;
+        for(unsigned i=prelude_count;i<count;i++)
             if(!strcmp(names[i],nm)) fail("duplicate definition");
         for(unsigned i=0;i<g->nsorts;i++)
             if(!strcmp(snames[i],nm)) fail("duplicate definition");
         strcpy(snames[g->nsorts],nm);
-        if(g->nsorts==0 && is("{")) {
+        checking=snames[g->nsorts];
+        if(g->nsorts==0 && is("{") && !typed_data_group()) {
             Data tmp;
             tmp.nlevel=0;
             level_binders(&tmp,&savedLvl);
             g->nlevel=tmp.nlevel;
             for(unsigned i=0;i<g->nlevel;i++) g->levelatom[i]=tmp.levelatom[i];
         }
-        if(is("(")) {
+        if(is("(") || typed_data_group() || (module_arity && !g->nsorts)) {
+            if(module_arity && !g->nsorts) {
+                module_parameters(paramtype,&nparam);
+                for(unsigned i=0;i<nparam;i++) g->implicit_param[i]=module_hidden[i];
+            }
             if(has_params) fail("duplicate parameter list in mutual declaration");
-            parse_data_params(paramtype,&nparam);
+            parse_data_params(paramtype,&nparam,g);
             for(unsigned j=0;j<nparam;j++) strcpy(param_local[j],local[j]);
             has_params=true;
         }
@@ -359,14 +491,14 @@ static bool datatype(void) {
                 if(!is_idx) break;
             }
             unsigned env=nparam+ni;
-            if(ni>=FIELDS || env>=DEPTH) fail("index limit");
+            if(ni>=MEMBER_LIMIT || env>=DEPTH) fail("index limit");
             char *saved=pos;
             Name savedTok;
             strcpy(savedTok,tok);
             bool named=false;
             Name group[DEPTH];
             unsigned m=0;
-            if(is("(")) {
+            if(is("(") && !(surface && named_component(false))) {
                 next();
                 char *probe=pos;
                 Name probeTok;
@@ -380,9 +512,9 @@ static bool datatype(void) {
                 else { pos=probe; strcpy(tok,probeTok); }
             }
             if(named) {
-                if(m>FIELDS-ni || m>DEPTH-env) fail("index limit");
+                if(m>MEMBER_LIMIT-ni || m>DEPTH-env) fail("index limit");
                 need(":");
-                Id type=expr(env,0);
+                Id type=declaration_expr(env);
                 need(")");
                 if(formation(type,env,0)==LARGE) fail("dimension index type");
                 for(unsigned j=0;j<m;j++) {
@@ -394,7 +526,26 @@ static bool datatype(void) {
             } else {
                 pos=saved;
                 strcpy(tok,savedTok);
-                Id type=spine(env,0);
+                const char *after=pos;
+                while(*after==' ') ++after;
+                if(!strncmp(after,"where",5) && !after[5+strspn(after+5," ")]) parse_error("sort requires a universe");
+                Id type;
+                if(surface && named_component(false)) {
+                    Id saved_dom[DEPTH];
+                    for(unsigned j=0;j<env;j++) { saved_dom[j]=surface_domain[j]; surface_domain[j]=ctx[j]; }
+                    Name binder;
+                    type=component(env,0,binder);
+                    type=product(env,0,type,binder);
+                    for(unsigned j=0;j<env;j++) surface_domain[j]=saved_dom[j];
+                } else {
+                    type=spine(env,0);
+                    if(surface && is("×")) {
+                        Id saved_dom[DEPTH];
+                        for(unsigned j=0;j<env;j++) { saved_dom[j]=surface_domain[j]; surface_domain[j]=ctx[j]; }
+                        type=product(env,0,type,"");
+                        for(unsigned j=0;j<env;j++) surface_domain[j]=saved_dom[j];
+                    }
+                }
                 local[env][0]=0;
                 sindextype[g->nsorts][ni]=type;
                 ctx[env]=type;
@@ -405,11 +556,16 @@ static bool datatype(void) {
         }
         need("Type");
         unsigned lv_cur=level_expr();
+        /* Surface data declarations require room for the derived
+           no-confusion family one universe above the written level. */
+        if(surface && levels[lv_cur].c>=16777216u)
+            fail_at("LevelTooLarge",__func__,line,checking,"derived family exceeds universe limit");
         if(!has_level) { shared_level=lv_cur; has_level=true; }
-        else if(lv_cur!=shared_level) fail("mutual sort level mismatch");
+        else if(lv_cur!=shared_level) fail_at("Parse",__func__,line,snames[0],"mutual sort level mismatch");
         for(unsigned k=0;k<ni;k++) {
             unsigned lv=formation(sindextype[g->nsorts][k],nparam+k,0);
-            if(lv==LARGE || !level_leq(lv,lv_cur)) fail("index universe too large");
+            if(lv==LARGE) fail("pretype used as index type");
+            if(!level_leq(lv,lv_cur)) fail_at("InvalidSignature",__func__,line,snames[0],"index universe too large");
         }
         snindex[g->nsorts]=ni;
         slevel[g->nsorts]=lv_cur;
@@ -422,7 +578,7 @@ static bool datatype(void) {
         ++g->nsorts;
         pending_start=g->nsorts;
         if(take("|")) {
-            if(used_shared) fail("mixed mutual declaration forms");
+            if(used_shared) parse_error("mixed mutual declaration forms");
             continue;
         }
         need("where");
@@ -430,6 +586,7 @@ static bool datatype(void) {
     }
     if(tok[0]) fail("unexpected data header");
     if(pending_start!=g->nsorts) fail("missing mutual sort type");
+    checking="";
     ++group_count;
     for(unsigned si=0;si<g->nsorts;si++) {
         strcpy(names[count],snames[si]);
@@ -447,7 +604,11 @@ static bool datatype(void) {
         s->sort_pos=si;
         Id kind=node(U,slevel[si],0);
         for(unsigned k=snindex[si];k;k--) kind=pi(sindextype[si][k-1],kind);
-        for(unsigned j=nparam;j;j--) kind=pi(paramtype[j-1],kind);
+        for(unsigned j=nparam;j;j--) {
+            kind=pi(paramtype[j-1],kind);
+            if(surface && param_local[j-1][0])
+                t[kind].hint=(uint16_t)(intern_label(param_local[j-1])+1);
+        }
         g->sorts[si]=count;
         globals[count]=node(SORT,kind,count);
         ++count;
@@ -464,14 +625,27 @@ static bool datatype(void) {
     while(read_line()) {
         if(buf[0]!=' ') { g->complete=true; lvlcount=savedLvl; cur_cof=saved_decl_cof; return true; }
         size_t spaces=strspn(buf," ");
-        if(indent && spaces!=indent) fail("inconsistent constructor indentation");
+        if(indent && spaces!=indent) parse_error("inconsistent constructor indentation");
         indent=spaces;
+        if(surface) (void)take("pub");
         if(g->nctors>=CASES) fail("constructor limit");
         if(count==DEFINITIONS) fail("definition limit");
-        name(names[count]);
-        checking=names[count];
-        for(unsigned j=0;j<g->nctors;j++)
-            if(!strcmp(names[g->ctors[j]],names[count])) fail("duplicate definition");
+        /* Resolve the shared signature before publishing any sibling.
+           Constructors share a telescope but have distinct global IDs. */
+        unsigned width=0;
+        do {
+            if(width>=CASES-g->nctors) fail("constructor limit");
+            if(width>=DEFINITIONS-count) fail("definition limit");
+            name(names[count+width]);
+            checking=g->nsorts==1 ? names[g->sorts[0]] : names[count+width];
+            for(unsigned j=0;j<g->nctors;j++)
+                if(!strcmp(names[g->ctors[j]],names[count+width]))
+                    fail_at("DuplicateDefinition",__func__,line,snames[0],"duplicate definition");
+            for(unsigned j=0;j<width;j++)
+                if(!strcmp(names[count+j],names[count+width]))
+                    fail_at("DuplicateDefinition",__func__,line,snames[0],"duplicate definition");
+            ++width;
+        } while(surface && identifier());
         need(":");
         Data *c=&data[count];
         c->first=0; c->owner=0; c->fields=0; c->cases=0;
@@ -479,14 +653,21 @@ static bool datatype(void) {
         c->nlevel=0; c->sortlevel=0; c->group_id=gid; c->sort_pos=0;
         c->ndim=0; c->boundary=0;
         CofCtx ctor_saved_cof=cur_cof;
-        Id type=expr(nparam,0);
+        implicit_count=0;
+        reading_signature=surface;
+        Id type=declaration_expr(nparam);
+        reading_signature=false;
+        const char *owner=signature_owner(type,g);
+        checking=owner;
+        check_result_scope(type,g,nparam);
         Id boundary=0;
         Id result=type;
         bool seen_dim=false;
         while(t[result].k==PI) {
             Id field=t[result].a;
             unsigned f=c->fields;
-            if(f==FIELDS) fail("field limit");
+            if(f==MEMBER_LIMIT) fail("field limit");
+            c->hidden[f]=surface && implicit_pi(result);
             if(t[head(field,0)].k==INTERVAL) {
                 seen_dim=true;
                 ++c->ndim;
@@ -520,7 +701,9 @@ static bool datatype(void) {
                     if(scan_vars_set(doms[i],i,bad,nbad,0))
                         fail("external field mentions recursive field");
                     unsigned lv=formation(doms[i],nparam+f+i,0);
-                    if(lv==LARGE || !level_leq(lv,level)) fail("field universe too large");
+                    if(lv==LARGE || !level_leq(lv,level)) {
+                        fail(lv==LARGE ? "pretype used as field type" : "field universe too large");
+                    }
                     ctx[nparam+f+i]=doms[i];
                 }
                 Id fargs[2*FIELDS];
@@ -530,19 +713,21 @@ static bool datatype(void) {
                 unsigned lvx[FIELDS];
                 unsigned nlvx=0;
                 if(level_chain(target,lvx,&nlvx,FIELDS)) {
+                    if(surface)
+                        fail_at("NotASignature",__func__,line,checking,"recursive target inherits declaration levels");
                     if(nlvx!=g->nlevel) fail("level argument arity");
                     for(unsigned i=0;i<nlvx;i++)
                         if(lvx[i]!=level_var(g->levelatom[i]))
-                            fail("level argument is not the declared parameter");
+                            fail_at("InvalidSignature",__func__,line,checking,"level argument is not the declared parameter");
                 }
                 for(unsigned j=0;j<nparam;j++)
                     if(t[fargs[j]].k!=VAR || t[fargs[j]].a!=k+f+nparam-1-j)
-                        fail("non-uniform parameter argument");
+                        parse_error("non-uniform parameter argument");
                 for(unsigned m=0;m<ts->nindex;m++) {
                     if(scan_vars_set(fargs[nparam+m],k,bad,nbad,0))
-                        fail("index mentions recursive field");
+                        fail_at("NotStrictlyPositive",__func__,line,checking,"index mentions recursive field");
                     if(mentions_group(fargs[nparam+m],g,0))
-                        fail("index mentions its own sort");
+                        fail_at("NotStrictlyPositive",__func__,line,checking,"index mentions its own sort");
                 }
                 if(formation(target,nparam+f+k,0)==LARGE) fail("recursive field is a pretype");
                 field=wrap_field_levels_group(field,g,0);
@@ -551,7 +736,9 @@ static bool datatype(void) {
                 if(scan_vars_set(field,0,bad,nbad,0))
                     fail("external field mentions recursive field");
                 unsigned lv=formation(field,nparam+f,0);
-                if(lv==LARGE || !level_leq(lv,level)) fail("field universe too large");
+                if(lv==LARGE || !level_leq(lv,level)) {
+                    fail(lv==LARGE ? "pretype used as field type" : "field universe too large");
+                }
             }
             ctx[nparam+f]=field;
             (void)cof_push_env(nparam+f);
@@ -560,6 +747,7 @@ static bool datatype(void) {
         }
         if(take("[")) {
             if(!c->ndim) fail("boundary on point constructor");
+            result=wrap_sort_levels_group(result,g,0);
             unsigned env=nparam+c->fields;
             Id *btail=&boundary;
             Id prev_phi[MAX_DNF], prev_m[MAX_DNF];
@@ -568,9 +756,9 @@ static bool datatype(void) {
                 do {
                     Id phi=cof_expr(env,0);
                     need("↦");
-                    Id mk=expr(env,0);
-                    check_cof(phi,env,0);
+                    Id mk=declaration_expr(env);
                     check_face_eq(phi,c->ndim,prev_phi,nprev);
+                    check_cof(phi,env,0);
                     {
                         unsigned nterm=c->fields-c->ndim;
                         Id bad_rec[FIELDS];
@@ -594,7 +782,7 @@ static bool datatype(void) {
                             unsigned no=cof_dnf(&clauses[ci],prev_phi[pj],env,ov,MAX_DNF,0);
                             for(unsigned oi=0;oi<no;oi++) {
                                 cur_cof=ov[oi];
-                                if(!equal_at(prev_m[pj],mk,result,env,0)) fail("path boundary mismatch");
+                                if(!equal_at(prev_m[pj],mk,result,env,0)) fail_at("BoundaryMismatch",__func__,line,checking,"path boundary mismatch");
                             }
                             cof_used=omark;
                         }
@@ -618,10 +806,12 @@ static bool datatype(void) {
             unsigned owner_pos=g->nsorts;
             for(unsigned si=0;si<g->nsorts;si++)
                 if(rhead==globals[g->sorts[si]]) { owner_pos=si; break; }
-            if(owner_pos>=g->nsorts) fail("wrong constructor result");
+            if(owner_pos>=g->nsorts) fail_at("Parse",__func__,line,snames[0],"wrong constructor result");
+            if(declared_owner!=MAX_GROUP_SORTS && declared_owner!=owner_pos)
+                parse_error("constructor belongs to another mutual sort");
             Data *os=&data[g->sorts[owner_pos]];
             unsigned f=c->fields;
-            if(rn!=nparam+os->nindex) fail("wrong constructor result");
+            if(rn!=nparam+os->nindex) parse_error("wrong constructor result");
             {
                 unsigned lvx[FIELDS];
                 unsigned nlvx=0;
@@ -629,44 +819,49 @@ static bool datatype(void) {
                     if(nlvx!=g->nlevel) fail("level argument arity");
                     for(unsigned i=0;i<nlvx;i++)
                         if(lvx[i]!=level_var(g->levelatom[i]))
-                            fail("level argument is not the declared parameter");
+                            fail_at("InvalidSignature",__func__,line,checking,"level argument is not the declared parameter");
                 }
             }
             for(unsigned j=0;j<nparam;j++)
                 if(t[rargs[j]].k!=VAR || t[rargs[j]].a!=f+nparam-1-j)
-                    fail("non-uniform parameter argument");
+                    parse_error("non-uniform parameter argument");
             Id bad[FIELDS];
             unsigned nbad=0;
             for(unsigned e=0;e<f;e++)
                 if(recursive_field_group(c,g,e)) bad[nbad++]=f-1-e;
             for(unsigned m=0;m<os->nindex;m++) {
                 if(scan_vars_set(rargs[nparam+m],0,bad,nbad,0))
-                    fail("result index mentions recursive field");
+                    fail_at("NotStrictlyPositive",__func__,line,checking,"result index mentions recursive field");
                 if(c->ndim) {
                     Id dbad[FIELDS];
                     for(unsigned k=0;k<c->ndim;k++) dbad[k]=k;
                     if(scan_vars_set(rargs[nparam+m],0,dbad,c->ndim,0))
-                        fail("result index mentions dimension");
+                        fail_at("NotStrictlyPositive",__func__,line,checking,"result index mentions dimension");
                 }
                 if(mentions_group(rargs[nparam+m],g,0))
-                    fail("result index mentions its own sort");
+                    fail_at("NotStrictlyPositive",__func__,line,checking,"result index mentions its own sort");
             }
             if(formation(result,nparam+f,0)==LARGE) fail("wrong constructor result");
             c->owner=globals[g->sorts[owner_pos]];
             c->result=wrap_sort_levels_group(result,g,0);
-            unsigned ci=g->nctors++;
-            g->ctors[ci]=count;
-            g->ctor_owner[ci]=owner_pos;
             if(!os->cases) os->first=count;
-            ++os->cases;
+            for(unsigned j=0;j<width;j++) {
+                unsigned ci=g->nctors++;
+                g->ctors[ci]=count+j;
+                g->ctor_owner[ci]=owner_pos;
+            }
+            os->cases+=width;
         }
         Id ctor_ty=type;
         if(c->ndim) {
             Data *os=&data[t[c->owner].b];
             for(unsigned j=os->nparam;j;j--) ctor_ty=pi(os->paramtype[j-1],ctor_ty);
         }
-        globals[count]=node(CTOR,ctor_ty,count);
-        ++count;
+        for(unsigned j=0;j<width;j++) {
+            if(j) data[count+j]=*c;
+            globals[count+j]=node(CTOR,ctor_ty,count+j);
+        }
+        count+=width;
     }
     g->complete=true;
     lvlcount=savedLvl;
@@ -689,6 +884,7 @@ static bool record_decl(void) {
     CofCtx saved_rec_cof=cur_cof;
     unsigned savedLvl;
     level_binders(s,&savedLvl);
+    if(module_arity) module_parameters(s->paramtype,&s->nparam);
     while(is("(")) {
         next();
         Name group[DEPTH];
@@ -702,7 +898,7 @@ static bool record_decl(void) {
         }
         need(":");
         unsigned before=s->nparam;
-        Id type=expr(before,0);
+        Id type=declaration_expr(before);
         need(")");
         for(unsigned j=0;j<before;j++)
             for(unsigned k=0;k<m;k++)
@@ -721,11 +917,13 @@ static bool record_decl(void) {
         }
     }
     need(":");
-    need("Type");
+    if(!take("Type")) parse_error("record requires a universe");
     unsigned level=level_expr();
     s->sortlevel=level;
     need("where");
     if(tok[0]) fail("unexpected record header");
+    for(unsigned k=0;k<s->nparam;k++) surface_domain[k]=s->paramtype[k];
+    unsigned fixity_mark=surface_fixity_count;
     size_t indent=0;
     bool more=false;
     while(read_line()) {
@@ -733,22 +931,38 @@ static bool record_decl(void) {
         size_t spaces=strspn(buf," ");
         if(indent && spaces!=indent) fail("inconsistent field indentation");
         indent=spaces;
-        if(s->fields==FIELDS) fail("field limit");
+        if(surface && (is("infixl") || is("infixr") || is("infix"))) {
+            unsigned before_fix=surface_fixity_count;
+            surface_fixity_declaration();
+            for(unsigned k=before_fix;k<surface_fixity_count;k++) {
+                if(record_fixity_count>=sizeof record_fixities/sizeof record_fixities[0])
+                    fail("record fixity limit");
+                record_fixities[record_fixity_count++]=(RecordFixity){.rec_def=count,.fix=surface_fixities[k]};
+            }
+            continue;
+        }
+        if(surface) (void)take("pub");
+        if(s->fields==MEMBER_LIMIT) fail("field limit");
         Name field;
-        name(field);
+        if(surface && isdigit((unsigned char)*tok)) field_name(field);
+        else name(field);
         unsigned env=s->nparam+s->fields;
         for(unsigned j=0;j<env;j++)
             if(!strcmp(local[j],field)) fail("duplicate record name");
         need(":");
-        Id type=expr(env,0);
+        Id type=declaration_expr(env);
         if(tok[0]) fail("unexpected field input");
         unsigned field_level=formation(type,env,0);
-        if(field_level==LARGE || !level_leq(field_level,level)) fail("field universe too large");
+        if(field_level==LARGE) fail("pretype used as field type");
+        if(!level_leq(field_level,level)) fail("field universe too large");
         strcpy(local[env],field);
         ctx[env]=type;
+        surface_domain[env]=type;
         s->reclabel[s->fields]=intern_label(field);
         s->domain[s->fields++]=type;
     }
+    for(unsigned k=0;k<s->nparam+s->fields;k++) surface_domain[k]=0;
+    surface_fixity_count=fixity_mark;
     Id kind=node(U,level,0);
     for(unsigned k=s->nparam;k;k--) kind=pi(s->paramtype[k-1],kind);
     globals[count]=node(RSORT,kind,count);
