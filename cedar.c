@@ -1793,7 +1793,7 @@ static Id spine(unsigned env,unsigned d) {
             if(hidden_n) {
                 Id rem=operand_type(x,env),actual=operand_type(arg,env);
                 Id solved=rem && actual ? solve_hidden_block(x,root,rem,hidden_n,actual,0,env) : 0;
-                if(solved) { x=solved; args=applied+hidden_n; pending_middle=false; }
+                if(solved) { x=solved; args=applied+hidden_n; }
             }
         }
         pending_middle=surface && !paren && !written_implicit && args && args<FIELDS &&

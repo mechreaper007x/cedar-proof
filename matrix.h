@@ -769,7 +769,6 @@ static Id matrix_call(unsigned env,unsigned d) {
     Id args[MATRIX_ARGS]={0};
     bool arg_blocked[MATRIX_ARGS]={false};
     unsigned outer_blocked=blocked_ref_count;
-    ++allow_blocked_call;
     for(unsigned j=0;j<arity;j++) {
         Id binder=matrix_binder[j];
         if(omitted_pattern(binder)) continue;
@@ -793,7 +792,6 @@ static Id matrix_call(unsigned env,unsigned d) {
         arg_blocked[j]=blocked_ref_count!=before;
         if(hidden) need("}");
     }
-    --allow_blocked_call;
     /* Fill a missing argument only from a rigid occurrence in a
        later operand's type. The actual instantiated domains are used
        to complete constructor spines before comparing kept arguments. */

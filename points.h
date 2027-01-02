@@ -113,6 +113,32 @@ static Id lower_vars(Id x,unsigned base,unsigned d) {
     return x;
 }
 
+static bool is_pretype_term(Id x,unsigned d) {
+    step(d);
+    if(!x) return false;
+    Id h=head(x,d+1);
+    Term e=t[h];
+    if(e.k==INTERVAL || e.k==COF_TYPE || e.k==PROOF_SORT || e.k==PRETYPE) return true;
+    if(e.k==PI) return dom_sort(e.a)!=DOM_TERM || is_pretype_term(e.b,d+1);
+    return false;
+}
+static bool sol_is_pretype(Id dom,Id value,unsigned env) {
+    if(t[value].k!=LAM) {
+        if(t[dom].k==U) return is_pretype_term(value,0);
+        Id kind=operand_type(value,env);
+        while(t[dom].k==PI && kind && t[kind].k==PI) {
+            dom=t[dom].b;
+            kind=t[kind].b;
+        }
+        return false;
+    }
+    if(env>=DEPTH || t[dom].k!=PI || (t[value].a&3u)==DOM_PROOF) return false;
+    Id old=surface_domain[env];
+    surface_domain[env]=t[dom].a;
+    bool bad=sol_is_pretype(t[dom].b,t[value].b,env+1);
+    surface_domain[env]=old;
+    return bad;
+}
 /* Match `formal` against `actual` (with `nvars` unknowns at de Bruijn
    indices `base + (nvars - 1 - slot)`) to collect candidate values.
    Unfolds outer type aliases only; never guesses through arbitrary
@@ -167,6 +193,24 @@ static void rigid_match(Id formal,Id actual,unsigned base,unsigned nvars,
         rigid_match(t[t[fh].b].b,t[t[ah].b].b,base,nvars,sol,d+1);
         return;
     }
+    if(t[fh].k==PATH && t[ah].k==CUBE && !t[ah].a) {
+        Id fam=t[t[ah].b].a,sys=t[t[ah].b].b,e0=0,e1=0;
+        for(Id s=sys;s;s=t[s].b) {
+            Term pair=t[t[s].a],phi=t[pair.a];
+            if(phi.k!=COF_EQ) continue;
+            Id side=0;
+            if(t[phi.a].k==VAR && !t[phi.a].a && t[phi.b].k==POINT) side=phi.b;
+            else if(t[phi.b].k==VAR && !t[phi.b].a && t[phi.a].k==POINT) side=phi.a;
+            if(!side) continue;
+            Id v=instantiate(pair.b,side);
+            if(t[side].a==0) e0=v;
+            else if(t[side].a==1) e1=v;
+        }
+        rigid_match(t[fh].a,fam,base+1,nvars,sol,d+1);
+        if(e0) rigid_match(t[t[fh].b].a,e0,base,nvars,sol,d+1);
+        if(e1) rigid_match(t[t[fh].b].b,e1,base,nvars,sol,d+1);
+        return;
+    }
     if(t[fh].k==PI && t[ah].k==PI && dom_sort(t[fh].a)==dom_sort(t[ah].a)) {
         rigid_match(t[fh].a,t[ah].a,base,nvars,sol,d+1);
         rigid_match(t[fh].b,t[ah].b,base+1,nvars,sol,d+1);
@@ -197,6 +241,14 @@ static Id solve_hidden_block(Id fn,Id root,Id sig,unsigned n,Id left_ty,Id right
     if(right_ty && t[t[rest].b].k==PI)
         rigid_match(t[t[rest].b].a,right_ty,1,n,sol,0);
     for(unsigned i=0;i<n;i++) if(!sol[i]) return 0;
+    for(unsigned i=0;i<n;i++) {
+        Id dom=doms[i];
+        for(unsigned k=0;k<i;k++) dom=walk(dom,i-1-k,true,sol[k],0);
+        Id tail=dom;
+        while(t[tail].k==PI) tail=t[tail].b;
+        if(t[tail].k==U && sol_is_pretype(dom,sol[i],env))
+            reject_as("TypeMismatch","pretype cannot solve implicit type");
+    }
     if(fn==root && (t[root].k==GLOBAL || t[root].k==PARAM || t[root].k==SEALED)) {
         Data *decl=&data[t[root].b];
         if(decl->nlevel) {

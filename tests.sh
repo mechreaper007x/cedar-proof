@@ -219,8 +219,18 @@ higher_universes() {
         'line A a b = (i : 𝕀) → A i [ i = 0 ↦ a | i = 1 ↦ b ]' \
         'abbrev same {l} : (A : Type l) → A → A → Type l' \
         'same A a b = line (λ _. A) a b' 'probe : same N z z' 'probe = λ i. z' \
-        'abbrev comp {l} : {A : Type l} {a b c : A} → same A a b → same A b c → same A a c' \
-        'comp {a = a} p q = λ i. hcom 0 1 (p i) [ i = 0 ↦ j. a | i = 1 ↦ j. q j ]' "$@"
+        'infixr 30 ◌∙◌' \
+        'abbrev ◌∙◌ {l} : {A : Type l} {a b c : A} → same A a b → same A b c → same A a c' \
+        '◌∙◌ {a = a} p q = λ i. hcom 0 1 (p i) [ i = 0 ↦ j. a | i = 1 ↦ j. q j ]' \
+        'abbrev rf {l} : {A : Type l} {a : A} → same A a a' 'rf {a = a} = λ i. a' \
+        'abbrev apg {l k} : {A : Type l} {B : Type k} (f : A → B) {x y : A} → same A x y → same B (f x) (f y)' \
+        'apg f p = λ i. f (p i)' \
+        'infixl 6 ◌+◌' 'abbrev ◌+◌ : N → N → N' 'z + n = n' 's m + n = s (m + n)' \
+        'abbrev idr : (m : N) → same N (m + z) m' \
+        'idr = elim [ z ↦ rf | s (m → h) ↦ apg s h ]' \
+        'data C : Type 0 where' '  base : C' \
+        '  loop : (i : 𝕀) → C [ i = 0 ↦ base | i = 1 ↦ base ]' \
+        'abbrev sq : same C base base' 'sq = loop ∙ loop' "$@"
 }
 nested_scrutinee() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
