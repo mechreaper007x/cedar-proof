@@ -83,7 +83,6 @@ static char *case_table(MutualGroup *g,unsigned owner,bool all,char **cases,Name
                 }
             }
         }
-        char *args=lhs_pos;
         if(saw_infix) {
             if(cases[k]) fail("duplicate case");
             cases[k]=lhs_pos;
@@ -92,7 +91,7 @@ static char *case_table(MutualGroup *g,unsigned owner,bool all,char **cases,Name
             pos=lhs_pos;
             strcpy(tok,lhs_tok);
             Name key;
-            args=pos;
+            char *args=pos;
             name(key);
             k=0;
             while(k<g->nctors && strcmp(key,names[g->ctors[k]])) k++;

@@ -281,7 +281,7 @@ rc=0
 bad_mutual_u=$(printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
     'mutual' '  size : N → N' '  size z = z' '  size (s n) = s (size n)' \
     '  Shape : N → Type 0' '  Shape z = N' '  Shape (s n) = N → Shape n' \
-    | ./cedar --surface --diagnostic-tsv 2>&1) || rc=$?
+    | ./cedar --diagnostic-tsv --surface 2>&1) || rc=$?
 [[ $rc == 1 && $bad_mutual_u == *'TypeMismatch'* && $bad_mutual_u == *'Shape'* ]]
 rc=0
 bad_hidden_call=$(printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
@@ -289,7 +289,7 @@ bad_hidden_call=$(printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N
     '  [] : L A' '  ◌∷◌ : A → L A → L A' \
     'abbrev countWith {l} : {A B : Type l} → (B → N) → L A → N' \
     'countWith w [] = z' 'countWith w (x ∷ xs) = s (countWith (λ b. z) xs)' \
-    | ./cedar --surface --diagnostic-tsv 2>&1) || rc=$?
+    | ./cedar --diagnostic-tsv --surface 2>&1) || rc=$?
 [[ $rc == 1 && $bad_hidden_call == *'Unsolved'* && $bad_hidden_call == *'countWith'* ]]
 function_children() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
