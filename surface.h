@@ -440,6 +440,13 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
    each implicit parameter occurs directly in its result spine.
    Repeated positions are checked by conversion in the final judgment. */
 static Id specialize_result(Id body,Id expected,unsigned env) {
+    if(t[body].k==LAM && (t[body].a&3u)!=DOM_PROOF && t[expected].k==PI && env<DEPTH) {
+        Id saved=surface_domain[env];
+        surface_domain[env]=t[expected].a;
+        Id inner=specialize_result(t[body].b,t[expected].b,env+1);
+        surface_domain[env]=saved;
+        return inner==t[body].b ? body : node(LAM,t[body].a,inner);
+    }
     body=specialize_point(body,expected,env);
     Term f=t[body];
     /* Path constructors carry uniform parameters in the kernel spine.

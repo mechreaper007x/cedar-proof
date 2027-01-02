@@ -735,6 +735,32 @@ static Id matrix_recursive(const Id *args,unsigned arity,unsigned env,const bool
                 if(!ok) break;
             }
             if(!ok) continue;
+            if(matrix_start) for(unsigned j=0;j<h->ngen;j++) {
+                unsigned col=h->gen[j];
+                if(col>=columns || !args[col]) continue;
+                Id exp_ty=head(matrix_instance(leaf,matrix_domain[col],col,env,args),0);
+                Id act_ty=operand_type(args[col],env);
+                if(!act_ty) continue;
+                act_ty=head(act_ty,0);
+                Id eargs[2*FIELDS],aargs[2*FIELDS],eroot,aroot;
+                unsigned en=appl_args(exp_ty,eargs,2*FIELDS,&eroot,NULL);
+                unsigned an=appl_args(act_ty,aargs,2*FIELDS,&aroot,NULL);
+                if(en && en==an && eroot==aroot && t[eroot].k==SORT) {
+                    unsigned np=data[t[eroot].b].nparam;
+                    for(unsigned k=0;k<np && k<en;k++) {
+                        if(t[eargs[k]].k==VAR && t[aargs[k]].k==VAR &&
+                           t[eargs[k]].a!=t[aargs[k]].a &&
+                           t[eargs[k]].a<env && t[aargs[k]].a<env &&
+                           env-1-t[eargs[k]].a<matrix_start &&
+                           env-1-t[aargs[k]].a<matrix_start) {
+                            ok=false;
+                            break;
+                        }
+                    }
+                    if(!ok) break;
+                }
+            }
+            if(!ok) continue;
             if(case_reentered[leaf->col[h->child].slot])
                 fail_at("ScrutineeInCase",__func__,line,checking,"recursive field is a re-entered scrutinee");
             if(arg_blocked) for(unsigned j=0;j<arity;j++) {

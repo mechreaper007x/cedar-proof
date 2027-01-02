@@ -64,6 +64,7 @@ static Id matrix_call(unsigned env,unsigned d);
 static Id matrix_refinement(unsigned slot,unsigned env);
 static Id block_call(const char *key,unsigned env,unsigned d);
 static Id matrix_infix(Id a,Id b,unsigned env);
+static Id specialize_result(Id body,Id expected,unsigned env);
 /* Only the written signature is needed while parsing its clauses.
    Keep binder visibility outside the kernel's term representation. */
 static bool reading_signature;
@@ -740,9 +741,13 @@ static Id simple(unsigned env,unsigned d) {
         strcpy(hname,local[env]);
         if(!is(".") || *pos!=' ') fail("bad coe binder");
         next();
+        Id saved_dom=surface_domain[env];
+        if(surface) surface_domain[env]=node(INTERVAL,0,0);
         Id line=expr(env+1,d+1);
+        if(surface) surface_domain[env]=saved_dom;
         need(")");
         Id arg=v_arg(env,d+1);
+        if(surface) arg=specialize_result(arg,instantiate(line,r),env);
         Id res=is_fcoe ? make_fcoe(r,s,line,arg) : make_coe(r,s,line,arg);
         if(hname[0]) { Id lid=intern_label(hname)+1; if(lid<65536) t[res].hint=(uint16_t)lid; }
         return res;
@@ -1817,8 +1822,7 @@ static Id spine(unsigned env,unsigned d) {
         if(surface && !pair && !written_implicit &&
            (t[arg].k==VAR || t[arg].k==POINT) &&
            (t[x].k==GLOBAL || t[x].k==PARAM || t[x].k==SEALED || t[x].k==VAR ||
-            (t[x].k==APP && ((infer_pair && args==2) ||
-             (t[root].k==VAR && args<FIELDS)))))
+            t[x].k==APP || t[x].k==PROJ || t[x].k==AT))
             domain=operand_type(x,env);
         if(surface && !pair && !written_implicit && t[arg].k==LAM && (t[arg].a&3u)==DOM_TERM) {
             Id fn_ty=domain ? domain : operand_type(x,env);

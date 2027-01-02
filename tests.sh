@@ -233,7 +233,13 @@ higher_universes() {
         'abbrev idr_s : (m : N) → same N (m + z) m → same N (s m + z) (s m)' \
         'idr_s m h = apg s h' \
         'abbrev idr : (m : N) → same N (m + z) m' \
-        'idr = elim [ z ↦ rf | s (m → h) ↦ apg s h ]' "$@"
+        'idr = elim [ z ↦ rf | s (m → h) ↦ apg s h ]' \
+        'abbrev add_suc : (m n : N) → same N (m + s n) (s (m + n))' \
+        'add_suc = elim [ z ↦ λ n. rf | s (m → h) ↦ λ n. apg s (h n) ]' \
+        'abbrev loop2 : C → C' \
+        'loop2 = elim [ base ↦ base | loop i ↦ (loop ∙ loop) i ]' \
+        'abbrev symp {l} : {A : Type l} {a b : A} → same A a b → same A b a' \
+        'symp {A = A} {a = a} p = coe 0 1 (i. same A (p i) a) rf' "$@"
 }
 nested_scrutinee() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
