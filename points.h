@@ -36,6 +36,16 @@ static Id rigid_candidate(Id pattern,Id actual,unsigned index,unsigned d) {
     step(d);
     if(!actual) return 0;
     if(t[pattern].k==VAR) return t[pattern].a==index ? actual : 0;
+    if(t[pattern].k==PI) {
+        if(t[actual].k!=PI) actual=head(actual,d+1);
+        if(t[actual].k!=PI || dom_sort(t[pattern].a)!=dom_sort(t[actual].a)) return 0;
+        Id found=rigid_candidate(t[pattern].a,t[actual].a,index,d+1);
+        if(found) return found;
+        found=rigid_candidate(t[pattern].b,t[actual].b,index+1,d+1);
+        Id zero=0;
+        if(!found || scan_vars_set(found,0,&zero,1,0)) return 0;
+        return walk(found,0,true,node(STAR,0,0),0);
+    }
     if(t[pattern].k!=APP) return 0;
     Id root=pattern;
     while(t[root].k==APP || t[root].k==LAPPLY) root=t[root].a;

@@ -280,7 +280,7 @@ static void module_header(void) {
     if(module_depth>=FIELDS) fail("module nesting limit");
     need("_");
     unsigned outer=module_arity,outer_levels=lvlcount;
-    if(is("{")) {
+    if(is("{") && !typed_data_group()) {
         Data scope;
         level_binders(&scope,&outer_levels);
     }
@@ -289,7 +289,9 @@ static void module_header(void) {
         ctx[i]=dom_sort(module_types[i])==DOM_DIM ? 0 : module_types[i];
         (void)cof_push_env(i);
     }
-    while(take("(")) {
+    while(is("(") || typed_data_group()) {
+        bool hidden=is("{");
+        next();
         unsigned base=module_arity;
         do {
             if(module_arity>=FIELDS) fail("module parameter limit");
@@ -297,11 +299,12 @@ static void module_header(void) {
             name(key);
             for(unsigned i=0;i<module_arity;i++)
                 if(!strcmp(module_names[i],key)) fail("duplicate module parameter");
+            module_hidden[module_arity]=hidden;
             strcpy(module_names[module_arity++],key);
         } while(!is(":"));
         need(":");
         Id ty=declaration_expr(base);
-        need(")");
+        need(hidden ? "}" : ")");
         enum DomSort sort=dom_sort(ty);
         if(sort==DOM_PROOF || (sort==DOM_TERM && formation(ty,base,0)==LARGE))
             fail("unsupported module parameter sort");
@@ -449,7 +452,10 @@ static bool datatype(void) {
             for(unsigned i=0;i<g->nlevel;i++) g->levelatom[i]=tmp.levelatom[i];
         }
         if(is("(") || typed_data_group() || (module_arity && !g->nsorts)) {
-            if(module_arity && !g->nsorts) module_parameters(paramtype,&nparam);
+            if(module_arity && !g->nsorts) {
+                module_parameters(paramtype,&nparam);
+                for(unsigned i=0;i<nparam;i++) g->implicit_param[i]=module_hidden[i];
+            }
             if(has_params) fail("duplicate parameter list in mutual declaration");
             parse_data_params(paramtype,&nparam,g);
             for(unsigned j=0;j<nparam;j++) strcpy(param_local[j],local[j]);

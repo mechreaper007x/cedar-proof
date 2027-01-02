@@ -56,16 +56,45 @@ static bool matrix_independent(Id type,unsigned n) {
     for(unsigned i=0;i<n;i++) arguments[i]=i;
     return !scan_vars_set(type,0,arguments,n,0);
 }
+/* Keep leading implicit binders as columns when a later non-data
+   argument depends on one, so recursive calls must determine it
+   instead of silently reusing the outer clause's value. */
+static bool hidden_in_non_data(Id sig,unsigned base) {
+    for(unsigned i=0;i<base && t[sig].k==PI;i++) sig=t[sig].b;
+    unsigned lead=0;
+    Id p=sig;
+    for(;t[p].k==PI && implicit_pi(p);p=t[p].b) ++lead;
+    if(!lead) return false;
+    for(unsigned col=lead;t[p].k==PI;p=t[p].b,++col) {
+        Id dom=t[p].a,root=dom;
+        while(t[root].k==APP || t[root].k==LAPPLY) root=t[root].a;
+        if(t[root].k==SORT && data[t[root].b].nparam) {
+            Id args[2*FIELDS],r2;
+            unsigned n=appl_args(dom,args,2*FIELDS,&r2,NULL);
+            bool plain=true;
+            for(unsigned k=0;k<n;k++) if(t[args[k]].k!=VAR) { plain=false; break; }
+            if(plain) continue;
+        }
+        for(unsigned i=0;i<lead;i++) {
+            Id db=col-1-i;
+            if(scan_vars_set(dom,0,&db,1,0)) return true;
+        }
+    }
+    return false;
+}
 static bool matrix_signature(Id sig,unsigned base) {
     /* Module variables, enclosing locals, and omitted leading implicits
        are fixed. Dependence on these is allowed throughout the tree. */
     /* Omitted index variables may have to move with the subject.
        Retain them as columns, including those preceding the first
        visible argument, if a family in this telescope has indices. */
-    if(matrix_operator<0) for(Id p=sig;t[p].k==PI;p=t[p].b) {
-        Id x=t[p].a;
-        while(t[x].k==APP || t[x].k==LAPPLY) x=t[x].a;
-        if(t[x].k==SORT && data[t[x].b].nindex) matrix_hidden=true;
+    if(matrix_operator<0 && !matrix_hidden) {
+        for(Id p=sig;t[p].k==PI;p=t[p].b) {
+            Id x=t[p].a;
+            while(t[x].k==APP || t[x].k==LAPPLY) x=t[x].a;
+            if(t[x].k==SORT && data[t[x].b].nindex) matrix_hidden=true;
+        }
+        if(!matrix_hidden && hidden_in_non_data(sig,base)) matrix_hidden=true;
     }
     matrix_start=base;
     while(t[sig].k==PI && (matrix_start<module_arity || (!matrix_hidden && implicit_pi(sig)))) {

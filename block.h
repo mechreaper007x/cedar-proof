@@ -227,7 +227,7 @@ static void compile_block(MutualGroup *g) {
     MemoPlan *plan=&memo_plans[0];
     block_plan(plan,g);
     Id motives[MAX_GROUP_SORTS],elims[MAX_GROUP_SORTS],ty=0;
-    unsigned level=level_const(0);
+    unsigned member_level[BLOCK_MEMBERS]={0};
     for(unsigned sp=0;sp<g->nsorts;sp++) {
         Id sort=globals[g->sorts[sp]],row=node(ROW,0,0);
         if(data[g->sorts[sp]].nindex || data[g->sorts[sp]].nlevel)
@@ -241,15 +241,24 @@ static void compile_block(MutualGroup *g) {
             BlockMember *m=&members[i-1];
             if(m->sort!=sort) continue;
             Id component=member_component(m,np);
+            member_level[i-1]=goal_universe(component,np+1);
             Id db=0;
             if(plan->size>1 && scan_vars_set(component,0,&db,1,0)) plan->size=1;
             component=walk(component,0,false,--before,0);
             row=node(ROW,node(FIELD,component,m->label),row);
         }
         Id bundle=memo_type(plan,row);
-        level=level_join(level,goal_universe(bundle,np+1));
         motives[sp]=node(LAM,0,bundle);
         surface_domain[np]=0;
+    }
+    /* One recursion serves the whole mutual block, so every member's
+       result type must inhabit the same universe (matches §11.9.3, 2). */
+    unsigned level=member_level[0];
+    for(unsigned i=1;i<member_count;i++) {
+        if(member_level[i]!=level) {
+            checking=members[i].name;
+            reject_as("TypeMismatch","mutual block functions must share a universe");
+        }
     }
     for(unsigned sp=0;sp<g->nsorts;sp++)
         elims[sp]=block_eliminator(globals[g->sorts[sp]],level,motives,g,&ty);

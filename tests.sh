@@ -209,6 +209,29 @@ indexed_matrix() {
 [[ $(indexed_matrix '' | ./cedar --surface --nf out) == 's (s z)' ]]
 indexed_matrix '{n = m}' | ./cedar --surface
 if indexed_matrix '{n = s m}' | ./cedar --surface 2>/dev/null; then exit 1; fi
+higher_universes() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'abbrev idN : N → N' 'idN a = a' 'eq : Id (N → N) idN idN' 'eq = refl' \
+        'abbrev step : N' 'step = J N z (λ b p. N) z z refl' \
+        'abbrev big : Type 0' 'big = tr N z (λ b. Type 0) z refl N' \
+        'pair : Id (N × N) (z , z) (z , z)' 'pair = refl' \
+        'abbrev line {l} : (A : 𝕀 → Type l) → A 0 → A 1 → Type l' \
+        'line A a b = (i : 𝕀) → A i [ i = 0 ↦ a | i = 1 ↦ b ]' \
+        'abbrev same {l} : (A : Type l) → A → A → Type l' \
+        'same A a b = line (λ _. A) a b' 'probe : same N z z' 'probe = λ i. z' "$@"
+}
+higher_universes | ./cedar --surface
+if higher_universes 'bad : Id (N → N) z z' 'bad = refl' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if higher_universes 'bad : same N z (s z)' 'bad = λ i. z' | ./cedar --surface 2>/dev/null; then exit 1; fi
+hidden_module() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'mod _ {A : Type 0} where' '  abbrev copy : A → A' \
+        '  copy x = x' '  abbrev twice : A → A' '  twice x = copy (copy x)' \
+        'abbrev out : N' "out = twice $1 (s z)"
+}
+[[ $(hidden_module '' | ./cedar --surface --nf out) == 's z' ]]
+hidden_module '{A = N}' | ./cedar --surface
+if hidden_module '{A = Type 0}' | ./cedar --surface 2>/dev/null; then exit 1; fi
 flat_after_prefix() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'abbrev total : N → N → N' 'total a z = a' "total a (s b) = total (s a) $1" \
@@ -236,6 +259,20 @@ mutual_deep() {
 }
 mutual_deep 'unfolding f' | ./cedar --surface
 if mutual_deep | ./cedar --surface 2>/dev/null; then exit 1; fi
+rc=0
+bad_mutual_u=$(printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+    'mutual' '  size : N → N' '  size z = z' '  size (s n) = s (size n)' \
+    '  Shape : N → Type 0' '  Shape z = N' '  Shape (s n) = N → Shape n' \
+    | ./cedar --surface --diagnostic-tsv 2>&1) || rc=$?
+[[ $rc == 1 && $bad_mutual_u == *'TypeMismatch'* && $bad_mutual_u == *'Shape'* ]]
+rc=0
+bad_hidden_call=$(printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+    'infixr 5 ◌∷◌' 'data L {l} (A : Type l) : Type l where' \
+    '  [] : L A' '  ◌∷◌ : A → L A → L A' \
+    'abbrev countWith {l} : {A B : Type l} → (B → N) → L A → N' \
+    'countWith w [] = z' 'countWith w (x ∷ xs) = s (countWith (λ b. z) xs)' \
+    | ./cedar --surface --diagnostic-tsv 2>&1) || rc=$?
+[[ $rc == 1 && $bad_hidden_call == *'Unsolved'* && $bad_hidden_call == *'countWith'* ]]
 function_children() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'data Tree : Type 0 where' '  leaf : Tree' '  up : Tree → Tree' \

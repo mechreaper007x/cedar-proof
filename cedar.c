@@ -8,6 +8,7 @@ static unsigned count,prelude_count;
 static unsigned module_depth,module_arity;
 static struct { unsigned first,arity,levels; size_t indent; } modules[FIELDS];
 static Name module_names[FIELDS];
+static bool module_hidden[FIELDS];
 static Id module_types[FIELDS];
 static bool surface;
 static unsigned recursive_slots,recursive_prefix,recursive_base,recursive_left;
@@ -1262,7 +1263,26 @@ static Id argument_candidate(Id formal,Id actual,bool level,unsigned target,unsi
     }
     return 0;
 }
-/* A direct Type l domain determines a single declared level. */
+/* Read a universe from a family under the binders of its known
+   domain. This is a candidate only. The fully specialized application
+   is still checked at all arguments by the kernel. */
+static Id family_kind(Id domain,Id value,unsigned env) {
+    if(t[value].k!=LAM) {
+        Id kind=operand_type(value,env);
+        while(t[domain].k==PI && kind && t[kind].k==PI) {
+            domain=t[domain].b;
+            kind=t[kind].b;
+        }
+        return t[domain].k==U ? kind : 0;
+    }
+    if(env>=DEPTH || t[domain].k!=PI || (t[value].a&3u)==DOM_PROOF) return 0;
+    Id old=surface_domain[env];
+    surface_domain[env]=t[domain].a;
+    Id kind=family_kind(t[domain].b,t[value].b,env+1);
+    surface_domain[env]=old;
+    return kind;
+}
+/* A Type l domain or a family ending in Type l determines one level. */
 static Id infer_call_level(Id fn,Id type,unsigned env) {
     Term f=t[fn];
     if(f.k!=GLOBAL && f.k!=PARAM && f.k!=SEALED && f.k!=SORT && f.k!=RSORT) return fn;
@@ -1274,10 +1294,50 @@ static Id infer_call_level(Id fn,Id type,unsigned env) {
         Id chain=argument_candidate(t[f.a].a,operand_type(type,env),true,target,0);
         return chain ? node(LAPPLY,fn,chain) : fn;
     }
-    if(domain.k!=U || domain.a!=target) return fn;
-    Id kind=operand_type(type,env);
-    if(!kind || t[kind].k!=U) fail("cannot infer call level");
+    Id result=t[f.a].a;
+    while(t[result].k==PI) result=t[result].b;
+    if(t[result].k!=U || t[result].a!=target) return fn;
+    Id kind=domain.k==PI ? family_kind(t[f.a].a,type,env) : operand_type(type,env);
+    if(!kind || t[kind].k!=U) {
+        if(domain.k==PI) return fn;
+        fail("cannot infer call level");
+    }
     return node(LAPPLY,fn,node(ENDS,node(LEVEL,t[kind].a,0),0));
+}
+/* Several level parameters can be fixed by different operands, e.g.
+   the carrier and motive of J. Only direct occurrences of a declared
+   level are evidence. The kernel checks all constraints on repeats. */
+static Id spine_levels(Id term,Id fn,unsigned env) {
+    Term f=t[fn];
+    if(f.k!=GLOBAL && f.k!=PARAM && f.k!=SEALED && f.k!=SORT && f.k!=RSORT) return term;
+    Data *decl=&data[f.b];
+    unsigned n=decl->nlevel;
+    if(n<2 || n>FIELDS) return term;
+    Id args[FIELDS],root,chain;
+    unsigned arity=appl_args(term,args,FIELDS,&root,&chain);
+    if(root!=fn || chain) return term;
+    bool known[FIELDS]={false};
+    unsigned values[FIELDS]={0},missing=n;
+    Id type=f.a;
+    for(unsigned i=0;i<arity && missing && t[type].k==PI;i++) {
+        Id dom=t[type].a,tail=dom;
+        while(t[tail].k==PI) tail=t[tail].b;
+        if(t[tail].k==U) for(unsigned j=0;j<n;j++) {
+            if(known[j] || t[tail].a!=level_var(decl->levelatom[j])) continue;
+            Id kind=family_kind(dom,args[i],env);
+            if(kind && t[kind].k==U) {
+                values[j]=t[kind].a;
+                known[j]=true;
+                --missing;
+            }
+        }
+        type=instantiate(t[type].b,args[i]);
+    }
+    if(missing) return term;
+    for(unsigned j=0;j<n;j++) chain=node(ENDS,node(LEVEL,values[j],0),chain);
+    Id result=node(LAPPLY,fn,chain);
+    for(unsigned j=0;j<arity;j++) result=app(result,args[j]);
+    return result;
 }
 /* For {A B} -> (A -> B) -> A -> B, the second operand fixes A.
    Specialize the callback first, then read its codomain at that value. */
@@ -1738,6 +1798,7 @@ static Id spine(unsigned env,unsigned d) {
     }
     if(sort && args<sort->nparam && groups[sort->group_id-1].implicit_param[args])
         reject_as("Unsolved","missing uniform argument");
+    if(surface && args && !paren) x=spine_levels(x,root,env);
     if(!paren && t[root].k==CTOR && !data[t[root].b].ndim) {
         Data *rc=&data[t[root].b];
         if(args!=rc->fields) {
@@ -1791,9 +1852,42 @@ static Id infix_function(const SurfaceFixity *fixity) {
 }
 /* Solve {A : Type l} from an operand whose declared domain is A.
    Only use directly scoped variables and monomorphic closed heads. */
+/* Infer product, path and record universes without running the kernel
+   under a partially elaborated context. Restore every borrowed slot. */
+static Id product_kind(Id x,unsigned env) {
+    if(env>=DEPTH) return 0;
+    Term e=t[x];
+    if(e.k==ROW && !e.a) return node(U,level_const(0),0);
+    Id saved=surface_domain[env];
+    if(e.k==PATH) {
+        surface_domain[env]=node(INTERVAL,0,0);
+        Id kind=operand_type(e.a,env+1);
+        surface_domain[env]=saved;
+        return kind && t[kind].k==U ? kind : 0;
+    }
+    Id domain=e.k==ROW ? t[e.a].a : e.a;
+    if(dom_sort(domain)!=DOM_TERM) return 0;
+    Id a=operand_type(domain,env);
+    if(!a || t[a].k!=U) return 0;
+    surface_domain[env]=domain;
+    Id b=operand_type(e.b,env+1);
+    surface_domain[env]=saved;
+    if(!b || t[b].k!=U) return 0;
+    return node(U,level_join(t[a].a,t[b].a),0);
+}
 static Id operand_type(Id x,unsigned env) {
     Term e=t[x];
     if(e.k==U) return node(U,level_shift(e.a,1),0);
+    if(e.k==PI || e.k==PATH || e.k==ROW) return product_kind(x,env);
+    if(e.k==LAPPLY) {
+        Term f=t[e.a];
+        if(f.k!=GLOBAL && f.k!=PARAM && f.k!=SEALED && f.k!=SORT && f.k!=RSORT) return 0;
+        Data *decl=&data[f.b];
+        unsigned values[FIELDS];
+        unsigned n=collect_levels(e.b,values,FIELDS);
+        if(n!=decl->nlevel) return 0;
+        return subst_levels(f.a,decl->levelatom,values,n,0);
+    }
     if(e.k==ASC) return e.a;
     if(e.k==HCOM) return t[e.b].a;
     if(e.k==PROJ) {
@@ -2310,6 +2404,11 @@ int main(int argc,char **argv) {
         Id type=expr(captured,0);
         for(unsigned j=captured;j;j--) {
             type=pi(module_types[j-1],type);
+            if(module_hidden[j-1]) {
+                if(implicit_count>=DEPTH) fail("implicit binder limit");
+                implicit_pis[implicit_count++]=type;
+                t[type].hint=(uint16_t)(intern_label(module_names[j-1])+1);
+            }
             surface_domain[j-1]=0;
         }
         reading_signature=false;
