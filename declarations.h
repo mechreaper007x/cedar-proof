@@ -323,6 +323,8 @@ static void module_header(void) {
     modules[module_depth].first=count;
     modules[module_depth].arity=module_arity;
     modules[module_depth].levels=lvlcount;
+    modules[module_depth].fixities=surface_fixity_count;
+    modules[module_depth].opens=open_alias_count;
     pending_depth=++module_depth;
     memmove(pending,pending+indent,strlen(pending+indent)+1);
 }
@@ -930,7 +932,13 @@ static bool record_decl(void) {
         if(indent && spaces!=indent) fail("inconsistent field indentation");
         indent=spaces;
         if(surface && (is("infixl") || is("infixr") || is("infix"))) {
+            unsigned before_fix=surface_fixity_count;
             surface_fixity_declaration();
+            for(unsigned k=before_fix;k<surface_fixity_count;k++) {
+                if(record_fixity_count>=sizeof record_fixities/sizeof record_fixities[0])
+                    fail("record fixity limit");
+                record_fixities[record_fixity_count++]=(RecordFixity){.rec_def=count,.fix=surface_fixities[k]};
+            }
             continue;
         }
         if(surface) (void)take("pub");

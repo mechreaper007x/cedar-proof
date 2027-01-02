@@ -6,7 +6,7 @@ static unsigned count,prelude_count;
 /* Anonymous module members are closed by abstracting this prefix.
    Within the block, use its original slots even under shadowing. */
 static unsigned module_depth,module_arity;
-static struct { unsigned first,arity,levels; size_t indent; } modules[FIELDS];
+static struct { unsigned first,arity,levels,fixities,opens; size_t indent; } modules[FIELDS];
 static Name module_names[FIELDS];
 static bool module_hidden[FIELDS];
 static Id module_types[FIELDS];
@@ -59,6 +59,12 @@ typedef struct {
 } SurfaceFixity;
 static SurfaceFixity surface_fixities[64];
 static unsigned surface_fixity_count;
+typedef struct { unsigned rec_def; SurfaceFixity fix; } RecordFixity;
+static RecordFixity record_fixities[64];
+static unsigned record_fixity_count;
+typedef struct { unsigned arity; Name alias; Id term; } OpenAlias;
+static OpenAlias open_aliases[64];
+static unsigned open_alias_count;
 static bool surface_infix_lhs,matrix_active;
 static Name matrix_function;
 static Id matrix_call(unsigned env,unsigned d);
@@ -1011,6 +1017,10 @@ static Id simple(unsigned env,unsigned d) {
             --skip;
         }
     }
+    if(surface && !skip) for(unsigned i=open_alias_count;i;i--) {
+        if(!strcmp(open_aliases[i-1].alias,s) && env>=open_aliases[i-1].arity)
+            return walk(open_aliases[i-1].term,0,false,env-open_aliases[i-1].arity,0);
+    }
     if(matrix_active && !skip) {
         Id call=block_call(s,env,d);
         if(call) return call;
@@ -1890,6 +1900,9 @@ static Id spine(unsigned env,unsigned d) {
 static Id infix_function(const SurfaceFixity *fixity,unsigned env) {
     if(surface) for(unsigned i=env;i;i--)
         if(!strcmp(local[i-1],fixity->name)) return var(env-i);
+    if(surface) for(unsigned i=open_alias_count;i;i--)
+        if(!strcmp(open_aliases[i-1].alias,fixity->name) && env>=open_aliases[i-1].arity)
+            return walk(open_aliases[i-1].term,0,false,env-open_aliases[i-1].arity,0);
     Id found=0;
     bool saw_ctor=false;
     for(unsigned i=count;i;i--) {
@@ -2371,6 +2384,48 @@ static const char surface_prelude[]=
     "IsProp A = (x y : A) → Path A x y\n"
     "IsSet {l} : Type l → Type l\n"
     "IsSet A = (x y : A) → IsProp {l} (Path A x y)\n";
+static void open_declaration(void) {
+    for(unsigned j=0;j<module_arity;j++) {
+        strcpy(local[j],module_names[j]);
+        surface_domain[j]=module_types[j];
+    }
+    Id target=atom(module_arity,0);
+    Id ty=operand_type(target,module_arity);
+    for(unsigned j=0;j<module_arity;j++) surface_domain[j]=0;
+    if(!ty) fail_at("CannotInfer",__func__,line,checking,"cannot infer opened record");
+    Id rhead=head(ty,0),root=rhead;
+    while(t[root].k==APP || t[root].k==LAPPLY) root=t[root].a;
+    if(t[root].k!=RSORT) fail("expected record value");
+    Data *s=&data[t[root].b];
+    need("use");
+    do {
+        Name field,alias;
+        name(field);
+        strcpy(alias,field);
+        if(take("as")) name(alias);
+        Id label=intern_label(field);
+        unsigned fi=0;
+        while(fi<s->fields && s->reclabel[fi]!=label) ++fi;
+        if(fi==s->fields) fail("unknown record field");
+        if(open_alias_count>=sizeof open_aliases/sizeof open_aliases[0])
+            fail("open alias limit");
+        OpenAlias *oa=&open_aliases[open_alias_count++];
+        oa->arity=module_arity;
+        strcpy(oa->alias,alias);
+        oa->term=node(PROJ,target,label);
+        for(unsigned k=0;k<record_fixity_count;k++) {
+            if(record_fixities[k].rec_def!=t[root].b) continue;
+            if(strcmp(record_fixities[k].fix.name,field)) continue;
+            if(surface_fixity(record_fixities[k].fix.token)>=0) continue;
+            if(surface_fixity_count>=sizeof surface_fixities/sizeof surface_fixities[0])
+                fail("fixity limit");
+            SurfaceFixity entry=record_fixities[k].fix;
+            strcpy(entry.name,alias);
+            surface_fixities[surface_fixity_count++]=entry;
+        }
+    } while(take(","));
+    if(tok[0]) parse_error("extra open input");
+}
 int main(int argc,char **argv) {
     if(argc>1 && !strcmp(argv[1],"--diagnostic-tsv")) {
         diagnostic_tsv=true;
@@ -2421,6 +2476,11 @@ int main(int argc,char **argv) {
             fail("unsupported module fixity");
         if(surface && (is("infixl") || is("infixr") || is("infix"))) {
             surface_fixity_declaration();
+            more=read_line();
+            continue;
+        }
+        if(surface && take("open")) {
+            open_declaration();
             more=read_line();
             continue;
         }

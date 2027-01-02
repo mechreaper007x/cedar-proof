@@ -219,7 +219,11 @@ static bool read_line(void) {
         return true;
     }
     if(!pending[0] && !read_source()) return false;
-    module_depth=pending_depth;
+    while(module_depth>pending_depth) {
+        --module_depth;
+        surface_fixity_count=modules[module_depth].fixities;
+        open_alias_count=modules[module_depth].opens;
+    }
     module_arity=module_depth ? modules[module_depth-1].arity : 0;
     start=physical;
     if(surface) {
