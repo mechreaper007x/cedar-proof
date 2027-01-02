@@ -188,7 +188,11 @@ static void rigid_match(Id formal,Id actual,unsigned base,unsigned nvars,
     }
     Id fh=head(formal,d+1), ah=head(actual,d+1);
     if(t[fh].k==PATH && t[ah].k==PATH) {
-        rigid_match(t[fh].a,t[ah].a,base+1,nvars,sol,d+1);
+        Id z=0;
+        if(!scan_vars_set(t[fh].a,0,&z,1,0) && !scan_vars_set(t[ah].a,0,&z,1,0))
+            rigid_match(walk(t[fh].a,0,true,node(STAR,0,0),d+1),
+                        walk(t[ah].a,0,true,node(STAR,0,0),d+1),base,nvars,sol,d+1);
+        else rigid_match(t[fh].a,t[ah].a,base+1,nvars,sol,d+1);
         rigid_match(t[t[fh].b].a,t[t[ah].b].a,base,nvars,sol,d+1);
         rigid_match(t[t[fh].b].b,t[t[ah].b].b,base,nvars,sol,d+1);
         return;
@@ -254,15 +258,21 @@ static Id solve_hidden_block(Id fn,Id root,Id sig,unsigned n,Id left_ty,Id right
     if(left_ty) rigid_match(t[rest].a,left_ty,0,n,sol,0);
     if(right_ty && t[t[rest].b].k==PI)
         rigid_match(t[t[rest].b].a,right_ty,1,n,sol,0);
-    for(unsigned i=0;i<n;i++) if(!sol[i]) return 0;
     for(unsigned i=0;i<n;i++) {
+        if(!sol[i]) continue;
         Id dom=doms[i];
-        for(unsigned k=0;k<i;k++) dom=walk(dom,i-1-k,true,sol[k],0);
+        bool ready=true;
+        for(unsigned k=0;k<i;k++) {
+            if(!sol[k]) { ready=false; break; }
+            dom=walk(dom,i-1-k,true,sol[k],0);
+        }
+        if(!ready) continue;
         Id tail=dom;
         while(t[tail].k==PI) tail=t[tail].b;
         if(t[tail].k==U && sol_is_pretype(dom,sol[i],env))
             reject_as("TypeMismatch","pretype cannot solve implicit type");
     }
+    for(unsigned i=0;i<n;i++) if(!sol[i]) return 0;
     if(fn==root && (t[root].k==GLOBAL || t[root].k==PARAM || t[root].k==SEALED)) {
         Data *decl=&data[t[root].b];
         if(decl->nlevel) {
