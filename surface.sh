@@ -193,6 +193,9 @@ hits/AccumulatorBeneathPendingCube.antt match
 hits/NestedPendingCubesWithFaces.antt match
 hits/OuterHypothesisInCubeFaces.antt match
 hits/UniformSiblingsLeafCountsForTheOuterMatch.antt match
+clauses/CourseOfValuesSiblingNeutral.antt match
+clauses/CourseOfValuesSiblingSplit.antt match
+clauses/CourseOfValuesUnderCube.antt no
 BASELINE
 # Require the axiom policy and conditional verdict together.
 for source in TheEscapedWordIsAName AnAxiomAtTwoLevels AnAxiomOnAnUnfoldingLineIsIdle \
@@ -307,4 +310,7 @@ clauses/MissingCases.antt
 clauses/TheScrutineeInAFieldThatTheHypothesisTakes.antt
 clauses/WrittenDischargeNamesInhabitedBinder.antt
 hits/APathCaseUnderAnotherCubeWaitsForItsOwnBoundary.antt
+clauses/CourseOfValuesBeneathLaterCube.antt
+core/ABlankUnderCasesIsSplitOnceBesideAnOpenLet.antt
+core/ACaseInsideACaseGivesTheOtherSide.antt
 REJECTIONS

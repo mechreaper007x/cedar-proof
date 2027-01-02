@@ -311,14 +311,15 @@ static bool same_pattern_term(Id x,Id y,unsigned d) {
     return t[x].k==APP && same_pattern_term(t[x].a,t[y].a,d+1) &&
            same_pattern_term(t[x].b,t[y].b,d+1);
 }
-static Id matrix_recursive(Id *args,unsigned env) {
+static Id matrix_recursive(const Id *args,unsigned arity,unsigned env) {
+    if(arity!=columns || arity>MATRIX_ARGS) fail("recursive call arity");
     for(unsigned i=0;i<leaf->nh;i++) {
         MatchHyp *h=&leaf->ih[i];
         for(unsigned m=0;m<h->plan->size;m++) {
             unsigned child=memo_descendant(leaf,h,m);
             if(child==MATRIX_COLUMNS) continue;
             bool ok=true;
-            for(unsigned j=0;j<columns;j++) {
+            for(unsigned j=0;j<arity;j++) {
                 unsigned k=0;
                 while(k<h->ngen && h->gen[k]!=j) ++k;
                 if(k<h->ngen) continue;
@@ -335,14 +336,16 @@ static Id matrix_recursive(Id *args,unsigned env) {
     reject_as("NotStructural","no matching structural hypothesis");
 }
 static Id matrix_call(unsigned env,unsigned d) {
-    Id args[MATRIX_ARGS];
-    for(unsigned j=0;j<columns;j++) args[j]=atom(env,d+1);
-    return matrix_recursive(args,env);
+    unsigned arity=columns;
+    if(arity>MATRIX_ARGS) fail("recursive call arity");
+    Id args[MATRIX_ARGS]={0};
+    for(unsigned j=0;j<arity;j++) args[j]=atom(env,d+1);
+    return matrix_recursive(args,arity,env);
 }
 static Id matrix_infix(Id a,Id b,unsigned env) {
     if(columns!=2) fail("binary recursive call expected");
     Id args[]={a,b};
-    return matrix_recursive(args,env);
+    return matrix_recursive(args,2,env);
 }
 
 static Id matrix_leaf(MatchState *st,unsigned env) {
