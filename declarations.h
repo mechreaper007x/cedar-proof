@@ -920,6 +920,8 @@ static bool record_decl(void) {
     s->sortlevel=level;
     need("where");
     if(tok[0]) fail("unexpected record header");
+    for(unsigned k=0;k<s->nparam;k++) surface_domain[k]=s->paramtype[k];
+    unsigned fixity_mark=surface_fixity_count;
     size_t indent=0;
     bool more=false;
     while(read_line()) {
@@ -927,6 +929,10 @@ static bool record_decl(void) {
         size_t spaces=strspn(buf," ");
         if(indent && spaces!=indent) fail("inconsistent field indentation");
         indent=spaces;
+        if(surface && (is("infixl") || is("infixr") || is("infix"))) {
+            surface_fixity_declaration();
+            continue;
+        }
         if(surface) (void)take("pub");
         if(s->fields==MEMBER_LIMIT) fail("field limit");
         Name field;
@@ -943,9 +949,12 @@ static bool record_decl(void) {
         if(!level_leq(field_level,level)) fail("field universe too large");
         strcpy(local[env],field);
         ctx[env]=type;
+        surface_domain[env]=type;
         s->reclabel[s->fields]=intern_label(field);
         s->domain[s->fields++]=type;
     }
+    for(unsigned k=0;k<s->nparam+s->fields;k++) surface_domain[k]=0;
+    surface_fixity_count=fixity_mark;
     Id kind=node(U,level,0);
     for(unsigned k=s->nparam;k;k--) kind=pi(s->paramtype[k-1],kind);
     globals[count]=node(RSORT,kind,count);

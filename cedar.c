@@ -1887,7 +1887,9 @@ static Id spine(unsigned env,unsigned d) {
     return x;
 }
 #include "product.h"
-static Id infix_function(const SurfaceFixity *fixity) {
+static Id infix_function(const SurfaceFixity *fixity,unsigned env) {
+    if(surface) for(unsigned i=env;i;i--)
+        if(!strcmp(local[i-1],fixity->name)) return var(env-i);
     Id found=0;
     bool saw_ctor=false;
     for(unsigned i=count;i;i--) {
@@ -2093,7 +2095,7 @@ static Id infix_expression(unsigned env,unsigned d,uint64_t minimum,Name binder)
                 reject_as("NotStructural","recursive call requires an immediate recursive field");
             check_recursive_capture(slot);
             left=recursive_left ? var(env-slot-2) : app(var(env-slot-2),right);
-        } else left=operator_application(infix_function(&fixity),left,right,env);
+        } else left=operator_application(infix_function(&fixity,env),left,right,env);
         binder[0]=0;
     }
     return left;

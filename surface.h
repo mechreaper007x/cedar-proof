@@ -708,10 +708,20 @@ static Id surface_clause(Id expected) {
         }
         if(p.k!=PI) fail("too many clause parameters");
         enum DomSort sort=dom_sort(p.a);
-        if(sort!=DOM_PROOF && is("=")) break;
+        bool implicit=implicit_pi(expected);
+        if(sort!=DOM_PROOF && is("=")) {
+            bool introduce=false;
+            if(implicit && surface) {
+                const char *after=pos;
+                while(*after==' ') ++after;
+                if(*after=='(' || !strncmp(after,"λ",2) ||
+                   (!strncmp(after,"record",6) && !isalnum((unsigned char)after[6]) && after[6]!='_'))
+                    introduce=true;
+            }
+            if(!introduce) break;
+        }
         if(n>=DEPTH) fail("parameter limit");
         domains[n]=p.a;
-        bool implicit=implicit_pi(expected);
         clause_pi[n]=expected;
         if(sort!=DOM_TERM) plain_prefix=false;
         MutualGroup *g=plain_prefix && !implicit ? pattern_group(p.a) : NULL;
