@@ -130,6 +130,7 @@ cubical/ABlankInAComsLineIsOneBlankTwin.antt no
 cubical/AMovedLineUnderTheTubesFace.antt no
 cubical/CopyUnderAFaceFarDown.antt no
 cubical/DeadCodomain.antt no
+cubical/PathLibrary.antt match
 cubical/DeadSystemWithFaces.antt no
 cubical/FacesOfAClosedSystemAreComparedWhereNothingIsBound.antt no
 cubical/SystemAtACodomainThatSplitsOnItsFace.antt no
