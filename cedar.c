@@ -12,6 +12,7 @@ static bool module_hidden[FIELDS];
 static Id module_types[FIELDS];
 static bool surface;
 static unsigned recursive_slots,recursive_prefix,recursive_base,recursive_left;
+static Id recursive_line_orig;
 /* The original signature fixes hidden arguments captured by a split. */
 static Id clause_pi[DEPTH];
 static const char *recursive_name;
@@ -65,6 +66,7 @@ static Id matrix_refinement(unsigned slot,unsigned env);
 static Id block_call(const char *key,unsigned env,unsigned d);
 static Id matrix_infix(Id a,Id b,unsigned env);
 static Id specialize_result(Id body,Id expected,unsigned env);
+static Id unpack_line_term(Id orig,Id term,unsigned d);
 /* Only the written signature is needed while parsing its clauses.
    Keep binder visibility outside the kernel's term representation. */
 static bool reading_signature;
@@ -586,6 +588,11 @@ static Id recursive_case_call(unsigned env,unsigned d) {
         if(k>=n) fail("recursive index arity");
         if(indices[k] && !same_pattern_term(args[k],indices[k],0))
             reject_as("NotStructural","recursive index changed");
+    }
+    if(recursive_line_orig) {
+        Id ty=walk(recursive_line_orig,1,false,env-recursive_prefix,0);
+        ty=instantiate(ty,fn);
+        return unpack_line_term(ty,call,0);
     }
     return call;
 }

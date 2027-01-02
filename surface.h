@@ -243,16 +243,26 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
     if(arity!=s->nparam+s->nindex || !s->cases)
         fail("unsupported pattern family");
     surface_domain[prefix]=sort;
-    unsigned level=goal_universe(t[type].b,prefix+1);
+    Id goal_body=t[type].b,orig_goal=0;
+    unsigned level=goal_universe_opt(goal_body,prefix+1);
+    if(level==LARGE && surface) {
+        bool lifted=false;
+        Id fib=lift_line_type(goal_body,prefix+1,&lifted);
+        if(lifted) {
+            unsigned fl=goal_universe_opt(fib,prefix+1);
+            if(fl!=LARGE) { orig_goal=goal_body; goal_body=fib; level=fl; }
+        }
+    }
+    if(level==LARGE) fail("unsupported elimination motive");
     surface_domain[prefix]=0;
     IndexView view={0};
     Id motive;
     if(s->nindex==1 && plain_index(params[s->nparam])) {
         Id subject=0;
-        if(scan_vars_set(t[type].b,0,&subject,1,0)) fail("dependent constructor inversion");
-        Id goal=instantiate(t[type].b,0);
+        if(scan_vars_set(goal_body,0,&subject,1,0)) fail("dependent constructor inversion");
+        Id goal=instantiate(goal_body,0);
         motive=constructor_motive(&view,s,params,goal,level,prefix,base,true);
-    } else motive=indexed_motive(node(LAM,0,t[type].b),s,params,domains,base,prefix);
+    } else motive=indexed_motive(node(LAM,0,goal_body),s,params,domains,base,prefix);
     unsigned levels[FIELDS];
     unsigned nl=chain ? collect_levels(chain,levels,FIELDS) : 0;
     if(nl!=s->nlevel) fail("pattern level arity");
@@ -397,8 +407,19 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
             surface_domain[n++]=t[rest].a;
             rest=t[rest].b;
         }
+        Id orig_rest=0;
+        if(orig_goal) {
+            orig_rest=s->nindex ?
+                branch_result(&view,indexed_motive(node(LAM,0,orig_goal),s,params,domains,base,prefix),s,target,value,n-prefix,true) :
+                instantiate(walk(orig_goal,1,false,n-prefix,0),value);
+        }
+        Id goal=orig_rest ? orig_rest : rest;
         need("=");
-        Id method=extension_lambda(specialize_result(surface_rhs(n,rest,0),rest,n),rest,0);
+        Id saved_line_orig=recursive_line_orig;
+        recursive_line_orig=orig_goal;
+        Id method=extension_lambda(specialize_result(surface_rhs(n,goal,0),goal,n),goal,0);
+        recursive_line_orig=saved_line_orig;
+        if(orig_goal) method=pack_line_term(goal,method,0);
         recursive_name=NULL;
         recursive_base=recursive_prefix=recursive_slots=0;
         if(tok[0]) fail("extra clause input");
@@ -429,7 +450,9 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
     for(unsigned j=s->nparam;j<arity;j++) result=app(result,params[j]);
     /* The eliminator and methods were built outside the scrutinee. */
     if(prefix) result=walk(result,0,false,1,0);
-    result=node(LAM,0,app(result,var(0)));
+    Id applied=app(result,var(0));
+    if(orig_goal) applied=unpack_line_term(orig_goal,applied,0);
+    result=node(LAM,0,applied);
     while(prefix>base) {
         surface_domain[--prefix]=0;
         result=node(LAM,0,result);
