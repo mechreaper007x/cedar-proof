@@ -71,6 +71,10 @@ static bool leading_type[DEFINITIONS];
 static unsigned implicit_prefix[DEFINITIONS];
 /* Position of the first hidden binder after an explicit prefix. */
 static unsigned middle_implicit[DEFINITIONS];
+static uint64_t implicit_mask[DEFINITIONS];
+static bool implicit_arg(unsigned def,unsigned slot) {
+    return slot<64 && ((implicit_mask[def]>>slot)&1ULL);
+}
 static Id surface_domain[DEPTH];
 static Id implicit_pis[DEPTH];
 static unsigned implicit_count;
@@ -1745,7 +1749,7 @@ static Id spine(unsigned env,unsigned d) {
             else if(assigned) {
                 bool hidden=(sort && args<sort->nparam && groups[sort->group_id-1].implicit_param[args]) ||
                     ((f.k==GLOBAL || f.k==PARAM || f.k==SEALED) &&
-                     (args<implicit_prefix[f.b] || (args && args==middle_implicit[f.b])));
+                     (implicit_arg(f.b,args) || (args && args==middle_implicit[f.b])));
                 if(!hidden || !binder_named(f.a,args,key)) fail("implicit argument name mismatch");
             }
             arg=expr(env,d+1);
@@ -1786,7 +1790,7 @@ static Id spine(unsigned env,unsigned d) {
             unsigned applied=0,hidden_n=0;
             for(Id p=x;t[p].k==APP;p=t[p].a) ++applied;
             Id b=binder_at(t[root].a,applied);
-            while(b && implicit_pi(b)) {
+            while(b && implicit_arg(t[root].b,applied+hidden_n)) {
                 ++hidden_n;
                 b=binder_at(t[root].a,applied+hidden_n);
             }
@@ -2463,8 +2467,14 @@ int main(int argc,char **argv) {
             surface_domain[j-1]=0;
         }
         reading_signature=false;
-        if(surface) for(Id p=type;t[p].k==PI && implicit_pi(p);p=t[p].b)
-            ++implicit_prefix[count];
+        if(surface) {
+            implicit_mask[count]=0;
+            unsigned offset=0;
+            for(Id p=type;t[p].k==PI;p=t[p].b,++offset)
+                if(implicit_pi(p) && offset<64) implicit_mask[count]|=1ULL<<offset;
+            for(Id p=type;t[p].k==PI && implicit_pi(p);p=t[p].b)
+                ++implicit_prefix[count];
+        }
         if(surface && !implicit_prefix[count]) {
             unsigned offset=0;
             for(Id p=type;t[p].k==PI;p=t[p].b,++offset) {

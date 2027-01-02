@@ -8,6 +8,7 @@ typedef struct {
     Id type,sort,label,body;
     unsigned first,end,subject,arity,ngen,gen[MATRIX_ARGS];
     unsigned fixed[MATRIX_ARGS],prefix,middle;
+    uint64_t implicit_mask;
     bool leading;
 } BlockMember;
 static BlockMember members[BLOCK_MEMBERS];
@@ -29,6 +30,8 @@ static void member_signature(BlockMember *m) {
     matrix_operator=-1;
     if(!matrix_signature(m->type,0)) fail("unsupported mutual telescope");
     m->arity=columns;
+    for(unsigned j=0;j<columns && j<64;j++)
+        if(implicit_pi(matrix_binder[j])) m->implicit_mask|=1ULL<<j;
     while(m->prefix<columns && implicit_pi(matrix_binder[m->prefix])) ++m->prefix;
     if(!m->prefix) {
         for(unsigned j=1;j<columns;j++) if(implicit_pi(matrix_binder[j])) {
@@ -332,6 +335,7 @@ static void function_block(bool transparent) {
         sealed_phi[count]=guard;
         implicit_prefix[count]=m->prefix;
         middle_implicit[count]=m->middle;
+        implicit_mask[count]=m->implicit_mask;
         leading_type[count]=m->leading;
         globals[count]=node(guard ? SEALED : GLOBAL,m->type,count);
         ++count;
