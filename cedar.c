@@ -442,7 +442,7 @@ static Id lookup_sym(void) {
     for(unsigned i=0;i<sym_count;i++) if(!strcmp(sym_names[i],sname)) return node(SYM,0,i);
     for(unsigned i=0;i<count;i++)
         if(!strcmp(names[i],sname) && t[globals[i]].k!=SORT && t[globals[i]].k!=RSORT) fail_at("ExpectedCofibration",__func__,line,checking,"ordinary name used as symbol");
-    fail("unknown name");
+    reject_as("UnboundName","unknown name");
 }
 static void add_sym_bound(unsigned id,Id psi) {
     Term e=t[psi];
@@ -896,6 +896,8 @@ static Id simple(unsigned env,unsigned d) {
     Name s;
     name(s);
     unsigned skip=name_mark();
+    if(surface && !was_quoted && !strcmp(s,"_"))
+        reject_as("Unsolved","blank needs a constraint");
 
     Id found=0;
     for(unsigned i=env;i;i--) {
@@ -926,7 +928,7 @@ static Id simple(unsigned env,unsigned d) {
             if(hidden) need("}");
             unsigned i=env;
             while(i && strcmp(local[i-1],fixed)) --i;
-            if(i!=j+1) fail("recursive prefix changed");
+            if(i!=j+1) reject_as("NotStructural","recursive prefix changed");
         }
         Name field;
         name(field);
@@ -936,7 +938,7 @@ static Id simple(unsigned env,unsigned d) {
             check_recursive_capture(i-1);
             return var(env-i-1);
         }
-        fail("recursive call requires an immediate recursive field");
+        reject_as("NotStructural","recursive call requires an immediate recursive field");
     }
     {
         bool seen_ctor=false;
@@ -970,7 +972,7 @@ static Id simple(unsigned env,unsigned d) {
         if(!strcmp(q,"Fiber")) return globals[PRIM_FIBER_IDX];
         if(!strcmp(q,"IsContr")) return globals[PRIM_ISCONTR_IDX];
         if(!strcmp(q,"Equiv")) return globals[PRIM_EQUIV_IDX];
-        fail("unknown name");
+        reject_as("UnboundName","unknown name");
     }
     if(!skip && (!strcmp(s,"Fiber") || !strcmp(s,"IsContr") || !strcmp(s,"Equiv"))) {
         if(!strcmp(s,"Fiber")) found=globals[PRIM_FIBER_IDX];
@@ -980,7 +982,7 @@ static Id simple(unsigned env,unsigned d) {
     }
     for(unsigned i=0;i<sym_count;i++)
         if(!strcmp(sym_names[i],s)) fail_at("ExpectedCofibration",__func__,line,checking,"symbol needs its prefix");
-    fail("unknown name");
+    reject_as("UnboundName","unknown name");
 resolved_name:
     if(t[found].k==SORT && is(".") && pos-buf>=2 && pos[-2]!=' ' && *pos!=' ') {
         char *dot_pos=pos;
@@ -1756,13 +1758,13 @@ static Id infix_expression(unsigned env,unsigned d,uint64_t minimum,Name binder)
         }
         if(recursive_slots && !recursive_base && !strcmp(fixity.name,recursive_name)) {
             if(recursive_left && (t[left].k!=VAR || t[left].a!=env-recursive_left))
-                fail("recursive prefix changed");
+                reject_as("NotStructural","recursive prefix changed");
             Id field=recursive_left ? right : left;
             if(t[field].k!=VAR || t[field].a>=env)
-                fail("recursive call requires an immediate recursive field");
+                reject_as("NotStructural","recursive call requires an immediate recursive field");
             unsigned slot=env-t[field].a-1;
             if(slot>=recursive_slots || !recursive_slot[slot] || slot+1>=env)
-                fail("recursive call requires an immediate recursive field");
+                reject_as("NotStructural","recursive call requires an immediate recursive field");
             check_recursive_capture(slot);
             left=recursive_left ? var(env-slot-2) : app(var(env-slot-2),right);
         } else left=operator_application(infix_function(&fixity),left,right,env);
@@ -2047,6 +2049,7 @@ int main(int argc,char **argv) {
         ++argv;
     }
     surface=argc>1 && !strcmp(argv[1],"--surface");
+    surface_diagnostics=surface;
     if(surface) { --argc; ++argv; }
     bool stats=argc>1 && !strcmp(argv[1],"--stats");
     if(stats) { --argc; ++argv; }

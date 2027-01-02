@@ -159,11 +159,11 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
         if(row) {
             unsigned scope=module_depth;
             if(!read_line() || scope!=module_depth || strspn(buf," ")!=indent)
-                fail("missing constructor clause");
+                reject_as("MissingCases","missing constructor clause");
             if(!surface_infix_lhs) {
                 Name fn;
                 name(fn);
-                if(strcmp(fn,function)) fail("missing constructor clause");
+                if(strcmp(fn,function)) reject_as("MissingCases","missing constructor clause");
             }
         }
         if(row) {

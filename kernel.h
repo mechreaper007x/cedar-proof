@@ -25,13 +25,20 @@ static Term t[NODES];
 static Id used=1,ctx[DEPTH];
 static unsigned line, fuel, assumptions;
 static const char *checking="";
-static bool diagnostic_tsv;
+static bool diagnostic_tsv,surface_diagnostics;
 static struct {
     uint64_t allocations,steps;
     unsigned peak_nodes,peak_cof,depth;
 } metrics;
 static void diagnostic(const char *kind,const char *rule,unsigned at,const char *decl) {
     if(!diagnostic_tsv) return;
+    /* The surface checker reports failed constructor unification at
+       the expected type. Core callers distinguish its index judgment. */
+    if(surface_diagnostics) {
+        if(!strcmp(kind,"IndexMismatch")) kind="TypeMismatch";
+        else if(!strcmp(kind,"UnboundName")) kind="Scope";
+        else if(!strcmp(kind,"ExpectedFunction")) kind="ExpectedFunctionType";
+    }
     fprintf(stderr,"@cedar\t%s\t%u\t%s\t",kind,at,rule);
     for(const unsigned char *p=(const unsigned char *)decl;*p;p++) {
         if(*p<32 || *p==127 || *p=='%') fprintf(stderr,"%%%02X",(unsigned)*p);
@@ -39,7 +46,8 @@ static void diagnostic(const char *kind,const char *rule,unsigned at,const char 
     }
     fputc('\n',stderr);
 }
-#define fail(msg) fail_at("Unclassified",__func__,line,checking,(msg))
+#define reject_as(kind,msg) fail_at((kind),__func__,line,checking,(msg))
+#define fail(msg) reject_as("Unclassified",(msg))
 #define parse_error(msg) fail_at("Parse",__func__,line,checking,(msg))
 static _Noreturn void fail_at(const char *kind,const char *rule,unsigned at,const char *decl,const char *msg) {
     diagnostic(kind,rule,at,decl);
@@ -2102,7 +2110,7 @@ static unsigned formation_mode(Id x,unsigned env,unsigned d,enum FormationGoal g
                     unsigned no=cof_dnf(&clauses[ci],prev_phi[pj],env,ov,MAX_DNF,d+1);
                     for(unsigned oi=0;oi<no;oi++) {
                         cur_cof=ov[oi];
-                        if(sort!=s || !equal_type(prev_ty[pj],pb.b,env,d+1)) fail("system type mismatch");
+                        if(sort!=s || !equal_type(prev_ty[pj],pb.b,env,d+1)) reject_as("BoundaryMismatch","system type mismatch");
                     }
                     cof_used=omark;
                 }
@@ -2222,16 +2230,16 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 }
                 Id actual=subst_params_fields(c->result,c->fields,pvals,o->nparam,fvals);
                 if(nclv) actual=subst_levels(actual,o->levelatom,clvls,nclv,0);
-                if(!equal_type(actual,expected,env,d+1)) fail("type mismatch");
+                if(!equal_type(actual,expected,env,d+1)) reject_as("TypeMismatch","type mismatch");
                 return;
             }
             if(!c->ndim && (o->nparam || o->nindex || o->nlevel)) {
-                if(n!=c->fields) fail("type mismatch");
+                if(n!=c->fields) reject_as("TypeMismatch","type mismatch");
                 Id wargs[2*FIELDS];
                 Id whead;
                 Id wlvl=0;
                 unsigned wn=appl_args(head(expected,0),wargs,2*FIELDS,&whead,&wlvl);
-                if(whead!=owner || wn!=o->nparam+o->nindex) fail("expected data type");
+                if(whead!=owner || wn!=o->nparam+o->nindex) reject_as("ExpectedDataType","expected data type");
                 unsigned clvls[FIELDS], elvls[FIELDS];
                 unsigned nclv=0, nelv=0;
                 if(clvl) {
@@ -2244,7 +2252,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 }
                 if(clvl && wlvl)
                     for(unsigned i=0;i<nclv;i++)
-                        if(clvls[i]!=elvls[i]) fail("type mismatch");
+                        if(clvls[i]!=elvls[i]) reject_as("TypeMismatch","type mismatch");
                 unsigned *useLv=wlvl?elvls:clvl?clvls:NULL;
                 unsigned nUse=wlvl?nelv:nclv;
                 /* Conversion at an index type assumes well-typed arguments. */
@@ -2261,7 +2269,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                     if(useLv) idx=subst_levels(idx,o->levelatom,useLv,nUse,0);
                     Id idxTy=subst_params_fields(o->indextype[k],k,wargs,o->nparam,wargs+o->nparam);
                     if(useLv) idxTy=subst_levels(idxTy,o->levelatom,useLv,nUse,0);
-                    if(!equal_at(idx,wargs[o->nparam+k],idxTy,env,d+1)) fail("constructor index mismatch");
+                    if(!equal_at(idx,wargs[o->nparam+k],idxTy,env,d+1)) reject_as("IndexMismatch","constructor index mismatch");
                 }
                 return;
             }
@@ -2307,7 +2315,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 unsigned nc=cof_dnf(&base_cof,pb.a,nenv,clauses,MAX_DNF,d+1);
                 for(unsigned ci=0;ci<nc;ci++) {
                     cur_cof=clauses[ci];
-                    if(!equal_at(t[x].b,pb.b,cbody,nenv,d+1)) fail("path boundary mismatch");
+                    if(!equal_at(t[x].b,pb.b,cbody,nenv,d+1)) reject_as("BoundaryMismatch","path boundary mismatch");
                 }
                 cof_used=cmark;
                 cur_cof=base_cof;
@@ -2326,14 +2334,14 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
             if(!(side ? ends.b : ends.a)) continue;
             Id face=instantiate(body,node(POINT,side,0));
             Id endTy=instantiate(path.a,node(POINT,side,0));
-            if(!equal_at(face,side ? ends.b : ends.a,endTy,env,d+1)) fail("path boundary mismatch");
+            if(!equal_at(face,side ? ends.b : ends.a,endTy,env,d+1)) reject_as("BoundaryMismatch","path boundary mismatch");
         }
         return;
     }
     if(t[x].k==REC) {
         Id row=head_ep(expected,env,d+1);
         if(t[row].k==APP || t[row].k==RSORT || t[row].k==LAPPLY) row=instantiate_record(row);
-        if(!row || t[row].k!=ROW) fail("expected record type");
+        if(!row || t[row].k!=ROW) reject_as("ExpectedRecord","expected record type");
         for(;t[x].a;x=t[x].b) {
             step(d);
             Term item=t[t[x].a];
@@ -2373,7 +2381,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 fail("expected V type");
             }
             if(cof_dims_equal(&cur_cof,r,node(POINT,0,0),env) ||
-               cof_dims_equal(&cur_cof,r,node(POINT,1,0),env)) fail("type mismatch");
+               cof_dims_equal(&cur_cof,r,node(POINT,1,0),env)) reject_as("TypeMismatch","type mismatch");
             fail("expected V type");
         }
         check(v,B,env,d+1);
@@ -2385,7 +2393,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         for(unsigned ci=0;ci<nc;ci++) {
             cur_cof=clauses[ci];
             check(u,A,env,d+1);
-            if(!equal_at(app(node(PROJ,ev,prim_label_0),u),v,B,env,d+1)) fail("path boundary mismatch");
+            if(!equal_at(app(node(PROJ,ev,prim_label_0),u),v,B,env,d+1)) reject_as("BoundaryMismatch","path boundary mismatch");
         }
         cur_cof=saved_cof;
         cof_used=cmark;
@@ -2414,9 +2422,9 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
             }
             /* A diagonal or a holding tube computes the carried type.
                Its reduct may itself be another composite. */
-            if(cof_dims_equal(&cur_cof,rs.a,rs.b,env)) fail("type mismatch");
+            if(cof_dims_equal(&cur_cof,rs.a,rs.b,env)) reject_as("TypeMismatch","type mismatch");
             for(Id cur=bsys;cur;cur=t[cur].b)
-                if(cof_entails(&cur_cof,t[t[cur].a].a,env)) fail("type mismatch");
+                if(cof_entails(&cur_cof,t[t[cur].a].a,env)) reject_as("TypeMismatch","type mismatch");
             fail("expected composite type");
         }
         check(u0,A,env,d+1);
@@ -2436,14 +2444,14 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
                 cur_cof=clauses[ci];
                 check(u_k,B_s,env,d+1);
                 if(!equal_at(make_coe(rs.b,rs.a,B_line,u_k),u0,A,env,d+1))
-                    fail("path boundary mismatch");
+                    reject_as("BoundaryMismatch","path boundary mismatch");
                 for(unsigned pj=0;pj<nprev;pj++) {
                     unsigned omark=cof_used;
                     CofCtx *ov=cof_alloc(MAX_DNF);
                     unsigned no=cof_dnf(&clauses[ci],prev_phi[pj],env,ov,MAX_DNF,d+1);
                     for(unsigned oi=0;oi<no;oi++) {
                         cur_cof=ov[oi];
-                        if(!equal_at(prev_u[pj],u_k,B_s,env,d+1)) fail("path boundary mismatch");
+                        if(!equal_at(prev_u[pj],u_k,B_s,env,d+1)) reject_as("BoundaryMismatch","path boundary mismatch");
                     }
                     cof_used=omark;
                 }
@@ -2469,7 +2477,7 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
         unsigned nc=cof_dnf(&saved_cof,pu.a,env,clauses,MAX_DNF,d+1);
         for(unsigned ci=0;ci<nc;ci++) {
             cur_cof=clauses[ci];
-            if(!equal_at(t[x].a,pu.b,t[sty].a,env,d+1)) fail("path boundary mismatch");
+            if(!equal_at(t[x].a,pu.b,t[sty].a,env,d+1)) reject_as("BoundaryMismatch","path boundary mismatch");
         }
         cur_cof=saved_cof;
         cof_used=cmark;
@@ -2521,9 +2529,9 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
             step(d);
             if(env>=DEPTH) fail("context limit");
             Term p=t[head_ep(expected,env,d+1)];
-            if(p.k!=PI) fail("expected function type");
+            if(p.k!=PI) reject_as("ExpectedFunction","expected function type");
             enum DomSort ds=dom_sort(p.a);
-            if((t[x].a&3u)!=ds) fail("wrong binder sort");
+            if((t[x].a&3u)!=ds) reject_as("ExpectedFunction","wrong binder sort");
             saved[env-base]=ctx[env];
             ctx[env]=ds==DOM_DIM ? 0 : p.a;
             (void)cof_push_env(env);
@@ -2538,11 +2546,11 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
     }
     if(t[x].k==LAM) {
         Term p=t[head_ep(expected,env,d+1)];
-        if(p.k!=PI) fail("expected function type");
-        if(dom_sort(p.a)!=DOM_PROOF) fail("wrong binder sort");
+        if(p.k!=PI) reject_as("ExpectedFunction","expected function type");
+        if(dom_sort(p.a)!=DOM_PROOF) reject_as("ExpectedFunction","wrong binder sort");
         Id lphi=t[t[x].b].a, lbody=t[t[x].b].b;
         check_cof(lphi,env,d+1);
-        if(!cof_equiv(&cur_cof,lphi,t[p.a].a,env,d+1)) fail("type mismatch");
+        if(!cof_equiv(&cur_cof,lphi,t[p.a].a,env,d+1)) reject_as("TypeMismatch","type mismatch");
         unsigned cmark=cof_used;
         CofCtx saved_cof=cur_cof;
         Id saved_ctx=ctx[env];
@@ -2578,7 +2586,8 @@ static void check(Id x,Id expected,unsigned env,unsigned d) {
             if(t[x].k==SYM) fail("cofibration symbol used as a term");
             if(t[actual].k==COF_TYPE && t[x].k==VAR) fail("cofibration variable used as a term");
             if(t[x].k>=COF_TOP && t[x].k<=COF_OR) fail("cofibration used as a term");
-            fail(plain_constructor ? "expected data type" : "type mismatch");
+            if(plain_constructor) reject_as("ExpectedDataType","expected data type");
+            reject_as("TypeMismatch","type mismatch");
         }
     }
 }
@@ -2663,9 +2672,9 @@ static Id infer(Id x,unsigned env,unsigned d) {
         Id hl=head(ba.a,d+1);
         Id largs[2*FIELDS], lhead=0, lvlchain=0;
         unsigned ln=appl_args(hl,largs,2*FIELDS,&lhead,&lvlchain);
-        if(t[lhead].k!=SORT) fail("expected data type");
+        if(t[lhead].k!=SORT) reject_as("ExpectedDataType","expected data type");
         Data *sd=&data[t[lhead].b];
-        if(!sd->nindex || ln!=sd->nparam+sd->nindex) fail("expected indexed data type");
+        if(!sd->nindex || ln!=sd->nparam+sd->nindex) reject_as("ExpectedDataType","expected indexed data type");
         unsigned lvls[FIELDS];
         unsigned nl=lvlchain ? collect_levels(lvlchain,lvls,FIELDS) : 0;
         if(nl!=sd->nlevel) fail("level argument arity");
@@ -2674,7 +2683,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
             for(unsigned k=0;k<j;k++) pty=walk(pty,j-1-k,true,largs[k],d+1);
             if(nl) pty=subst_levels(pty,sd->levelatom,lvls,nl,d+1);
             Id pr=walk(instantiate(largs[j],rs.a),0,false,1,d+1);
-            if(!equal_at(largs[j],pr,pty,env+1,d+1)) fail("type mismatch");
+            if(!equal_at(largs[j],pr,pty,env+1,d+1)) reject_as("TypeMismatch","type mismatch");
         }
         cur_cof=saved_cof;
         check(ba.b,instantiate(ba.a,rs.a),env,d+1);
@@ -2690,7 +2699,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
         unsigned np=appl_args(si.a,pargs,FIELDS,&lhead,&lvlchain);
         if(t[lhead].k!=SORT) fail_at("IllSorted",__func__,line,checking,"tcoe line requires a sort head");
         Data *sd=&data[t[lhead].b];
-        if(!sd->nindex || np!=sd->nparam) fail("expected data type");
+        if(!sd->nindex || np!=sd->nparam) reject_as("ExpectedDataType","expected data type");
         unsigned lvls[FIELDS];
         unsigned nl=lvlchain ? collect_levels(lvlchain,lvls,FIELDS) : 0;
         if(nl!=sd->nlevel) fail("level argument arity");
@@ -2707,7 +2716,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
             if(t[cur].k!=ENDS || ni>=FIELDS) fail("index limit");
             e_in[ni++]=t[cur].a;
         }
-        if(ni!=sd->nindex) fail("tcoe index arity mismatch");
+        if(ni!=sd->nindex) reject_as("IndexMismatch","tcoe index arity mismatch");
         for(unsigned j=0;j<sd->nparam;j++) {
             ps_r[j]=instantiate(pargs[j],rs.a);
             ps_s[j]=instantiate(pargs[j],rs.b);
@@ -2824,7 +2833,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
                     unsigned no=cof_dnf(&clauses[ci],prev_phi[pj],nenv,ov,MAX_DNF,d+1);
                     for(unsigned oi=0;oi<no;oi++) {
                         cur_cof=ov[oi];
-                        if(!equal_at(prev_m[pj],pb.b,cbody,nenv,d+1)) fail("path boundary mismatch");
+                        if(!equal_at(prev_m[pj],pb.b,cbody,nenv,d+1)) reject_as("BoundaryMismatch","path boundary mismatch");
                     }
                     cof_used=omark;
                 }
@@ -2893,7 +2902,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
                 check(pb.b,walk(ty,0,false,1,d+1),env+1,d+1);
                 cur_cof=clauses[ci];
                 Id at_r=instantiate(pb.b,rs.a);
-                if(!equal_at(at_r,cap,ty,env,d+1)) fail("hcom cap mismatch");
+                if(!equal_at(at_r,cap,ty,env,d+1)) reject_as("BoundaryMismatch","hcom cap mismatch");
                 for(unsigned pj=0;pj<nprev;pj++) {
                     unsigned omark=cof_used;
                     CofCtx *ov=cof_alloc(MAX_DNF);
@@ -2903,7 +2912,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
                         cur_cof=ov[oi];
                         (void)cof_push_env(env);
                         if(!equal_at(prev_body[pj],pb.b,walk(ty,0,false,1,d+1),env+1,d+1))
-                            fail("hcom tube mismatch");
+                            reject_as("BoundaryMismatch","hcom tube mismatch");
                     }
                     cof_used=omark;
                 }
@@ -2961,7 +2970,7 @@ static Id infer(Id x,unsigned env,unsigned d) {
             Id named=instantiate_record(row);
             if(named) row=named;
         }
-        if(t[row].k!=ROW) fail("expected record");
+        if(t[row].k!=ROW) reject_as("ExpectedRecord","expected record");
         while(t[row].a) {
             Term f=t[t[row].a];
             if(f.b==e.b) return f.a;

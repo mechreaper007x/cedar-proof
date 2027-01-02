@@ -43,6 +43,10 @@ while IFS= read -r -d '' path; do
                         NotStrictlyPositive) result=matched-positivity-error ;;
                         IllSorted) result=matched-sort-error ;;
                         TypeMismatch) result=matched-type-error ;;
+                        IndexMismatch) result=matched-index-error ;;
+                        ExpectedRecord) result=matched-record-error ;;
+                        ExpectedFunction) result=matched-function-error ;;
+                        ExpectedDataType) result=matched-data-error ;;
                     esac
                 fi
             else

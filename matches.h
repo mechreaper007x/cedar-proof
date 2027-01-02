@@ -228,7 +228,7 @@ static Id surface_rhs(unsigned env,Id goal,unsigned d) {
     }
     for(unsigned ci=0;ci<g->nctors;ci++) {
         if(!cases[ci] && (all || g->ctor_owner[ci]==s->sort_pos))
-            fail("missing constructor case");
+            reject_as("MissingCases","missing constructor case");
         if(t[ty].k!=PI) fail("missing method type");
         Id method=flat_method(t[ty].a,g,ci,cases[ci],env,s->sort_pos,all,d);
         result=app(result,method);
