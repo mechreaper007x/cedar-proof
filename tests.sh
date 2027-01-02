@@ -121,6 +121,25 @@ for form in bumped skipped; do
     [[ $(varying_prefix n | ./cedar --surface --nf "$form") == 's (s z)' ]]
 done
 if varying_prefix '(s n)' | ./cedar --surface 2>/dev/null; then exit 1; fi
+tuple_patterns() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'abbrev swap : N × N → N × N' 'swap (x , y) = (y , x)' \
+        'abbrev count : N × N → N' 'count (z , b) = b' \
+        'count (s a , b) = count (a , s b)' \
+        'abbrev pick : (N × N) × N → N' 'pick ((x , y) , z) = x' \
+        'pick ((x , y) , s z) = y' \
+        'pick ((x , y) , s (s n)) = pick (swap (x , y) , n)' \
+        'abbrev twice : N' 'twice = count (s z , s z)' \
+        'abbrev picked : N' 'picked = pick ((z , s z) , twice)' \
+        'data P : N → Type 0 where' '  at : (a : N) → P a' \
+        'abbrev dep : (n : N) × P n → N' 'dep (n , p) = n' "$@"
+}
+[[ $(tuple_patterns | ./cedar --surface --nf twice) == 's (s z)' ]]
+[[ $(tuple_patterns | ./cedar --surface --nf picked) == 's z' ]]
+for bad in 'bad (a , b , c) = a' 'bad (a , a) = a' 'bad (z , b) = b'; do
+    if tuple_patterns 'bad : N × N → N' "$bad" | ./cedar --surface 2>/dev/null; then exit 1; fi
+done
+if tuple_patterns 'bad : N × N → N' 'bad (z , b) = b' 'bad (s n , b) = bad (s n , b)' | ./cedar --surface 2>/dev/null; then exit 1; fi
 function_children() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'data Tree : Type 0 where' '  leaf : Tree' '  up : Tree → Tree' \

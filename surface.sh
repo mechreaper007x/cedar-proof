@@ -216,6 +216,7 @@ clauses/ACallWritesAVariableWhereAnEarlierPatternHasAConstructor.antt no
 clauses/AVariableWhereAKeptPatternHasAConstructorWithAFieldThatIsTaken.antt no
 clauses/CostlyCallBeneathIndexEquations.antt no
 clauses/SiblingFieldRecursive.antt no
+hits/InfinitaryHypothesisBeneathCube.antt match
 BASELINE
 # Require the axiom policy and conditional verdict together.
 for source in TheEscapedWordIsAName AnAxiomAtTwoLevels AnAxiomOnAnUnfoldingLineIsIdle \
@@ -348,4 +349,8 @@ clauses/ARefusalShowsARecursiveCallAsItIsWritten.antt
 clauses/ATypeErrorBesideAHelperThatNeedsTheSecondOrderIsWhatIsTold.antt
 clauses/ElimNamesAHypothesisAtAnIndexThatIsNoVariable.antt
 clauses/SiblingFieldBeneathHit.antt
+clauses/ACallInATypeThatAMotiveAbstractsDoesNotDescend.antt
+clauses/InfinitaryRewrapped.antt
+clauses/NotStructural.antt
+clauses/WhereNotStructural.antt
 REJECTIONS

@@ -6,15 +6,15 @@ enum { MATRIX_ARGS=32, MATRIX_ROWS=128, MATRIX_COLUMNS=192,
 typedef struct {
     Name name;
     unsigned child,next;
-    bool ctor;
+    bool ctor,tuple;
 } MatchPattern;
 typedef struct {
     unsigned patterns[MATRIX_ARGS],line,offset;
     bool used;
 } MatchRow;
 typedef struct {
-    unsigned slot,parent,first,ctor;
-    bool split;
+    unsigned slot,parent,first,ctor,tuple;
+    bool split,fixed;
 } MatchColumn;
 typedef struct {
     unsigned size,field[MATRIX_COLUMNS],suffix[MATRIX_COLUMNS];
@@ -88,7 +88,7 @@ static int matrix_line(char *text) {
     pos=text;
     next();
     int ct=0;
-    bool found=false;
+    bool found=false,tuple=false;
     if(matrix_operator<0) {
         if(!is(matrix_function)) goto done;
         next();
@@ -97,6 +97,7 @@ static int matrix_line(char *text) {
     }
     while(tok[0] && !is("=")) {
         if(is(":") || is("{")) { found=false; break; }
+        if(is(",")) tuple=true;
         int op=surface_fixity(tok);
         if(op>=0 && op==matrix_operator) found=true;
         else if(ctor_named(op<0 ? tok : surface_fixities[op].name)) ++ct;
@@ -106,7 +107,7 @@ done:
     if(!is("=")) found=false;
     pos=p;
     strcpy(tok,saved);
-    return found ? ct : -1;
+    return !found ? -1 : tuple ? MATRIX_PATTERNS : ct;
 }
 
 static unsigned new_pattern(const char *key) {
@@ -122,6 +123,18 @@ static unsigned read_pattern(unsigned depth,bool fields) {
     if(depth>=MATRIX_DEPTH) fail("pattern depth limit");
     if(take("(")) {
         unsigned left=operator_pattern(depth+1,0);
+        if(is(",")) {
+            unsigned p=new_pattern("");
+            mp[p].tuple=mp[p].ctor=true;
+            mp[p].child=left;
+            unsigned last=left;
+            while(take(",")) {
+                unsigned next=operator_pattern(depth+1,0);
+                mp[last].next=next;
+                last=next;
+            }
+            left=p;
+        }
         need(")");
         return left;
     }
@@ -251,7 +264,7 @@ static void collect_paths(MemoPlan *plan,MutualGroup *g,unsigned p,
 }
 static void plan_paths(MemoPlan *plan,MatchState *st,unsigned col,MutualGroup *g) {
     plan->size=1;
-    if(!is_plain_group(g) || col>=columns) return;
+    if(!is_plain_group(g) || (col>=columns && !st->col[st->col[col].parent].tuple)) return;
     unsigned path[MATRIX_DEPTH];
     for(unsigned j=0;j<st->nr;j++)
         collect_paths(plan,g,column_pattern(st,st->rows[j],col),path,0);
@@ -374,12 +387,16 @@ static unsigned choose_column(const MatchState *st) {
        branches. This lets the actual decreasing argument be split
        before a changing one, even when the former has a catch-all. */
     if(st==branches && preferred_column<columns) return preferred_column;
-    unsigned first=MATRIX_COLUMNS,exact=MATRIX_COLUMNS;
+    unsigned first=MATRIX_COLUMNS,exact=MATRIX_COLUMNS,tuple=MATRIX_COLUMNS;
     for(unsigned col=0;col<st->nc;col++) {
         if(st->col[col].split) continue;
         unsigned r=0;
         while(r<st->nr && mp[column_pattern(st,st->rows[r],col)].ctor) ++r;
         if(r==st->nr) {
+            if(mp[column_pattern(st,st->rows[0],col)].tuple) {
+                if(tuple==MATRIX_COLUMNS) tuple=col;
+                continue;
+            }
             if(exact==MATRIX_COLUMNS) exact=col;
             /* Split a nested recursive parameter before an independent
                sibling so its hypothesis can accept the sibling intact. */
@@ -401,7 +418,7 @@ static unsigned choose_column(const MatchState *st) {
         }
         if(r && first==MATRIX_COLUMNS) first=col;
     }
-    return exact!=MATRIX_COLUMNS ? exact : first;
+    return exact!=MATRIX_COLUMNS ? exact : tuple!=MATRIX_COLUMNS ? tuple : first;
 }
 
 /* Reconstruct a refined pattern when it is passed back as a kept
@@ -411,6 +428,16 @@ static Id column_value(const MatchState *st,unsigned col,unsigned env,
     if(col==replace) return replacement;
     MatchColumn c=st->col[col];
     if(!c.split) return var(env-1-c.slot);
+    if(c.tuple) {
+        Id term=node(REC,0,0);
+        for(unsigned i=c.tuple;i;i--) {
+            char label[16];
+            snprintf(label,sizeof label,"%u",i-1);
+            Id value=column_value(st,c.first+i-1,env,replace,replacement);
+            term=node(REC,node(FIELD,value,intern_label(label)),term);
+        }
+        return term;
+    }
     Id term=globals[c.ctor];
     Data *ctor=&data[c.ctor];
     if(ctor->ndim) {
@@ -429,30 +456,66 @@ static bool same_pattern_term(Id x,Id y,unsigned d) {
     if(x==y) return true;
     if(t[x].k!=t[y].k) return false;
     if(t[x].k==VAR || t[x].k==POINT) return t[x].a==t[y].a;
+    if(t[x].k==REC) {
+        while(t[x].a && t[y].a) {
+            Term a=t[t[x].a],b=t[t[y].a];
+            if(a.b!=b.b || !same_pattern_term(a.a,b.a,d+1)) return false;
+            x=t[x].b;
+            y=t[y].b;
+        }
+        return !t[x].a && !t[y].a;
+    }
     return t[x].k==APP && same_pattern_term(t[x].a,t[y].a,d+1) &&
            same_pattern_term(t[x].b,t[y].b,d+1);
 }
 /* Extract the subterm at a pattern position of a kept argument.
    The entire application is compared again after replacement. */
 static Id at_column(const MatchState *st,const Id *args,unsigned col) {
-    unsigned offsets[MATRIX_DEPTH],n=0;
+    unsigned path[MATRIX_DEPTH],n=0;
     while(col>=columns) {
         if(n>=MATRIX_DEPTH) return 0;
-        unsigned parent=st->col[col].parent;
-        Data *c=&data[st->col[parent].ctor];
-        unsigned field=col-st->col[parent].first;
-        if(field>=c->fields) return 0;
-        offsets[n++]=c->fields-1-field;
-        col=parent;
+        path[n++]=col;
+        col=st->col[col].parent;
     }
     Id term=args[col];
     while(n) {
-        unsigned skip=offsets[--n];
-        while(skip && t[term].k==APP) { --skip; term=t[term].a; }
-        if(skip || t[term].k!=APP) return 0;
-        term=t[term].b;
+        MatchColumn parent=st->col[col];
+        col=path[--n];
+        unsigned field=col-parent.first;
+        if(parent.tuple) {
+            if(t[term].k!=REC || field>=parent.tuple) return 0;
+            for(unsigned i=0;i<field;i++) {
+                if(!t[term].a) return 0;
+                term=t[term].b;
+            }
+            if(!t[term].a) return 0;
+            term=t[t[term].a].a;
+        } else {
+            Data *c=&data[parent.ctor];
+            if(field>=c->fields) return 0;
+            for(unsigned i=field+1;i<c->fields;i++) {
+                if(t[term].k!=APP) return 0;
+                term=t[term].a;
+            }
+            if(t[term].k!=APP) return 0;
+            term=t[term].b;
+        }
     }
     return term;
+}
+
+static bool matches_kept(const MatchState *st,MatchHyp *h,unsigned col,
+                         Id term,Id replacement,unsigned env) {
+    for(unsigned i=0;i<h->ngen;i++) if(h->gen[i]==col) return true;
+    MatchColumn c=st->col[col];
+    if(!c.tuple)
+        return same_pattern_term(column_value(st,col,env,h->column,replacement),term,0);
+    if(t[term].k!=REC || !numeric_tuple(term)) return false;
+    for(unsigned i=0;i<c.tuple;i++) {
+        if(!t[term].a || !matches_kept(st,h,c.first+i,t[t[term].a].a,replacement,env)) return false;
+        term=t[term].b;
+    }
+    return !t[term].a;
 }
 static Id matrix_recursive(const Id *args,unsigned arity,unsigned env) {
     if(arity!=columns || arity>MATRIX_ARGS) fail("recursive call arity");
@@ -477,11 +540,7 @@ static Id matrix_recursive(const Id *args,unsigned arity,unsigned env) {
             }
             bool ok=true;
             for(unsigned j=0;j<arity;j++) {
-                unsigned k=0;
-                while(k<h->ngen && h->gen[k]!=j) ++k;
-                if(k<h->ngen) continue;
-                Id kept=column_value(leaf,j,env,h->column,replacement);
-                if(!same_pattern_term(kept,args[j],0)) { ok=false; break; }
+                if(!matches_kept(leaf,h,j,args[j],replacement,env)) { ok=false; break; }
             }
             if(!ok) continue;
             Id call=var(env-1-h->slot);
@@ -491,7 +550,11 @@ static Id matrix_recursive(const Id *args,unsigned arity,unsigned env) {
             if(!m) for(unsigned j=0;j<width;j++) call=app(call,inputs[j]);
             if(h->plan->size>1) call=node(PROJ,call,h->plan->label[m]);
             if(m) for(unsigned j=0;j<width;j++) call=app(call,inputs[j]);
-            for(unsigned j=0;j<h->ngen;j++) call=app(call,args[h->gen[j]]);
+            for(unsigned j=0;j<h->ngen;j++) {
+                Id actual=at_column(leaf,args,h->gen[j]);
+                if(!actual) fail("missing generalized argument");
+                call=app(call,actual);
+            }
             return call;
         }
     }
@@ -568,9 +631,63 @@ static void select_rows(const MatchState *st,MatchState *branch,unsigned col,uns
     if(!branch->nr) reject_as("MissingCases","missing constructor clause");
 }
 
-static unsigned root_column(MatchState *st,unsigned col) {
-    while(col>=columns) col=st->col[col].parent;
-    return col;
+static Id matrix_tree(unsigned depth,unsigned env);
+
+/* A tuple has a single shape. Open it by binding projections in
+   telescope order. A later component may depend on earlier ones,
+   so each let is checked inside all preceding lets. */
+static Id tuple_tree(unsigned depth,unsigned env,unsigned col,Id row) {
+    MatchState *st=&branches[depth],*branch=&branches[depth+1];
+    if(!numeric_tuple(row)) fail("expected a tuple");
+    *branch=*st;
+    unsigned first=st->nc,slot=st->col[col].slot;
+    Id values[MATRIX_COLUMNS];
+    bool dependent=false;
+    unsigned n=0;
+    for(Id r=row;t[r].a;r=t[r].b) {
+        if(branch->nc>=MATRIX_COLUMNS || env+n>=DEPTH) fail("tuple pattern limit");
+        Term f=t[t[r].a];
+        if(n>=MATRIX_ARGS || !matrix_independent(f.a,n)) dependent=true;
+        surface_domain[env+n]=f.a;
+        values[n]=node(ASC,f.a,node(PROJ,var(env+n-1-slot),f.b));
+        branch->col[branch->nc++]=(MatchColumn){.slot=env+n,.parent=col};
+        ++n;
+    }
+    for(unsigned i=0;i<st->nr;i++) {
+        unsigned p=column_pattern(st,st->rows[i],col);
+        if(!mp[p].ctor) continue;
+        if(!mp[p].tuple) fail("tuple pattern expected");
+        unsigned width=0;
+        for(unsigned j=mp[p].child;j;j=mp[j].next) ++width;
+        if(width!=n) fail("tuple pattern arity");
+    }
+    if(dependent) for(unsigned j=first;j<branch->nc;j++) branch->col[j].fixed=true;
+    branch->col[col].split=true;
+    branch->col[col].first=first;
+    branch->col[col].tuple=n;
+    Id term=matrix_tree(depth+1,env+n);
+    while(n) {
+        --n;
+        surface_domain[env+n]=0;
+        term=node(LET,values[n],term);
+    }
+    return term;
+}
+
+/* An unsplit, independent component can vary in an induction
+   hypothesis just like a separate argument. Keep dependent tuples
+   intact, and never generalize the subject or an ancestor of it. */
+static void generalize_columns(MatchState *st,unsigned col,unsigned subject,
+                               unsigned *gen,unsigned *n) {
+    MatchColumn c=st->col[col];
+    if(col==subject || c.fixed) return;
+    if(c.tuple) {
+        for(unsigned i=0;i<c.tuple;i++)
+            generalize_columns(st,c.first+i,subject,gen,n);
+    } else if(!c.split) {
+        if(*n==MATRIX_ARGS) fail("generalization limit");
+        gen[(*n)++]=col;
+    }
 }
 
 static Id matrix_tree(unsigned depth,unsigned env) {
@@ -581,6 +698,7 @@ static Id matrix_tree(unsigned depth,unsigned env) {
     if(depth>=MATRIX_DEPTH) fail("match depth limit");
     unsigned slot=st->col[col].slot;
     Id sort=head(walk(surface_domain[slot],0,false,env-slot,0),0);
+    if(t[sort].k==ROW) return tuple_tree(depth,env,col,sort);
     MutualGroup *g=pattern_group(sort);
     if(!g || g->nsorts!=1 || !g->nctors) fail("unsupported pattern family");
     Id args[2*FIELDS],root,chain;
@@ -595,8 +713,7 @@ static Id matrix_tree(unsigned depth,unsigned env) {
        re-enters as a fresh parameter of the motive and may vary at
        a recursive call. Independent domains need no permutation. */
     unsigned gen[MATRIX_ARGS],ngen=0;
-    for(unsigned j=0;j<columns;j++)
-        if(!st->col[j].split && j!=root_column(st,col)) gen[ngen++]=j;
+    for(unsigned j=0;j<columns;j++) generalize_columns(st,j,col,gen,&ngen);
     /* A column's domain lives just before its slot. Move it under
        each new field and generalized binder, preserving the prefix. */
     Id codomain=walk(matrix_result,0,false,env+ngen-(matrix_start+columns),0);
@@ -693,7 +810,7 @@ static Id matrix_clause(Id signature,unsigned base,const char *function,size_t i
     matrix_operator=!indent && surface_infix_lhs ? surface_fixity_for_name(function) : -1;
     if(matrix_operator>=0 && columns!=2) return 0;
     int first=matrix_line(buf),second=matrix_line(pending);
-    if(first<0 || second<0 || (first<2 && second<2)) return 0;
+    if(first<0 || (second<0 && first!=MATRIX_PATTERNS) || (first<2 && second<2)) return 0;
     read_matrix();
     preferred_column=recursion_column();
     MatchState *st=&branches[0];
