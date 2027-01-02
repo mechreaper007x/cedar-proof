@@ -225,12 +225,15 @@ higher_universes() {
         'abbrev rf {l} : {A : Type l} {a : A} → same A a a' 'rf {a = a} = λ i. a' \
         'abbrev apg {l k} : {A : Type l} {B : Type k} (f : A → B) {x y : A} → same A x y → same B (f x) (f y)' \
         'apg f p = λ i. f (p i)' \
-        'infixl 6 ◌+◌' 'abbrev ◌+◌ : N → N → N' 'z + n = n' 's m + n = s (m + n)' \
-        'abbrev idr : (m : N) → same N (m + z) m' \
-        'idr = elim [ z ↦ rf | s (m → h) ↦ apg s h ]' \
         'data C : Type 0 where' '  base : C' \
         '  loop : (i : 𝕀) → C [ i = 0 ↦ base | i = 1 ↦ base ]' \
-        'abbrev sq : same C base base' 'sq = loop ∙ loop' "$@"
+        'abbrev sq : same C base base' 'sq = loop ∙ loop' \
+        'infixl 6 ◌+◌' 'abbrev ◌+◌ : N → N → N' 'z + n = n' 's m + n = s (m + n)' \
+        'abbrev idr_z : same N (z + z) z' 'idr_z = rf' \
+        'abbrev idr_s : (m : N) → same N (m + z) m → same N (s m + z) (s m)' \
+        'idr_s m h = apg s h' \
+        'abbrev idr : (m : N) → same N (m + z) m' \
+        'idr = elim [ z ↦ rf | s (m → h) ↦ apg s h ]' "$@"
 }
 nested_scrutinee() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
