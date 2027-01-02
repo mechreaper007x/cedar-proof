@@ -1988,7 +1988,9 @@ static Id operand_type(Id x,unsigned env) {
             ty=subst_levels(f.a,decl->levelatom,values,nl,0);
         } else ty=operand_type(base,env);
         for(unsigned j=0;j<n;j++) {
-            if(!ty || t[ty].k!=PI) return 0;
+            if(!ty) return 0;
+            if(t[ty].k!=PI) ty=head(ty,0);
+            if(t[ty].k!=PI) return 0;
             ty=instantiate(t[ty].b,args[j]);
         }
         return ty;
