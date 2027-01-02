@@ -10,6 +10,17 @@ pub abbrev answer : Bit
 answer = on
 ANTT
 if printf '%s\n' 'pub mod A where' '  abbrev x : Type 0' '  x = Type 0' | ./cedar --surface 2>/dev/null; then exit 1; fi
+surface_identity() {
+    printf '%s\n' 'data Bit : Type 0 where' '  off on : Bit' \
+        'abbrev same {u} : (A : Type u) (a : A) → Id A a a' 'same A a = refl' \
+        'abbrev answer : Bit' 'answer = Prim.tr {0, 0} Bit on (λ x. Bit) on Prim.refl off' "$@"
+}
+[[ $(surface_identity | ./cedar --surface --nf answer) == off ]]
+if surface_identity 'bad : Id Bit off on' 'bad = refl' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if surface_identity | ./cedar 2>/dev/null; then exit 1; fi
+if ./cedar --surface </dev/null 2>/dev/null; then exit 1; fi
+surface_identity 'data Id : Type 0 where' '  refl : Id' \
+    'mine : Id' 'mine = refl' 'original : Prim.Id Bit on on' 'original = Prim.refl' | ./cedar --surface
 surface_bool() {
     printf '%s\n' 'data Bool : Type 0 where' '  yes no : Bool' \
         'abbrev id : Bool → Bool' 'id x = x' 'abbrev answer : Bool' 'answer = id no'

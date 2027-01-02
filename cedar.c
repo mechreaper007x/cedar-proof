@@ -2,7 +2,7 @@
 typedef char Name[64];
 static Name local[DEPTH],names[DEFINITIONS],sym_names[MAX_SYMS],tok;
 
-static unsigned count;
+static unsigned count,prelude_count;
 /* Anonymous module members are closed by abstracting this prefix.
    Within the block, use its original slots even under shadowing. */
 static unsigned module_depth,module_arity;
@@ -868,7 +868,7 @@ static Id simple(unsigned env,unsigned d) {
                 if(!seen_ctor) {
                     seen_ctor=true;
                     if(!skip) {
-                        for(unsigned j=i-1;j;j--) {
+                        for(unsigned j=i-1;j>prelude_count;j--) {
                             if(!strcmp(names[j-1],s) && t[globals[j-1]].k==CTOR)
                                 fail("ambiguous name");
                         }
@@ -887,6 +887,8 @@ static Id simple(unsigned env,unsigned d) {
         next();
         Name q;
         field_name(q);
+        for(unsigned i=0;i<prelude_count;i++)
+            if(!strcmp(q,names[i])) { found=globals[i]; goto resolved_name; }
         if(!strcmp(q,"Fiber")) return globals[PRIM_FIBER_IDX];
         if(!strcmp(q,"IsContr")) return globals[PRIM_ISCONTR_IDX];
         if(!strcmp(q,"Equiv")) return globals[PRIM_EQUIV_IDX];
@@ -1925,6 +1927,19 @@ static void init_prim(void) {
     global_body[PRIM_EQUIV_IDX]=eq_body;
     globals[PRIM_EQUIV_IDX]=node(GLOBAL,eq_ty,PRIM_EQUIV_IDX);
 }
+/* Check the surface imports as ordinary core declarations. In
+   particular refl is an indexed constructor, never a trusted axiom.
+   Argument order follows AnTT Prim (Apache-2.0, Anthropic PBC). */
+static const char surface_prelude[]=
+    "data Id {l} (A : Type l) (a : A) : A → Type l where\n"
+    "  refl : Id {l} A a a\n"
+    "J {l k} : (A : Type l) (a : A) (P : (b : A) → Id {l} A a b → Type k) → P a refl → (b : A) (p : Id {l} A a b) → P b p\n"
+    "J A a P d b p = elim Id {l, k} A a P d b p\n"
+    "tr {l k} : (A : Type l) (a : A) (P : A → Type k) (b : A) → Id {l} A a b → P b → P a\n"
+    "tr A a P b e = J {l, k} A a (λ y q. P y → P a) (λ x. x) b e\n"
+    "record Unit {l} : Type l where\n"
+    "tt {l} : Unit {l}\n"
+    "tt = record {}\n";
 int main(int argc,char **argv) {
     if(argc>1 && !strcmp(argv[1],"--diagnostic-tsv")) {
         diagnostic_tsv=true;
@@ -1940,8 +1955,21 @@ int main(int argc,char **argv) {
     if(argc!=1 && !open && (!nf || stats)) fail("usage: cedar [--diagnostic-tsv] [--surface] [--stats [--allow-axioms] | --allow-axioms | --nf name]");
     nondim_id=node(PRETYPE,0,0);
     init_prim();
+    if(surface) {
+        prelude_source=surface_prelude;
+        surface=false;
+    }
     bool more=read_line();
-    while(more) {
+    while(more || prelude_source) {
+        if(!more) {
+            prelude_source=NULL;
+            prelude_count=count;
+            surface=true;
+            line=start=physical=0;
+            checking="";
+            more=read_line();
+            continue;
+        }
         /* Lookahead can leave a module while checking the preceding
            member. Restore the active universe scope at dispatch. */
         lvlcount=module_depth ? modules[module_depth-1].levels : 0;
@@ -2092,13 +2120,13 @@ int main(int argc,char **argv) {
         lvlcount=savedLvl;
         more=read_line();
     }
-    if(!count) fail("empty module");
+    if(count==prelude_count) fail("empty module");
     if(nf) { print_nf(argv[2]); return 0; }
     if(stats)
         fprintf(stderr,"@stats\t%u\t%u\t%" PRIu64 "\t%u\t%u\t%" PRIu64 "\n",
                 used,metrics.peak_nodes,metrics.allocations,metrics.peak_cof,
                 metrics.depth,metrics.steps);
     if(assumptions) printf("Conditional on %u assumptions. ",assumptions);
-    printf("Checked %u definitions, %u retained nodes\n",count,used);
+    printf("Checked %u definitions, %u retained nodes\n",count-prelude_count,used);
     return 0;
 }

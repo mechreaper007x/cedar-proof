@@ -38,12 +38,20 @@ static void validate_source(const unsigned char *s,size_t n) {
 malformed:
     fail_at("Parse",__func__,physical,"","invalid UTF-8");
 }
+/* The surface prelude has its own EOF. Never let lookahead borrow
+   a user declaration as a constructor or body of a built-in. */
+static const char *prelude_source;
+static int source_byte(void) {
+    if(!prelude_source) return getchar();
+    if(!*prelude_source) return EOF;
+    return (unsigned char)*prelude_source++;
+}
 static bool read_source(void) {
     static char raw[LINE];
     for(;;) {
         size_t n=0, out=0;
         int c;
-        while((c=getchar())!=EOF && c!='\n') {
+        while((c=source_byte())!=EOF && c!='\n') {
             if(c<32) fail_at("Parse",__func__,physical+1,"","bad input line");
             if(n>=LINE-1) fail("input line limit");
             raw[n++]=(char)c;

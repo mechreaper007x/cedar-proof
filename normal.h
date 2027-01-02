@@ -753,7 +753,8 @@ static void print_nf(const char *key) {
     /* Display runs after the last judgment. Surface normal forms
        compute through abstract definitions, including the target. */
     if(surface) for(unsigned j=0;j<sym_count;j++) cof_assume_sym(&cur_cof,j);
-    for(unsigned i=0;i<count;i++) {
+    for(unsigned j=count;j;j--) {
+        unsigned i=j-1;
         if(strcmp(names[i],key)) continue;
         if(t[globals[i]].k!=GLOBAL && !(surface && t[globals[i]].k==SEALED))
             fail("normalization requires a definition");

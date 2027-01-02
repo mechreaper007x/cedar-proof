@@ -3,7 +3,7 @@ static void fresh_name(void) {
     name(names[count]);
     checking=names[count];
     if(!strcmp(names[count],"hcom:V")) fail("duplicate definition");
-    for(unsigned i=0;i<count;i++)
+    for(unsigned i=prelude_count;i<count;i++)
         if(!strcmp(names[i],names[count])) fail("duplicate definition");
 }
 /* Prenex level binders {l k}: fresh atoms, names in scope for the
@@ -435,7 +435,7 @@ static bool datatype(void) {
         Name nm;
         name(nm);
         checking=nm;
-        for(unsigned i=0;i<count;i++)
+        for(unsigned i=prelude_count;i<count;i++)
             if(!strcmp(names[i],nm)) fail("duplicate definition");
         for(unsigned i=0;i<g->nsorts;i++)
             if(!strcmp(snames[i],nm)) fail("duplicate definition");
