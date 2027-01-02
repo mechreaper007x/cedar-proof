@@ -122,7 +122,10 @@ static Id specialize_result(Id body,Id expected,unsigned env);
 static Id surface_rhs(unsigned env,Id goal,unsigned d);
 static Id prim_unit(unsigned level);
 static Id constant_motive(Id type,unsigned indices);
+static unsigned goal_universe_opt(Id goal,unsigned env);
 static unsigned goal_universe(Id goal,unsigned env);
+static Id lift_line_type(Id goal,unsigned env,bool *changed);
+static Id pack_line_term(Id orig,Id term,unsigned d);
 
 /* Sibling sorts in a mutual declaration have a constant Unit motive.
    Their methods must still accept every field and every recursive

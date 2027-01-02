@@ -2020,6 +2020,7 @@ static Id operand_type(Id x,unsigned env) {
     return 0;
 }
 static Id operator_application(Id fn,Id left,Id right,unsigned env) {
+    Id orig_fn=fn;
     Term f=t[fn];
     if(f.k==SORT && data[f.b].group_id) {
         Data *s=&data[f.b];
@@ -2054,7 +2055,9 @@ static Id operator_application(Id fn,Id left,Id right,unsigned env) {
             if(t[fty].k==PI) right=eta_path_ctor(right,t[fty].a);
         }
     }
-    return app(app(fn,left),right);
+    Id applied=app(app(fn,left),right);
+    if(surface && fn==orig_fn) applied=spine_levels(applied,orig_fn,env);
+    return applied;
 }
 static Id infix_expression(unsigned env,unsigned d,uint64_t minimum,Name binder) {
     Id left=component(env,d,binder);
