@@ -1097,7 +1097,7 @@ static Id matrix_clause(Id signature,unsigned base,const char *function,size_t i
             MutualGroup *g=pattern_group(matrix_domain[i]);
             if(g && g->nsorts==1 && is_plain_group(g) && (i || g->nctors>2)) general=true;
         }
-        if(!general || matrix_operator>=0 || !first) return 0;
+        if(!general || !first) return 0;
     }
     start_patterns();
     read_matrix(true);

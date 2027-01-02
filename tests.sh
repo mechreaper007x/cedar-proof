@@ -1,4 +1,5 @@
 set -euo pipefail
+trap 'printf "Smoke test failed at line %s\n" "$LINENO" >&2' ERR
 ./cedar < examples/basic.antt
 ./cedar --surface --nf answer <<'ANTT'
 pub data Bit : Type 0 where
@@ -904,15 +905,20 @@ fixed_prefix() {
 [[ $(fixed_prefix 'plus a (s b) = s (plus a b)' 'abbrev value : N' 'value = plus (s z) (s z)' | ./cedar --surface --nf value) == 's (s z)' ]]
 [[ $(fixed_prefix 'plus a (s b) = s (plus a b)' 'infixl 6 ◌+◌' 'abbrev ◌+◌ : N → N → N' \
     'a + z = a' 'x + s y = s (x + y)' 'abbrev value : N' 'value = s z + s z' | ./cedar --surface --nf value) == 's (s z)' ]]
+# A smaller second argument permits a changing independent first
+# argument (matches §11.5). Check the actual value, including shadowing.
 for rhs in 'plus b b' 'let a : N = z in plus a b'; do
-    rc=0
-    diagnostic=$(fixed_prefix "plus a (s b) = $rhs" | ./cedar --surface 2>&1) || rc=$?
-    [[ $rc == 1 && $diagnostic == *'recursive prefix changed'* ]]
+    [[ $(fixed_prefix "plus a (s b) = $rhs" 'abbrev value : N' \
+        'value = plus (s z) (s (s z))' | ./cedar --surface --nf value) == z ]]
 done
-rc=0
-diagnostic=$(fixed_prefix 'plus a (s b) = s (plus a b)' 'infixl 6 ◌+◌' 'abbrev ◌+◌ : N → N → N' \
-    'a + z = a' 'x + s y = y + y' | ./cedar --surface 2>&1) || rc=$?
-[[ $rc == 1 && $diagnostic == *'recursive prefix changed'* ]]
+[[ $(fixed_prefix 'plus a (s b) = s (plus a b)' 'infixl 6 ◌+◌' 'abbrev ◌+◌ : N → N → N' \
+    'a + z = a' 'x + s y = y + y' 'abbrev value : N' \
+    'value = s z + s (s z)' | ./cedar --surface --nf value) == z ]]
+for rhs in 'plus a (s b)' 'plus b a' 'let b : N = s b in plus a b'; do
+    if fixed_prefix "plus a (s b) = $rhs" | ./cedar --surface 2>/dev/null; then exit 1; fi
+done
+if fixed_prefix 'plus a (s b) = s (plus a b)' 'infixl 6 ◌+◌' 'abbrev ◌+◌ : N → N → N' \
+    'a + z = a' 'x + s y = y + s y' | ./cedar --surface 2>/dev/null; then exit 1; fi
 dependent_call() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'data Pair : N → N → Type 0 where' '  pair : (x y : N) → Pair x y' \
