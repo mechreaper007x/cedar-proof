@@ -148,6 +148,55 @@ static bool numeric_tuple(Id id) {
     return n>=2;
 }
 static void render(Id id,unsigned env,unsigned precedence,unsigned d);
+/* A hidden argument is redundant only if the displayed form of a
+   later explicit field can synthesize the relevant index on its own.
+   A point constructor with uniform parameters needs an expected type. */
+static bool printable_inference(Data *c,Id *args,unsigned i,unsigned env) {
+    for(unsigned j=i+1;j<c->fields;j++) {
+        if(c->hidden[j]) continue;
+        Id field=head(args[j],0),root=field;
+        while(t[root].k==APP) root=t[root].a;
+        if(t[root].k!=CTOR) continue;
+        Data *other=&data[t[root].b];
+        Data *sort=&data[t[other->owner].b];
+        if(other->ndim || sort->nparam || sort->nlevel) continue;
+        Id found=rigid_candidate(c->domain[j],operand_type(field,env),j-1-i,0);
+        if(found && same_pattern_term(head(found,0),head(args[i],0),0)) return true;
+    }
+    return false;
+}
+static bool render_point(Id term,unsigned env,unsigned precedence,unsigned d) {
+    Id root=term;
+    unsigned n=0;
+    while(t[root].k==APP && n<MEMBER_LIMIT) { ++n; root=t[root].a; }
+    Id ctor=t[root].k==LAPPLY ? t[root].a : root;
+    if(t[ctor].k!=CTOR) return false;
+    Data *c=&data[t[ctor].b];
+    if(c->ndim || c->fields!=n) return false;
+    unsigned k=0;
+    while(k<n && !c->hidden[k]) ++k;
+    if(k==n) return false;
+    Id args[MEMBER_LIMIT];
+    for(unsigned i=n;i;i--) { args[i-1]=t[term].b; term=t[term].a; }
+    if(precedence>1) putchar('(');
+    render(root,env,1,d+1);
+    for(unsigned i=0;i<n;i++) {
+        if(c->hidden[i] && printable_inference(c,args,i,env)) continue;
+        putchar(' ');
+        if(c->hidden[i]) {
+            unsigned hint=t[binder_at(t[ctor].a,i)].hint;
+            putchar('{');
+            if(hint && hint<=label_count) {
+                fprint_name(labels[hint-1]);
+                fputs(" = ",stdout);
+            }
+            render(args[i],env,0,d+1);
+            putchar('}');
+        } else render(args[i],env,2,d+1);
+    }
+    if(precedence>1) putchar(')');
+    return true;
+}
 static void render_v_face(Id axis,Id term,unsigned env,unsigned d) {
     unsigned coord;
     if(!dim_to_node(axis,env,&coord)) fail("invalid V dimension");
@@ -340,31 +389,14 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         while(env>base_env) { --env; ctx[env]=saved_ctx[env-base_env]; }
         if(precedence) putchar(')');
         return;
-    case APP: {
-        unsigned field=0;
-        Id fn=e.a;
-        if(surface) {
-            while(t[fn].k==APP && field<MEMBER_LIMIT) { ++field; fn=t[fn].a; }
-            if(t[fn].k==LAPPLY) fn=t[fn].a;
-        }
-        bool hidden=surface && t[fn].k==CTOR && !data[t[fn].b].ndim &&
-                    field<data[t[fn].b].fields && data[t[fn].b].hidden[field];
+    case APP:
+        if(surface && render_point(id,env,precedence,d)) return;
         if(precedence>1) putchar('(');
         render(e.a,env,1,d+1);
         putchar(' ');
-        if(hidden) {
-            unsigned hint=t[binder_at(t[fn].a,field)].hint;
-            putchar('{');
-            if(hint && hint<=label_count) {
-                fprint_name(labels[hint-1]);
-                fputs(" = ",stdout);
-            }
-            render(e.b,env,0,d+1);
-            putchar('}');
-        } else render(e.b,env,2,d+1);
+        render(e.b,env,2,d+1);
         if(precedence>1) putchar(')');
         return;
-    }
     case PROJ:
         render(e.a,env,2,d+1);
         printf(".%s",labels[e.b]);

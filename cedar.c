@@ -513,6 +513,56 @@ static Id com_agreement(Id r,Id family,Id source,Id tubes,Id result) {
     return node(LET,node(ASC,type,value),walk(result,0,false,1,0));
 }
 
+/* Each moving local records the one-based argument of the indexed
+   family it represents. A branch refines that name to the corresponding
+   constructor result, in the context just after the fields and IHs. */
+static unsigned moving_index[DEPTH];
+static Id refined_value[DEPTH];
+static bool same_pattern_term(Id x,Id y,unsigned d);
+static bool argument_name(Name key);
+static bool binder_named(Id type,unsigned slot,const char *key);
+static Id recursive_case_call(unsigned env,unsigned d) {
+    Id indices[2*FIELDS]={0};
+    for(unsigned j=recursive_base;j<recursive_prefix;j++) {
+        bool hidden=implicit_pi(clause_pi[j]);
+        if(hidden && !take("{")) continue;
+        Name key;
+        if(hidden && argument_name(key) && !binder_named(clause_pi[j],0,key))
+            fail("implicit argument name mismatch");
+        if(moving_index[j]) {
+            if(!take("_")) indices[moving_index[j]-1]=atom(env,d+1);
+        } else {
+            Name fixed;
+            name(fixed);
+            unsigned i=env;
+            while(i && strcmp(local[i-1],fixed)) --i;
+            if(i!=j+1) reject_as("NotStructural","recursive prefix changed");
+        }
+        if(hidden) need("}");
+    }
+    Name field;
+    name(field);
+    for(unsigned i=env;i;i--) {
+        if(strcmp(local[i-1],field)) continue;
+        if(i>=env || i>=recursive_slots || !recursive_slot[i-1]) break;
+        check_recursive_capture(i-1);
+        /* The hypothesis already has the child's indices. Dropping
+           a written prefix is legal only when it agrees with those. */
+        Id args[2*FIELDS],root;
+        unsigned n=appl_args(surface_domain[i-1],args,2*FIELDS,&root,NULL);
+        for(unsigned j=recursive_base;j<recursive_prefix;j++) {
+            if(!moving_index[j]) continue;
+            unsigned k=moving_index[j]-1;
+            if(k>=n) fail("recursive index arity");
+            if(!indices[k]) continue;
+            Id actual=walk(args[k],0,false,env-i+1,0);
+            if(!same_pattern_term(actual,indices[k],0))
+                reject_as("NotStructural","recursive index changed");
+        }
+        return var(env-i-1);
+    }
+    reject_as("NotStructural","recursive call requires an immediate recursive field");
+}
 static Id simple(unsigned env,unsigned d) {
     if(is("{")) return row_expr(env,d,false);
     if(take("record")) return row_expr(env,d,true);
@@ -907,6 +957,10 @@ static Id simple(unsigned env,unsigned d) {
             if(!skip) {
                 if(case_blocked[i-1])
                     fail_at("ScrutineeInCase",__func__,line,checking,"scrutinee used in case");
+                if(i<=recursive_prefix && moving_index[i-1]) {
+                    if(env<recursive_slots) fail("refinement outside its branch");
+                    return walk(refined_value[i-1],0,false,env-recursive_slots,0);
+                }
                 found=node(VAR,env-i,0);
                 goto resolved_name;
             }
@@ -915,35 +969,8 @@ static Id simple(unsigned env,unsigned d) {
     }
     if(matrix_active && !skip && !strcmp(s,names[count]))
         return matrix_call(env,d);
-    if(recursive_slots && !skip && !strcmp(s,recursive_name)) {
-        /* The method closes over each prefix binder. Names must resolve
-           to those exact slots even beneath a shadowing lambda. */
-        for(unsigned j=recursive_base;j<recursive_prefix;j++) {
-            bool hidden=implicit_pi(clause_pi[j]);
-            if(hidden && !take("{")) continue;
-            Name fixed;
-            name(fixed);
-            if(hidden && take("=")) {
-                unsigned label_id=t[clause_pi[j]].hint;
-                if(!label_id || label_id>label_count || strcmp(fixed,labels[label_id-1]))
-                    fail("implicit argument name mismatch");
-                name(fixed);
-            }
-            if(hidden) need("}");
-            unsigned i=env;
-            while(i && strcmp(local[i-1],fixed)) --i;
-            if(i!=j+1) reject_as("NotStructural","recursive prefix changed");
-        }
-        Name field;
-        name(field);
-        for(unsigned i=env;i;i--) {
-            if(strcmp(local[i-1],field)) continue;
-            if(i>=env || i>=recursive_slots || !recursive_slot[i-1]) break;
-            check_recursive_capture(i-1);
-            return var(env-i-1);
-        }
-        reject_as("NotStructural","recursive call requires an immediate recursive field");
-    }
+    if(recursive_slots && !skip && !strcmp(s,recursive_name))
+        return recursive_case_call(env,d);
     {
         bool seen_ctor=false;
         for(unsigned i=count;i;i--) {
@@ -1786,6 +1813,8 @@ static Id infix_expression(unsigned env,unsigned d,uint64_t minimum,Name binder)
         if(matrix_active && !strcmp(fixity.name,names[count]))
             left=matrix_infix(left,right,env);
         else if(recursive_slots && !recursive_base && !strcmp(fixity.name,recursive_name)) {
+            if(recursive_left && moving_index[recursive_left-1])
+                fail("infix recursive index");
             if(recursive_left && (t[left].k!=VAR || t[left].a!=env-recursive_left))
                 reject_as("NotStructural","recursive prefix changed");
             Id field=recursive_left ? right : left;

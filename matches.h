@@ -75,8 +75,37 @@ static char *case_table(MutualGroup *g,unsigned owner,bool all,char **cases,bool
     return pos;
 }
 
+/* With a rigid local index the goal may stay constant when every
+   constructor lands at fresh fields. An induction hypothesis in this
+   form is available only at the very same indices. */
+static bool field_indices(MutualGroup *g,unsigned owner) {
+    Data *s=&data[g->sorts[owner]];
+    for(unsigned ci=0;ci<g->nctors;ci++) {
+        if(g->ctor_owner[ci]!=owner) continue;
+        Data *c=&data[g->ctors[ci]];
+        Id target[2*FIELDS],root;
+        unsigned n=appl_args(c->result,target,2*FIELDS,&root,NULL);
+        if(n!=s->nparam+s->nindex || c->ndim) return false;
+        for(unsigned i=s->nparam;i<n;i++) {
+            if(t[target[i]].k!=VAR || t[target[i]].a>=c->fields) return false;
+            for(unsigned j=s->nparam;j<i;j++)
+                if(t[target[j]].a==t[target[i]].a) return false;
+        }
+    }
+    return true;
+}
+static bool same_child_indices(Data *c,unsigned field) {
+    Id child[2*FIELDS],target[2*FIELDS],root;
+    unsigned n=appl_args(c->result,target,2*FIELDS,&root,NULL);
+    if(appl_args(c->domain[field],child,2*FIELDS,&root,NULL)!=n || root!=c->owner) return false;
+    for(unsigned i=data[t[root].b].nparam;i<n;i++) {
+        Id lhs=walk(child[i],0,false,c->fields-field,0);
+        if(!same_pattern_term(lhs,target[i],0)) return false;
+    }
+    return true;
+}
 static Id flat_method(Id method_type,MutualGroup *g,unsigned ci,char *args,
-                      unsigned env,unsigned owner,bool all,unsigned d) {
+                      unsigned env,unsigned owner,bool all,bool fixed,unsigned d) {
     Data *c=&data[g->ctors[ci]];
     if(args) { pos=args; next(); }
     unsigned n=env;
@@ -84,9 +113,11 @@ static Id flat_method(Id method_type,MutualGroup *g,unsigned ci,char *args,
         if(n+2>=DEPTH) fail("case depth limit");
         unsigned target=0;
         bool rec=rec_field_group(c->domain[i],g,NULL,&target)!=0;
-        bool hyp=args && take("(");
+        bool bound=args && (!c->hidden[i] || enter_hidden_field(globals[g->ctors[ci]],i));
+        bool hyp=bound && take("(");
         if(hyp && (!rec || (!all && target!=owner))) fail("invalid induction hypothesis");
-        if(args) case_name(env,n);
+        if(bound) case_name(env,n);
+        else local[n][0]=0;
         if(i>=c->fields-c->ndim) {
             surface_domain[n++]=node(INTERVAL,0,0);
             continue;
@@ -95,12 +126,19 @@ static Id flat_method(Id method_type,MutualGroup *g,unsigned ci,char *args,
         surface_domain[n++]=t[method_type].a;
         method_type=t[method_type].b;
         if(rec) {
-            if(hyp) { need("→"); case_name(env,n); need(")"); }
+            if(hyp) {
+                need("→");
+                if(fixed && !is("_") && !same_child_indices(c,i))
+                    reject_as("NotStructural","hypothesis changes a fixed index");
+                case_name(env,n);
+                need(")");
+            }
             else local[n][0]=0;
             if(t[method_type].k!=PI) fail("invalid induction hypothesis");
             surface_domain[n++]=t[method_type].a;
             method_type=t[method_type].b;
         }
+        if(bound && c->hidden[i]) need("}");
     }
     Id body;
     if(args) {
@@ -175,7 +213,7 @@ static Id surface_rhs(unsigned env,Id goal,unsigned d) {
     unsigned levels[FIELDS],nl=chain ? collect_levels(chain,levels,FIELDS) : 0;
     if(nl!=s->nlevel) fail("scrutinee level arity");
     Id motives[MAX_GROUP_SORTS]={0};
-    bool written=take("as");
+    bool written=take("as"),fixed=false;
     unsigned nm=0;
     if(written) {
         do {
@@ -184,15 +222,25 @@ static Id surface_rhs(unsigned env,Id goal,unsigned d) {
         } while(!is("["));
         if(nm!=1 && nm!=g->nsorts) fail("wrong number of motives");
     } else {
-        /* For an index-free variable subject, abstract just that
-           variable. The original context, including the subject,
-           remains outside the motive. Compound subjects stay fixed. */
-        if(s->nindex) fail("indexed elimination needs a written motive");
-        if(t[subject].k==VAR) {
-            unsigned k=t[subject].a;
-            Id body=move_to_0(walk(goal,k+1,false,1,0),k,0);
-            motives[0]=node(LAM,0,body);
-        } else motives[0]=constant_motive(goal,0);
+        if(s->nindex && !(lambda && env>outer+1)) {
+            Id db=t[subject].a;
+            if(!field_indices(g,s->sort_pos) ||
+               (t[subject].k==VAR && scan_vars_set(goal,0,&db,1,0)))
+                fail("index requires an equation");
+            fixed=true;
+            motives[0]=constant_motive(goal,s->nindex);
+        } else {
+            motives[0]=t[subject].k==VAR ? abstract_slot(goal,t[subject].a) : constant_motive(goal,0);
+            for(unsigned j=arity;j>uniform;j--) {
+                Id v=params[j-1],db=t[v].a;
+                if(t[v].k!=VAR || !db || db>=env-outer)
+                    fail("index requires an equation");
+                for(unsigned k=0;k<j-1;k++)
+                    if(scan_vars_set(params[k],0,&db,1,0))
+                        reject_as("IndexEquationNotSolved","non-independent index");
+                motives[0]=abstract_slot(motives[0],db);
+            }
+        }
         nm=1;
     }
     bool all=nm==g->nsorts;
@@ -231,7 +279,7 @@ static Id surface_rhs(unsigned env,Id goal,unsigned d) {
         if(!cases[ci] && (all || g->ctor_owner[ci]==s->sort_pos))
             reject_as("MissingCases","missing constructor case");
         if(t[ty].k!=PI) fail("missing method type");
-        Id method=flat_method(t[ty].a,g,ci,cases[ci],env,s->sort_pos,all,d);
+        Id method=flat_method(t[ty].a,g,ci,cases[ci],env,s->sort_pos,all,fixed,d);
         result=app(result,method);
         ty=instantiate(t[ty].b,method);
     }

@@ -515,6 +515,27 @@ surface_points() {
 if surface_points 'bad : V N (s z)' 'bad = cons {other = z} z nil' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if surface_points 'bad : V N (s z)' 'bad = cons {n = s z} z nil' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if surface_points 'bad : V N (s z)' 'bad = cons z one' | ./cedar --surface 2>/dev/null; then exit 1; fi
+indexed_splits() {
+    surface_points 'abbrev size : (n : N) → V N n → N' \
+        'size n nil = n' 'size n (cons {m} x xs) = s (size m xs)' \
+        'abbrev size-again : {n : N} → V N n → N' \
+        'size-again nil = z' 'size-again (cons x xs) = s (size-again xs)' \
+        'abbrev measured : N' 'measured = size (s (s z)) two' \
+        'abbrev also : N' 'also = size-again two' \
+        'abbrev length : {n : N} → V N n → N' \
+        'length = elim [ nil ↦ z | cons x (xs → h) ↦ s h ]' \
+        'abbrev flat : N' 'flat = length {s (s z)} two' \
+        'abbrev cast : (x y : N) → Id N x y → Id N y x' 'cast x y refl = refl' \
+        'data Tag : N → Type 0 where' '  tag : (k : N) → Tag k' \
+        'abbrev unwrap : (m : N) → Tag m → N' 'unwrap m t = elim t [ tag k ↦ k ]' "$@"
+}
+for form in measured also flat; do
+    [[ $(indexed_splits | ./cedar --surface --nf "$form") == 's (s z)' ]]
+done
+if indexed_splits 'k : (x : N) → Id N x x → N' 'k x refl = x' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if indexed_splits 'bad : (n : N) → V N n → N' 'bad n nil = z' 'bad n (cons {m} a xs) = bad n xs' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if indexed_splits 'bad : (n : N) → V N n → N' 'bad n nil = z' 'bad n (cons {m} a xs) = bad z xs' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if indexed_splits 'bad : Id N measured z' 'bad = refl' | ./cedar --surface 2>/dev/null; then exit 1; fi
 polymorphic_paths() {
     printf '%s\n' 'data Bit : Type 0 where' '  on off : Bit' \
         'infix 4 ◌≡◌' 'abbrev ◌≡◌ {l} : {A : Type l} → A → A → Type l' \

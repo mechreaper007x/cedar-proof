@@ -121,10 +121,72 @@ static MutualGroup *pattern_group(Id type) {
 static Id specialize_result(Id body,Id expected,unsigned env);
 static Id surface_rhs(unsigned env,Id goal,unsigned d);
 
-/* Replace the scrutinee in the motive with a term in the branch
-   context. Extra slots include both fields and induction hypotheses. */
-static Id branch_result(Id type,Id value,unsigned extra) {
-    return instantiate(walk(t[type].b,1,false,extra,0),value);
+/* Abstract a free variable while keeping the outer context present.
+   Lift the variables above it, then rotate this variable to slot 0. */
+static Id abstract_slot(Id body,unsigned index) {
+    return node(LAM,0,move_to_0(walk(body,index+1,false,1,0),index,0));
+}
+
+/* Generalize distinct variable indices, preserving uniform arguments.
+   Refuse an equation that would identify an index with a parameter
+   (in particular Id A a a), and leave dependent prefixes for the
+   general equation compiler. All these checks precede case parsing. */
+static Id indexed_motive(Id motive,Data *s,Id *params,Id *domains,
+                         unsigned base,unsigned prefix) {
+    for(unsigned j=0;j<prefix;j++) moving_index[j]=0;
+    for(unsigned i=0;i<s->nindex;i++) {
+        unsigned k=s->nparam+i;
+        Id index=params[k];
+        if(t[index].k!=VAR || t[index].a>=prefix-base)
+            fail("index requires an equation");
+        Id db=t[index].a;
+        unsigned slot=prefix-1-db;
+        if(moving_index[slot])
+            reject_as("IndexEquationNotSolved","repeated index variable");
+        for(unsigned j=0;j<s->nparam;j++)
+            if(scan_vars_set(params[j],0,&db,1,0))
+                reject_as("IndexEquationNotSolved","index occurs in a parameter");
+        moving_index[slot]=k+1;
+    }
+    for(unsigned j=base;j<prefix;j++) {
+        if(moving_index[j]) continue;
+        for(unsigned k=base;k<j;k++) if(moving_index[k]) {
+            Id db=j-1-k;
+            if(scan_vars_set(domains[j],0,&db,1,0))
+                fail("dependent split prefix");
+        }
+    }
+    for(unsigned i=s->nindex;i;i--)
+        motive=abstract_slot(motive,t[params[s->nparam+i-1]].a);
+    return motive;
+}
+
+/* Instantiate a motive at the indices of a constructor or recursive
+   child. These are derived from its declaration, never from the RHS. */
+static Id branch_result(Id motive,Data *s,Id sort,Id value,unsigned extra,bool refine) {
+    if(!s->nindex) return instantiate(walk(t[motive].b,1,false,extra,0),value);
+    Id args[2*FIELDS],root;
+    unsigned n=appl_args(sort,args,2*FIELDS,&root,NULL);
+    if(n!=s->nparam+s->nindex || t[root].k!=SORT || &data[t[root].b]!=s)
+        fail("branch result arity");
+    if(refine) for(unsigned j=recursive_base;j<recursive_prefix;j++)
+        if(moving_index[j]) refined_value[j]=args[moving_index[j]-1];
+    Id result=walk(motive,0,false,extra,0);
+    for(unsigned i=s->nparam;i<n;i++) result=instantiate(t[result].b,args[i]);
+    return instantiate(t[result].b,value);
+}
+
+/* A named hidden field may skip other hidden fields. Only consume
+   braces once their name agrees with this position. */
+static bool enter_hidden_field(Id ctor,unsigned field) {
+    if(!is("{")) return false;
+    char *saved=pos;
+    next();
+    Name key;
+    if(!argument_name(key) || binder_named(t[ctor].a,field,key)) return true;
+    pos=saved;
+    strcpy(tok,"{");
+    return false;
 }
 
 /* Split on an inductive argument with uniform parameters. Each branch is a closed
@@ -146,11 +208,12 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
         recursive_slot[j]=false;
         surface_domain[j]=domains[j];
     }
-    Id params[FIELDS],root,chain;
-    unsigned arity=appl_args(sort,params,FIELDS,&root,&chain);
+    Id params[2*FIELDS],root,chain;
+    unsigned arity=appl_args(sort,params,2*FIELDS,&root,&chain);
     Data *s=&data[t[root].b];
-    if(g->nsorts!=1 || s->nindex || arity!=s->nparam || !g->nctors)
+    if(g->nsorts!=1 || arity!=s->nparam+s->nindex || !g->nctors)
         fail("unsupported pattern family");
+    Id motive=indexed_motive(node(LAM,0,t[type].b),s,params,domains,base,prefix);
     unsigned levels[FIELDS];
     unsigned nl=chain ? collect_levels(chain,levels,FIELDS) : 0;
     if(nl!=s->nlevel) fail("pattern level arity");
@@ -201,14 +264,21 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
         Id values[FIELDS],actual[FIELDS];
         for(unsigned f=0;f<c->fields;f++) {
             if(n+2>DEPTH) fail("pattern depth limit");
-            if(infix_ctor>=0 && f==1) need(surface_fixities[infix_ctor].token);
-            pattern_variable(n);
+            if(c->hidden[f]) {
+                if(enter_hidden_field(globals[g->ctors[ci]],f)) {
+                    pattern_variable(n);
+                    need("}");
+                } else local[n][0]=0;
+            } else {
+                if(infix_ctor>=0 && f==1) need(surface_fixities[infix_ctor].token);
+                pattern_variable(n);
+            }
             slots[f]=n;
             for(unsigned j=0;j<f;j++) values[j]=var(n-1-slots[j]);
-            for(unsigned j=0;j<arity;j++) actual[j]=walk(params[j],0,false,n-prefix,0);
+            for(unsigned j=0;j<s->nparam;j++) actual[j]=walk(params[j],0,false,n-prefix,0);
             Id dom=c->domain[f];
             if(nl) dom=subst_levels(dom,s->levelatom,levels,nl,0);
-            surface_domain[n]=subst_params_fields(dom,f,actual,arity,values);
+            surface_domain[n]=subst_params_fields(dom,f,actual,s->nparam,values);
             recursive_slot[n]=false;
             if(recursive_field_group(c,g,f)) {
                 /* Only a direct recursive field supplies a hypothesis
@@ -217,7 +287,8 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
                     fail("unsupported recursive field");
                 recursive_slot[n]=true;
                 local[++n][0]=0;
-                surface_domain[n]=branch_result(type,var(0),n-prefix);
+                Id child=walk(surface_domain[n-1],0,false,1,0);
+                surface_domain[n]=branch_result(motive,s,child,var(0),n-prefix,false);
                 recursive_slot[n]=false;
             }
             ++n;
@@ -240,10 +311,19 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
         Id value=globals[g->ctors[ci]];
         if(c->ndim) {
             if(chain) value=node(LAPPLY,value,chain);
-            for(unsigned j=0;j<arity;j++) value=app(value,walk(params[j],0,false,n-prefix,0));
+            for(unsigned j=0;j<s->nparam;j++) value=app(value,walk(params[j],0,false,n-prefix,0));
         }
-        for(unsigned j=0;j<c->fields;j++) value=app(value,var(n-1-slots[j]));
-        Id rest=branch_result(type,value,n-prefix);
+        for(unsigned j=0;j<c->fields;j++) {
+            values[j]=var(n-1-slots[j]);
+            value=app(value,values[j]);
+        }
+        Id target=0;
+        if(s->nindex) {
+            for(unsigned j=0;j<s->nparam;j++) actual[j]=walk(params[j],0,false,n-prefix,0);
+            target=nl ? subst_levels(c->result,s->levelatom,levels,nl,0) : c->result;
+            target=subst_params_fields(target,c->fields,actual,s->nparam,values);
+        }
+        Id rest=branch_result(motive,s,target,value,n-prefix,true);
         while(!is("=")) {
             if(n>=DEPTH) fail("clause depth limit");
             if(t[rest].k!=PI || dom_sort(t[rest].a)!=DOM_TERM)
@@ -287,15 +367,15 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
     cur_cof=outer;
     for(unsigned j=0;j<=prefix;j++) ctx[j]=saved[j];
     if(level==LARGE) fail("unsupported elimination motive");
-    Id motive=node(LAM,0,t[type].b);
     Id result=eliminator(root,level);
     if(nl) {
         Id ty=subst_levels(t[result].a,s->levelatom,levels,nl,0);
         result=node(ELIM,ty,t[result].b);
     }
-    for(unsigned j=0;j<arity;j++) result=app(result,params[j]);
+    for(unsigned j=0;j<s->nparam;j++) result=app(result,params[j]);
     result=app(result,motive);
     for(unsigned i=0;i<g->nctors;i++) result=app(result,methods[i]);
+    for(unsigned j=s->nparam;j<arity;j++) result=app(result,params[j]);
     /* The eliminator and methods were built outside the scrutinee. */
     if(prefix) result=walk(result,0,false,1,0);
     result=node(LAM,0,app(result,var(0)));
