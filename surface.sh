@@ -212,6 +212,10 @@ hits/IndexedRecursivePathCaseAtAVariableIndex.antt no
 signatures/IndexedFamilies.antt match
 signatures/MutualData.antt match
 signatures/RoseAsAMutualFamily.antt match
+clauses/ACallWritesAVariableWhereAnEarlierPatternHasAConstructor.antt no
+clauses/AVariableWhereAKeptPatternHasAConstructorWithAFieldThatIsTaken.antt no
+clauses/CostlyCallBeneathIndexEquations.antt no
+clauses/SiblingFieldRecursive.antt no
 BASELINE
 # Require the axiom policy and conditional verdict together.
 for source in TheEscapedWordIsAName AnAxiomAtTwoLevels AnAxiomOnAnUnfoldingLineIsIdle \
@@ -340,4 +344,8 @@ clauses/UipThroughAFamilyThatRepeatsItsParameter.antt
 core/AShortConstructorLeavesNoLaterImplicitFieldToABlank.antt
 core/AnEliminatorOfAnIndexedTypeIsNotInverted.antt
 core/MismatchTooLargeToPrint.antt
+clauses/ARefusalShowsARecursiveCallAsItIsWritten.antt
+clauses/ATypeErrorBesideAHelperThatNeedsTheSecondOrderIsWhatIsTold.antt
+clauses/ElimNamesAHypothesisAtAnIndexThatIsNoVariable.antt
+clauses/SiblingFieldBeneathHit.antt
 REJECTIONS

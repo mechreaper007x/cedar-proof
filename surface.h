@@ -329,16 +329,25 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
             surface_domain[n]=subst_params_fields(dom,f,actual,s->nparam,values);
             recursive_slot[n]=false;
             if(recursive_field_group(c,g,f)) {
-                /* Only a direct recursive field supplies a hypothesis
-                   at this slot. Function-valued recursion needs arguments. */
+                /* For g : (x : B) -> X i the hypothesis is a function
+                   (x : B) -> P i (g x), including dependent indices. */
                 unsigned owner=0;
-                if(rec_field_group(c->domain[f],g,NULL,&owner)!=1)
-                    fail("unsupported recursive field");
+                unsigned rec=rec_field_group(c->domain[f],g,NULL,&owner);
+                if(!rec || rec>FIELDS || n+rec>=DEPTH) fail("recursive field arity");
                 recursive_slot[n]=owner==s->sort_pos && !view.ctor;
                 local[++n][0]=0;
                 Id child=walk(surface_domain[n-1],0,false,1,0);
-                surface_domain[n]=owner==s->sort_pos ?
-                    branch_result(&view,motive,s,child,var(0),n-prefix,false) : prim_unit(level);
+                Id inputs[FIELDS],value=var(rec-1);
+                for(unsigned i=0;i+1<rec;i++) {
+                    if(t[child].k!=PI) fail("missing recursive field domain");
+                    inputs[i]=t[child].a;
+                    child=t[child].b;
+                    value=app(value,var(rec-2-i));
+                }
+                Id ih=owner==s->sort_pos ?
+                    branch_result(&view,motive,s,child,value,n-prefix+rec-1,false) : prim_unit(level);
+                while(rec>1) { --rec; ih=pi(inputs[rec-1],ih); }
+                surface_domain[n]=ih;
                 recursive_slot[n]=false;
             }
             ++n;

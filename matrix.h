@@ -18,7 +18,8 @@ typedef struct {
 } MatchColumn;
 typedef struct {
     unsigned size,field[MATRIX_COLUMNS],suffix[MATRIX_COLUMNS];
-    Id label[MATRIX_COLUMNS];
+    Id label[MATRIX_COLUMNS],function[MATRIX_COLUMNS];
+    unsigned ctor[MATRIX_COLUMNS],width[MATRIX_COLUMNS];
 } MemoPlan;
 static MemoPlan memo_plans[MATRIX_DEPTH];
 typedef struct {
@@ -202,15 +203,24 @@ static unsigned column_pattern(const MatchState *st,unsigned row,unsigned col) {
    without such a child uses its own answer as padding. The lookup
    below only exposes paths witnessed by the branch's actual patterns.
    This uses ordinary records and the existing data eliminator. */
+static unsigned function_width(Id type) {
+    unsigned n=0;
+    while(t[type].k==PI) { ++n; type=t[type].b; }
+    return n;
+}
 static void memo_path(MemoPlan *plan,unsigned *path,unsigned n) {
     unsigned suffix=0;
     while(n) {
-        unsigned field=path[--n],j=1;
-        while(j<plan->size && (plan->field[j]!=field || plan->suffix[j]!=suffix)) ++j;
+        unsigned step=path[--n],ctor=step/FIELDS,field=step%FIELDS,j=1;
+        while(j<plan->size && (plan->ctor[j]!=ctor ||
+              plan->field[j]!=field || plan->suffix[j]!=suffix)) ++j;
         if(j==plan->size) {
             if(j>=MATRIX_COLUMNS) fail("course of values limit");
+            plan->ctor[j]=ctor;
             plan->field[j]=field;
             plan->suffix[j]=suffix;
+            plan->function[j]=suffix ? plan->function[suffix] : data[ctor].domain[field];
+            plan->width[j]=function_width(plan->function[j]);
             ++plan->size;
         }
         suffix=j;
@@ -226,13 +236,17 @@ static void collect_paths(MemoPlan *plan,MutualGroup *g,unsigned p,
     Data *c=&data[g->ctors[ci]];
     unsigned arg=mp[p].child;
     for(unsigned i=0;i<c->fields && arg;i++,arg=mp[arg].next) {
-        if(rec_field_group(c->domain[i],g,NULL,NULL)!=1) continue;
+        unsigned rec=rec_field_group(c->domain[i],g,NULL,NULL);
+        if(!rec) continue;
+        /* A shared component can bind a function's own arguments,
+           but cannot depend on other fields of just one constructor. */
+        if(rec>1 && (t[c->domain[i]].bound || rec>FIELDS)) continue;
         /* The first step is the hypothesis's own subject. */
         if(depth) {
-            path[depth-1]=i;
+            path[depth-1]=g->ctors[ci]*FIELDS+i;
             memo_path(plan,path,depth);
         }
-        collect_paths(plan,g,arg,path,depth+1);
+        if(rec==1) collect_paths(plan,g,arg,path,depth+1);
     }
 }
 static void plan_paths(MemoPlan *plan,MatchState *st,unsigned col,MutualGroup *g) {
@@ -252,19 +266,39 @@ static void plan_paths(MemoPlan *plan,MatchState *st,unsigned col,MutualGroup *g
 static Id memo_type(MemoPlan *plan,Id codomain) {
     if(plan->size==1) return codomain;
     Id row=node(ROW,0,0);
-    for(unsigned i=plan->size;i;i--)
-        row=node(ROW,node(FIELD,walk(codomain,0,false,i-1,0),plan->label[i-1]),row);
+    for(unsigned i=plan->size;i;i--) {
+        unsigned j=i-1,k=plan->width[j];
+        Id ty=walk(codomain,0,false,j+k,0);
+        if(k) {
+            Id telescope=plan->function[j],domains[FIELDS];
+            if(k>FIELDS) fail("memo field arity");
+            for(unsigned p=0;p<k;p++) {
+                domains[p]=t[telescope].a;
+                telescope=t[telescope].b;
+            }
+            while(k) { --k; ty=pi(domains[k],ty); }
+        }
+        row=node(ROW,node(FIELD,ty,plan->label[j]),row);
+    }
     return row;
 }
-static Id memo_value(MemoPlan *plan,Id answer,unsigned *ih,unsigned env) {
+static Id memo_value(MemoPlan *plan,Id answer,unsigned *ih,unsigned env,unsigned ctor) {
     if(plan->size==1) return answer;
     Id rec=node(REC,0,0);
     for(unsigned i=plan->size;i;i--) {
         unsigned j=i-1;
         Id value=answer;
-        if(j && ih[plan->field[j]]) {
+        if(j && plan->ctor[j]==ctor && ih[plan->field[j]]) {
             unsigned slot=ih[plan->field[j]]-1;
-            value=node(PROJ,var(env-1-slot),plan->label[plan->suffix[j]]);
+            unsigned k=plan->suffix[j] ? 0 : plan->width[j];
+            Id child=var(env+k-1-slot);
+            for(unsigned p=k;p;p--) child=app(child,var(p-1));
+            value=node(PROJ,child,plan->label[plan->suffix[j]]);
+            while(k) { --k; value=node(LAM,0,value); }
+        } else if(j && plan->width[j]) {
+            unsigned k=plan->width[j];
+            value=walk(value,0,false,k,0);
+            while(k) { --k; value=node(LAM,0,value); }
         }
         rec=node(REC,node(FIELD,value,plan->label[j]),rec);
     }
@@ -277,7 +311,8 @@ static unsigned memo_descendant(const MatchState *st,const MatchHyp *h,unsigned 
         if(!current.split) return MATRIX_COLUMNS;
         unsigned field=h->plan->field[j];
         Data *c=&data[current.ctor];
-        if(field>=c->fields || rec_field_group(c->domain[field],&groups[c->group_id-1],NULL,NULL)!=1)
+        if(h->plan->ctor[j]!=current.ctor || field>=c->fields ||
+           !rec_field_group(c->domain[field],&groups[c->group_id-1],NULL,NULL))
             return MATRIX_COLUMNS;
         col=current.first+field;
         j=h->plan->suffix[j];
@@ -372,8 +407,8 @@ static unsigned choose_column(const MatchState *st) {
 /* Reconstruct a refined pattern when it is passed back as a kept
    argument. A descent replaces exactly one occurrence with its field. */
 static Id column_value(const MatchState *st,unsigned col,unsigned env,
-                       unsigned replace,unsigned child) {
-    if(col==replace) col=child;
+                       unsigned replace,Id replacement) {
+    if(col==replace) return replacement;
     MatchColumn c=st->col[col];
     if(!c.split) return var(env-1-c.slot);
     Id term=globals[c.ctor];
@@ -386,7 +421,7 @@ static Id column_value(const MatchState *st,unsigned col,unsigned env,
         for(unsigned i=0;i<arity;i++) term=app(term,args[i]);
     }
     for(unsigned j=0;j<ctor->fields;j++)
-        term=app(term,column_value(st,c.first+j,env,replace,child));
+        term=app(term,column_value(st,c.first+j,env,replace,replacement));
     return term;
 }
 static bool same_pattern_term(Id x,Id y,unsigned d) {
@@ -397,6 +432,28 @@ static bool same_pattern_term(Id x,Id y,unsigned d) {
     return t[x].k==APP && same_pattern_term(t[x].a,t[y].a,d+1) &&
            same_pattern_term(t[x].b,t[y].b,d+1);
 }
+/* Extract the subterm at a pattern position of a kept argument.
+   The entire application is compared again after replacement. */
+static Id at_column(const MatchState *st,const Id *args,unsigned col) {
+    unsigned offsets[MATRIX_DEPTH],n=0;
+    while(col>=columns) {
+        if(n>=MATRIX_DEPTH) return 0;
+        unsigned parent=st->col[col].parent;
+        Data *c=&data[st->col[parent].ctor];
+        unsigned field=col-st->col[parent].first;
+        if(field>=c->fields) return 0;
+        offsets[n++]=c->fields-1-field;
+        col=parent;
+    }
+    Id term=args[col];
+    while(n) {
+        unsigned skip=offsets[--n];
+        while(skip && t[term].k==APP) { --skip; term=t[term].a; }
+        if(skip || t[term].k!=APP) return 0;
+        term=t[term].b;
+    }
+    return term;
+}
 static Id matrix_recursive(const Id *args,unsigned arity,unsigned env) {
     if(arity!=columns || arity>MATRIX_ARGS) fail("recursive call arity");
     for(unsigned i=0;i<leaf->nh;i++) {
@@ -404,17 +461,36 @@ static Id matrix_recursive(const Id *args,unsigned arity,unsigned env) {
         for(unsigned m=0;m<h->plan->size;m++) {
             unsigned child=memo_descendant(leaf,h,m);
             if(child==MATRIX_COLUMNS) continue;
+            Id replacement=column_value(leaf,child,env,MATRIX_COLUMNS,0);
+            unsigned width=function_width(surface_domain[leaf->col[child].slot]);
+            Id inputs[FIELDS];
+            if(width) {
+                if(width>FIELDS) fail("recursive field arity");
+                Id actual=at_column(leaf,args,h->column),fn=actual;
+                unsigned p=width;
+                while(p && t[fn].k==APP) {
+                    inputs[--p]=t[fn].b;
+                    fn=t[fn].a;
+                }
+                if(p || !same_pattern_term(fn,replacement,0)) continue;
+                replacement=actual;
+            }
             bool ok=true;
             for(unsigned j=0;j<arity;j++) {
                 unsigned k=0;
                 while(k<h->ngen && h->gen[k]!=j) ++k;
                 if(k<h->ngen) continue;
-                Id kept=column_value(leaf,j,env,h->column,child);
+                Id kept=column_value(leaf,j,env,h->column,replacement);
                 if(!same_pattern_term(kept,args[j],0)) { ok=false; break; }
             }
             if(!ok) continue;
             Id call=var(env-1-h->slot);
+            /* A direct function field consumes its arguments before
+               its tuple projection. A deeper function is projected
+               out of an ordinary child's tuple, then applied. */
+            if(!m) for(unsigned j=0;j<width;j++) call=app(call,inputs[j]);
             if(h->plan->size>1) call=node(PROJ,call,h->plan->label[m]);
+            if(m) for(unsigned j=0;j<width;j++) call=app(call,inputs[j]);
             for(unsigned j=0;j<h->ngen;j++) call=app(call,args[h->gen[j]]);
             return call;
         }
@@ -569,7 +645,8 @@ static Id matrix_tree(unsigned depth,unsigned env) {
             unsigned rec=rec_field_group(c->domain[j],g,NULL,NULL);
             if(rec) {
                 if(t[method_type].k!=PI) fail("missing hypothesis type");
-                if(rec==1) {
+                {
+                    if(branch->nh>=MATRIX_COLUMNS) fail("hypothesis limit");
                     MatchHyp *h=&branch->ih[branch->nh++];
                     ih[j]=n+1;
                     h->plan=plan;
@@ -594,7 +671,7 @@ static Id matrix_tree(unsigned depth,unsigned env) {
         Id method=matrix_tree(depth+1,n);
         for(unsigned j=env;j<n;j++) surface_domain[j]=0;
         while(n>after_fields) { --n; method=node(LAM,0,method); }
-        method=memo_value(plan,method,ih,n);
+        method=memo_value(plan,method,ih,n,ctor);
         if(c->ndim) {
             n-=c->ndim;
             method=node(PLAM,c->ndim-1,method);

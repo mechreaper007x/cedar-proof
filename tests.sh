@@ -121,6 +121,33 @@ for form in bumped skipped; do
     [[ $(varying_prefix n | ./cedar --surface --nf "$form") == 's (s z)' ]]
 done
 if varying_prefix '(s n)' | ./cedar --surface 2>/dev/null; then exit 1; fi
+function_children() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'data Tree : Type 0 where' '  leaf : Tree' '  up : Tree → Tree' \
+        '  branch : (N → Tree) → Tree' \
+        'abbrev depth : Tree → N' 'depth leaf = z' 'depth (up t) = s (depth t)' \
+        'depth (branch g) = depth (g (s z))' \
+        'abbrev deep : Tree → N' 'deep leaf = z' 'deep (up leaf) = s z' \
+        'deep (up (up t)) = s (s (deep t))' \
+        'deep (up (branch g)) = s (deep (g (s z)))' 'deep (branch g) = deep (g z)' \
+        'abbrev build : N → Tree' 'build z = leaf' 'build (s k) = up (build k)' \
+        'abbrev a : N' 'a = depth (up (branch build))' \
+        'abbrev b : N' 'b = deep (up (branch build))' \
+        'abbrev c : N' 'c = deep (branch build)' \
+        'data I : N → Type 0 where' '  stop : (n : N) → I n' \
+        '  step : (x : N) → ((y : N) → N → I y) → I x' \
+        'abbrev val : (n : N) → I n → N' 'val n (stop m) = m' \
+        'val n (step x g) = val (s x) (g (s x) z)' \
+        'abbrev d : N' 'd = val z (step z (λ k j. stop k))' "$@"
+}
+[[ $(function_children | ./cedar --surface --nf a) == 's (s z)' ]]
+[[ $(function_children | ./cedar --surface --nf b) == 's (s z)' ]]
+[[ $(function_children | ./cedar --surface --nf c) == 'z' ]]
+[[ $(function_children | ./cedar --surface --nf d) == 's z' ]]
+for field in 'g' '(g z z)' '(g Tree)' '(branch g)'; do
+    if function_children 'bad : Tree → N' 'bad leaf = z' 'bad (up x) = z' "bad (branch g) = bad $field" | ./cedar --surface 2>/dev/null; then exit 1; fi
+done
+if function_children 'bad : (n : N) → I n → N' 'bad n (stop m) = m' 'bad n (step x g) = bad z (g (s x) z)' | ./cedar --surface 2>/dev/null; then exit 1; fi
 below_cases() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'abbrev third : N → N' 'third z = z' 'third (s z) = z' 'third (s (s z)) = z' \

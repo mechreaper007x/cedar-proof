@@ -541,28 +541,45 @@ static Id recursive_case_call(unsigned env,unsigned d) {
         }
         if(hidden) need("}");
     }
-    Name field;
-    name(field);
-    for(unsigned i=env;i;i--) {
-        if(strcmp(local[i-1],field)) continue;
-        if(i>=env || i>=recursive_slots || !recursive_slot[i-1]) break;
-        check_recursive_capture(i-1);
-        /* The hypothesis already has the child's indices. Dropping
-           a written prefix is legal only when it agrees with those. */
-        Id args[2*FIELDS],root;
-        unsigned n=appl_args(surface_domain[i-1],args,2*FIELDS,&root,NULL);
-        for(unsigned j=recursive_base;j<recursive_prefix;j++) {
-            if(!moving_index[j]) continue;
-            unsigned k=moving_index[j]-1;
-            if(k>=n) fail("recursive index arity");
-            if(!indices[k]) continue;
-            Id actual=walk(args[k],0,false,env-i+1,0);
-            if(!same_pattern_term(actual,indices[k],0))
-                reject_as("NotStructural","recursive index changed");
-        }
-        return var(env-i-1);
+    Id spine=0,inputs[FIELDS],fn=0;
+    unsigned supplied=0;
+    if(is("(")) {
+        spine=atom(env,d+1);
+        Id chain=0;
+        supplied=appl_args(spine,inputs,FIELDS,&fn,&chain);
+        if(chain || t[fn].k!=VAR) reject_as("NotStructural","expected a recursive field");
+    } else {
+        Name field;
+        name(field);
+        unsigned i=env;
+        while(i && strcmp(local[i-1],field)) --i;
+        if(i) fn=var(env-i);
     }
-    reject_as("NotStructural","recursive call requires an immediate recursive field");
+    if(!fn || t[fn].a>=env) reject_as("NotStructural","unknown recursive field");
+    unsigned slot=env-1-t[fn].a;
+    if(slot+1>=env || slot+1>=recursive_slots || !recursive_slot[slot])
+        reject_as("NotStructural","recursive call requires an immediate recursive field");
+    check_recursive_capture(slot);
+    Id call=var(env-slot-2);
+    Id domain=walk(surface_domain[slot],0,false,env-slot,0);
+    for(unsigned i=0;i<supplied;i++) {
+        if(t[domain].k!=PI) reject_as("NotStructural","too many recursive field arguments");
+        call=app(call,inputs[i]);
+        domain=instantiate(t[domain].b,inputs[i]);
+    }
+    if(t[domain].k==PI) reject_as("NotStructural","missing recursive field arguments");
+    /* The child may be a function applied to an index. Compare
+       with the result after substituting its actual arguments. */
+    Id args[2*FIELDS],root;
+    unsigned n=appl_args(domain,args,2*FIELDS,&root,NULL);
+    for(unsigned j=recursive_base;j<recursive_prefix;j++) {
+        if(!moving_index[j]) continue;
+        unsigned k=moving_index[j]-1;
+        if(k>=n) fail("recursive index arity");
+        if(indices[k] && !same_pattern_term(args[k],indices[k],0))
+            reject_as("NotStructural","recursive index changed");
+    }
+    return call;
 }
 static Id simple(unsigned env,unsigned d) {
     if(is("{")) return row_expr(env,d,false);
