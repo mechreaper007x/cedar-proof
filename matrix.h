@@ -39,7 +39,7 @@ static MatchRow mr[MATRIX_ROWS];
 static MatchState branches[MATRIX_DEPTH+1],*leaf;
 static unsigned num_patterns,num_rows,columns;
 static char bodies[LINE*8];
-static Id matrix_result,matrix_domain[MATRIX_ARGS],matrix_binder[MATRIX_ARGS];
+static Id matrix_result,matrix_line_orig,matrix_domain[MATRIX_ARGS],matrix_binder[MATRIX_ARGS];
 static bool matrix_hidden;
 static uint32_t matrix_dependencies[MATRIX_ARGS];
 static int matrix_operator;
@@ -835,6 +835,8 @@ static Id matrix_call(unsigned env,unsigned d) {
     }
     Id call=matrix_recursive(args,arity,env,arg_blocked);
     blocked_ref_count=outer_blocked;
+    if(matrix_line_orig)
+        call=unpack_line_term(matrix_instance(leaf,matrix_line_orig,columns,env,args),call,0);
     return call;
 }
 static Id matrix_infix(Id a,Id b,unsigned env) {
@@ -872,12 +874,13 @@ static Id matrix_leaf(MatchState *st,unsigned env) {
     next();
     leaf=st;
     matrix_active=true;
-    Id goal=matrix_instance(st,matrix_result,columns,n,NULL);
+    Id goal=matrix_instance(st,matrix_line_orig ? matrix_line_orig : matrix_result,columns,n,NULL);
     Id body=surface_rhs(n,goal,0);
     matrix_active=false;
     leaf=NULL;
     if(tok[0]) parse_error("extra clause input");
     body=extension_lambda(specialize_result(body,goal,n),goal,0);
+    if(matrix_line_orig) body=pack_line_term(goal,body,0);
     while(n>env) {
         surface_domain[--n]=0;
         body=node(LET,bindings[n-env],body);
@@ -1194,7 +1197,20 @@ static Id matrix_clause(Id signature,unsigned base,const char *function,size_t i
     st->nc=columns;
     st->nr=num_rows;
     for(unsigned j=0;j<num_rows;j++) st->rows[j]=j;
+    Id saved_line_orig=matrix_line_orig;
+    matrix_line_orig=0;
+    if(surface) {
+        bool lifted=false;
+        Id fib=lift_line_type(matrix_result,matrix_start+columns,&lifted);
+        if(lifted && goal_universe_opt(fib,matrix_start+columns)!=LARGE) {
+            matrix_line_orig=matrix_result;
+            matrix_result=fib;
+        }
+    }
     Id result=matrix_tree(0,matrix_start+columns);
+    Id done_line_orig=matrix_line_orig;
+    matrix_line_orig=saved_line_orig;
+    if(done_line_orig) result=unpack_line_term(done_line_orig,result,0);
     matrix_function[0]=0;
     for(unsigned j=0;j<num_rows;j++) {
         if(mr[j].used) continue;

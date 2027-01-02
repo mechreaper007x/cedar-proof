@@ -239,7 +239,15 @@ higher_universes() {
         'abbrev loop2 : C → C' \
         'loop2 = elim [ base ↦ base | loop i ↦ (loop ∙ loop) i ]' \
         'abbrev symp {l} : {A : Type l} {a b : A} → same A a b → same A b a' \
-        'symp {A = A} {a = a} p = coe 0 1 (i. same A (p i) a) rf' "$@"
+        'symp {A = A} {a = a} p = coe 0 1 (i. same A (p i) a) rf' \
+        'abbrev to_line : N → (i : 𝕀) → N' \
+        'to_line z = λ i. z' \
+        'to_line (s n) = λ i. s (to_line n i)' \
+        'abbrev swap_line : N → (i j : 𝕀) → N' \
+        'swap_line z = λ i j. z' \
+        'swap_line (s n) = λ i j. s (swap_line n j i)' \
+        'abbrev elim_line : (A : Type 0) → A → N → (i : 𝕀) → A' \
+        'elim_line A a n = elim n [ z ↦ λ i. a | s (k → h) ↦ λ i. h i ]' "$@"
 }
 nested_scrutinee() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \

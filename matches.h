@@ -1,6 +1,6 @@
 /* Local surface eliminations are checked against a known goal. The
    kernel still checks all motives and methods of the resulting ELIM. */
-static unsigned goal_universe(Id goal,unsigned env) {
+static unsigned goal_universe_opt(Id goal,unsigned env) {
     if(env>=DEPTH) fail("match context limit");
     Id saved[DEPTH];
     CofCtx outer=cur_cof;
@@ -14,8 +14,102 @@ static unsigned goal_universe(Id goal,unsigned env) {
     unsigned level=formation(goal,env,0);
     cur_cof=outer;
     for(unsigned i=0;i<env;i++) ctx[i]=saved[i];
+    return level;
+}
+static unsigned goal_universe(Id goal,unsigned env) {
+    unsigned level=goal_universe_opt(goal,env);
     if(level==LARGE) fail("unsupported elimination motive");
     return level;
+}
+/* Lift trailing or nested dimension Pis (pretypes) to face-free Path/Cube
+   types so eliminator motives inhabit a universe; wrap/unwrap values
+   between the original Pi type and its fibrant representation. */
+static Id lift_line_type(Id goal,unsigned env,bool *changed) {
+    if(t[goal].k!=PI || env>=DEPTH) return goal;
+    enum DomSort ds=dom_sort(t[goal].a);
+    if(ds==DOM_DIM) {
+        unsigned k=0;
+        Id inner=goal;
+        while(t[inner].k==PI && dom_sort(t[inner].a)==DOM_DIM) {
+            if(env+k>=DEPTH) {
+                for(unsigned i=0;i<k;i++) surface_domain[env+i]=0;
+                return goal;
+            }
+            surface_domain[env+k]=node(INTERVAL,0,0);
+            ++k;
+            inner=t[inner].b;
+        }
+        bool inner_changed=false;
+        inner=lift_line_type(inner,env+k,&inner_changed);
+        unsigned lv=goal_universe_opt(inner,env+k);
+        for(unsigned i=0;i<k;i++) surface_domain[env+i]=0;
+        if(lv==LARGE) return goal;
+        *changed=true;
+        return k==1 ? node(PATH,inner,node(ENDS,0,0))
+                    : node(CUBE,k-1,node(ENDS,inner,0));
+    }
+    if(ds==DOM_TERM) {
+        Id saved=surface_domain[env];
+        surface_domain[env]=t[goal].a;
+        bool inner_changed=false;
+        Id cod=lift_line_type(t[goal].b,env+1,&inner_changed);
+        surface_domain[env]=saved;
+        if(inner_changed) { *changed=true; return pi(t[goal].a,cod); }
+    }
+    return goal;
+}
+static Id pack_line_term(Id orig,Id term,unsigned d) {
+    step(d);
+    if(t[orig].k!=PI) return term;
+    enum DomSort ds=dom_sort(t[orig].a);
+    if(ds==DOM_DIM) {
+        unsigned k=0,stripped=0;
+        Id inner=orig,body=term;
+        while(t[inner].k==PI && dom_sort(t[inner].a)==DOM_DIM) {
+            ++k;
+            inner=t[inner].b;
+            if(t[body].k==LAM && (t[body].a&3u)!=DOM_PROOF) {
+                ++stripped;
+                body=t[body].b;
+            }
+        }
+        unsigned missing=k-stripped;
+        if(missing) {
+            body=walk(body,0,false,missing,0);
+            for(unsigned i=missing;i;i--) body=app(body,var(i-1));
+        }
+        body=pack_line_term(inner,body,d+1);
+        return node(PLAM,k-1,body);
+    }
+    if(ds==DOM_TERM) {
+        if(t[term].k==LAM && (t[term].a&3u)!=DOM_PROOF)
+            return node(LAM,t[term].a,pack_line_term(t[orig].b,t[term].b,d+1));
+        return node(LAM,0,pack_line_term(t[orig].b,app(walk(term,0,false,1,0),var(0)),d+1));
+    }
+    return term;
+}
+static Id unpack_line_term(Id orig,Id term,unsigned d) {
+    step(d);
+    if(t[orig].k!=PI) return term;
+    enum DomSort ds=dom_sort(t[orig].a);
+    if(ds==DOM_DIM) {
+        unsigned k=0;
+        Id inner=orig;
+        while(t[inner].k==PI && dom_sort(t[inner].a)==DOM_DIM) {
+            ++k;
+            inner=t[inner].b;
+        }
+        Id coords=0;
+        if(k==1) coords=var(0);
+        else for(unsigned i=0;i<k;i++) coords=node(ENDS,var(i),coords);
+        Id applied=node(AT,walk(term,0,false,k,0),coords);
+        applied=unpack_line_term(inner,applied,d+1);
+        for(unsigned i=0;i<k;i++) applied=node(LAM,DOM_DIM,applied);
+        return applied;
+    }
+    if(ds==DOM_TERM)
+        return node(LAM,0,unpack_line_term(t[orig].b,app(walk(term,0,false,1,0),var(0)),d+1));
+    return term;
 }
 
 static Id constant_motive(Id type,unsigned indices) {
@@ -263,7 +357,17 @@ static Id surface_rhs(unsigned env,Id goal,unsigned d) {
     Data *s=&data[t[root].b];
     unsigned uniform=s->nparam;
     if(uniform>arity || arity-uniform!=s->nindex) fail("scrutinee arity");
-    unsigned level=goal_universe(goal,env);
+    unsigned level=goal_universe_opt(goal,env);
+    Id orig_goal=0;
+    if(level==LARGE && surface) {
+        bool lifted=false;
+        Id fib=lift_line_type(goal,env,&lifted);
+        if(lifted) {
+            unsigned fl=goal_universe_opt(fib,env);
+            if(fl!=LARGE) { orig_goal=goal; goal=fib; level=fl; }
+        }
+    }
+    if(level==LARGE) fail("unsupported elimination motive");
     unsigned levels[FIELDS],nl=chain ? collect_levels(chain,levels,FIELDS) : 0;
     if(nl!=s->nlevel) fail("scrutinee level arity");
     Id motives[MAX_GROUP_SORTS]={0};
@@ -359,6 +463,7 @@ static Id surface_rhs(unsigned env,Id goal,unsigned d) {
     next();
     for(unsigned j=uniform;j<arity;j++) result=app(result,params[j]);
     result=app(result,subject);
+    if(orig_goal) result=unpack_line_term(orig_goal,result,0);
     while(env>outer) {
         surface_domain[--env]=0;
         result=node(LAM,0,result);
