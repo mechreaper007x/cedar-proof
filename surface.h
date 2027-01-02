@@ -120,6 +120,21 @@ static MutualGroup *pattern_group(Id type) {
 
 static Id specialize_result(Id body,Id expected,unsigned env);
 static Id surface_rhs(unsigned env,Id goal,unsigned d);
+static Id prim_unit(unsigned level);
+static Id constant_motive(Id type,unsigned indices);
+static unsigned goal_universe(Id goal,unsigned env);
+
+/* Sibling sorts in a mutual declaration have a constant Unit motive.
+   Their methods must still accept every field and every recursive
+   hypothesis in the kernel's telescope, including path dimensions. */
+static Id unit_method(Data *c,MutualGroup *g) {
+    unsigned ordinary=c->fields-c->ndim;
+    unsigned n=ordinary+rec_before_group(c,g,ordinary);
+    Id body=node(REC,0,0);
+    if(c->ndim) body=node(PLAM,c->ndim-1,body);
+    while(n) { --n; body=node(LAM,0,body); }
+    return body;
+}
 
 /* Abstract a free variable while keeping the outer context present.
    Lift the variables above it, then rotate this variable to slot 0. */
@@ -211,14 +226,21 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
     Id params[2*FIELDS],root,chain;
     unsigned arity=appl_args(sort,params,2*FIELDS,&root,&chain);
     Data *s=&data[t[root].b];
-    if(g->nsorts!=1 || arity!=s->nparam+s->nindex || !g->nctors)
+    if(arity!=s->nparam+s->nindex || !s->cases)
         fail("unsupported pattern family");
+    surface_domain[prefix]=sort;
+    unsigned level=goal_universe(t[type].b,prefix+1);
+    surface_domain[prefix]=0;
     Id motive=indexed_motive(node(LAM,0,t[type].b),s,params,domains,base,prefix);
     unsigned levels[FIELDS];
     unsigned nl=chain ? collect_levels(chain,levels,FIELDS) : 0;
     if(nl!=s->nlevel) fail("pattern level arity");
     Id methods[CASES]={0};
-    for(unsigned row=0;row<g->nctors;row++) {
+    for(unsigned j=0;j<g->nctors;j++) {
+        if(g->ctor_owner[j]!=s->sort_pos)
+            methods[j]=unit_method(&data[g->ctors[j]],g);
+    }
+    for(unsigned row=0;row<s->cases;row++) {
         if(row) {
             unsigned scope=module_depth;
             if(!read_line() || scope!=module_depth || strspn(buf," ")!=indent)
@@ -257,7 +279,7 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
         }
         unsigned ci=0;
         while(ci<g->nctors && strcmp(names[g->ctors[ci]],key)) ++ci;
-        if(ci==g->nctors) fail("wrong constructor in clause");
+        if(ci==g->nctors || g->ctor_owner[ci]!=s->sort_pos) fail("wrong constructor in clause");
         if(methods[ci]) fail("duplicate constructor clause");
         Data *c=&data[g->ctors[ci]];
         unsigned n=prefix,slots[FIELDS];
@@ -283,12 +305,14 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
             if(recursive_field_group(c,g,f)) {
                 /* Only a direct recursive field supplies a hypothesis
                    at this slot. Function-valued recursion needs arguments. */
-                if(rec_field_group(c->domain[f],g,NULL,NULL)!=1)
+                unsigned owner=0;
+                if(rec_field_group(c->domain[f],g,NULL,&owner)!=1)
                     fail("unsupported recursive field");
-                recursive_slot[n]=true;
+                recursive_slot[n]=owner==s->sort_pos;
                 local[++n][0]=0;
                 Id child=walk(surface_domain[n-1],0,false,1,0);
-                surface_domain[n]=branch_result(motive,s,child,var(0),n-prefix,false);
+                surface_domain[n]=owner==s->sort_pos ?
+                    branch_result(motive,s,child,var(0),n-prefix,false) : prim_unit(level);
                 recursive_slot[n]=false;
             }
             ++n;
@@ -356,24 +380,16 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
         while(n>prefix) { --n; method=node(LAM,0,method); }
         methods[ci]=method;
     }
-    Id saved[DEPTH];
-    CofCtx outer=cur_cof;
-    for(unsigned j=0;j<=prefix;j++) {
-        saved[j]=ctx[j];
-        ctx[j]=j==prefix ? sort : (dom_sort(domains[j])==DOM_DIM ? 0 : domains[j]);
-        (void)cof_push_env(j);
-    }
-    unsigned level=formation(t[type].b,prefix+1,0);
-    cur_cof=outer;
-    for(unsigned j=0;j<=prefix;j++) ctx[j]=saved[j];
-    if(level==LARGE) fail("unsupported elimination motive");
     Id result=eliminator(root,level);
     if(nl) {
         Id ty=subst_levels(t[result].a,s->levelatom,levels,nl,0);
         result=node(ELIM,ty,t[result].b);
     }
     for(unsigned j=0;j<s->nparam;j++) result=app(result,params[j]);
-    result=app(result,motive);
+    for(unsigned j=0;j<g->nsorts;j++) {
+        Id other=j==s->sort_pos ? motive : constant_motive(prim_unit(level),data[g->sorts[j]].nindex);
+        result=app(result,other);
+    }
     for(unsigned i=0;i<g->nctors;i++) result=app(result,methods[i]);
     for(unsigned j=s->nparam;j<arity;j++) result=app(result,params[j]);
     /* The eliminator and methods were built outside the scrutinee. */

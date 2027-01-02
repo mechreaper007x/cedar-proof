@@ -540,11 +540,23 @@ shared_products() {
 }
 shared_products z | ./cedar --surface
 rc=0
-shared_failure=$(shared_products '(s z)' | ./cedar --surface --diagnostic-tsv 2>&1) || rc=$?
+shared_failure=$(shared_products '(s z)' | ./cedar --diagnostic-tsv --surface 2>&1) || rc=$?
 [[ $rc == 1 && $shared_failure == *'TypeMismatch'* ]] || {
     printf 'Unexpected result checking shared product mismatch %s\n' "$shared_failure" >&2
     exit 1
 }
+sibling_patterns() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'mutual' '  data Tree {l} (A : Type l) : Type l where' \
+        '    tree : A → Forest A → Tree A' \
+        '  data Forest {l} (A : Type l) : Type l where' \
+        '    empty : Forest A' '    link : Tree A → Forest A → Forest A' \
+        'abbrev width {l} : {A : Type l} → Forest A → N' \
+        'width empty = z' 'width (link t ts) = s (width ts)' \
+        'abbrev sample : N' 'sample = width (link (tree z empty) empty)' "$@"
+}
+[[ $(sibling_patterns | ./cedar --surface --nf sample) == 's z' ]]
+if sibling_patterns 'bad : Forest N → N' 'bad empty = z' 'bad (link t ts) = bad t' | ./cedar --surface 2>/dev/null; then exit 1; fi
 surface_points() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'data V (A : Type 0) : N → Type 0 where' '  nil : V A z' \
