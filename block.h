@@ -30,7 +30,8 @@ static void member_signature(BlockMember *m) {
     matrix_operator=-1;
     if(!matrix_signature(m->type,0)) fail("unsupported mutual telescope");
     m->arity=columns;
-    for(unsigned j=0;j<columns && j<64;j++)
+    _Static_assert(MATRIX_ARGS<=64,"implicit_mask width");
+    for(unsigned j=0;j<columns && j<MATRIX_ARGS;j++)
         if(implicit_pi(matrix_binder[j])) m->implicit_mask|=1ULL<<j;
     while(m->prefix<columns && implicit_pi(matrix_binder[m->prefix])) ++m->prefix;
     if(!m->prefix) {
