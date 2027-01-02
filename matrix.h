@@ -222,13 +222,17 @@ static unsigned operator_pattern(unsigned depth,uint64_t minimum) {
         left=p;
     }
 }
-static void read_matrix(void) {
+static size_t used_bytes;
+static void start_patterns(void) {
     num_patterns=1;
     num_rows=0;
-    size_t used_bytes=0;
+    used_bytes=0;
+}
+static void read_matrix(void) {
+    unsigned begin=num_rows;
     do {
         if(num_rows==MATRIX_ROWS) fail("clause limit");
-        if(num_rows) {
+        if(num_rows>begin) {
             unsigned scope=module_depth;
             if(!read_line() || module_depth!=scope) fail("missing clause");
             if(matrix_operator<0) need(matrix_function);
@@ -521,7 +525,7 @@ static Id column_term(const MatchState *st,unsigned col,unsigned env,
     }
     Id term=globals[c.ctor];
     Data *ctor=&data[c.ctor];
-    if(ctor->ndim) {
+    if(ctor->ndim && (data[t[ctor->owner].b].nparam || data[t[ctor->owner].b].nlevel)) {
         Id sort=walk(surface_domain[c.slot],0,false,env-c.slot,0);
         Id args[FIELDS],root,chain;
         unsigned arity=appl_args(head(sort,0),args,FIELDS,&root,&chain);
@@ -552,8 +556,9 @@ static Id matrix_refinement(unsigned slot,unsigned env) {
    assigned slot overrides the pattern under the current motive. */
 static Id matrix_instance(const MatchState *st,Id type,unsigned width,unsigned env,
                           const Id *assigned) {
-    if(env<matrix_start+width || width>MATRIX_ARGS) fail("invalid pattern scope");
-    if(matrix_independent(type,width))
+    if(env<matrix_start || width>MATRIX_ARGS) fail("invalid pattern scope");
+    if(!matrix_start && !t[type].bound) return type;
+    if(env>=matrix_start+width && matrix_independent(type,width))
         return walk(type,0,false,env-matrix_start-width,0);
     Id term=walk(type,width,false,env-matrix_start,0);
     for(unsigned i=0;i<width;i++) {
@@ -908,6 +913,83 @@ static void refine_columns(MatchState *branch,unsigned col,Data *s,Data *c,
         x->scope=n;
     }
 }
+typedef struct { unsigned end,ih[FIELDS]; } MethodBindings;
+
+/* Compile one row group inside its field and IH telescope. The caller
+   closes that telescope after assembling all components of the result. */
+static Id matrix_method(unsigned depth,unsigned env,unsigned col,unsigned ctor,
+                        Id method_type,const unsigned *gen,unsigned ngen,MemoPlan *plan,
+                        const Id *args,unsigned *levels,const unsigned *moving,
+                        MethodBindings *bindings) {
+    MatchState *st=&branches[depth],*branch=&branches[depth+1];
+    *branch=*st;
+    Data *c=&data[ctor],*sd=&data[t[c->owner].b];
+    MutualGroup *g=&groups[c->group_id-1];
+    select_rows(st,branch,col,ctor);
+    branch->col[col].split=true;
+    branch->col[col].first=st->nc;
+    branch->col[col].ctor=ctor;
+    if(c->fields>MATRIX_COLUMNS-st->nc) fail("pattern column limit");
+    unsigned n=env;
+    for(unsigned j=0;j<c->fields;j++) {
+        if(n+2>=DEPTH) fail("branch binder limit");
+        unsigned field=branch->nc++;
+        branch->col[field]=(MatchColumn){.slot=n,.parent=col};
+        if(j>=c->fields-c->ndim) {
+            surface_domain[n++]=node(INTERVAL,0,0);
+            continue;
+        }
+        if(t[method_type].k!=PI) fail("missing field type");
+        surface_domain[n++]=t[method_type].a;
+        method_type=t[method_type].b;
+        unsigned rec=rec_field_group(c->domain[j],g,NULL,NULL);
+        if(rec) {
+            if(t[method_type].k!=PI) fail("missing hypothesis type");
+            {
+                if(branch->nh>=MATRIX_COLUMNS) fail("hypothesis limit");
+                MatchHyp *h=&branch->ih[branch->nh++];
+                bindings->ih[j]=n+1;
+                h->plan=plan;
+                h->column=col;
+                h->child=field;
+                h->slot=n;
+                h->ngen=ngen;
+                memcpy(h->gen,gen,ngen*sizeof *gen);
+                memcpy(h->moving,moving,sizeof h->moving);
+            }
+            surface_domain[n++]=t[method_type].a;
+            method_type=t[method_type].b;
+        }
+    }
+    if(sd->nindex) refine_columns(branch,col,sd,c,args,levels,env,n,moving);
+    unsigned after_fields=n;
+    if(n+ngen>=DEPTH) fail("generalized binder limit");
+    for(unsigned i=0;i<ngen;i++) {
+        unsigned j=gen[i];
+        unsigned from=st->col[j].slot;
+        surface_domain[n]=j<columns ?
+            matrix_instance(branch,matrix_domain[j],j,n,NULL) :
+            walk(surface_domain[from],0,false,n-from,0);
+        branch->col[j].slot=n++;
+    }
+    Id method=matrix_tree(depth+1,n);
+    for(unsigned j=env;j<n;j++) surface_domain[j]=0;
+    while(n>after_fields) { --n; method=node(LAM,0,method); }
+    bindings->end=n;
+    return method;
+}
+static Id close_method(Id method,MemoPlan *plan,MethodBindings *bindings,
+                       unsigned env,unsigned ctor) {
+    unsigned n=bindings->end;
+    Data *c=&data[ctor];
+    method=memo_value(plan,method,bindings->ih,n,ctor);
+    if(c->ndim) {
+        n-=c->ndim;
+        method=node(PLAM,c->ndim-1,method);
+    }
+    while(n>env) { --n; method=node(LAM,0,method); }
+    return method;
+}
 static Id matrix_tree(unsigned depth,unsigned env) {
     step(depth);
     MatchState *st=&branches[depth];
@@ -975,68 +1057,11 @@ static Id matrix_tree(unsigned depth,unsigned env) {
     ty=instantiate(t[ty].b,motive);
 
     for(unsigned ci=0;ci<g->nctors;ci++) {
-        MatchState *branch=&branches[depth+1];
-        *branch=*st;
         unsigned ctor=g->ctors[ci];
-        Data *c=&data[ctor];
-        select_rows(st,branch,col,ctor);
-        branch->col[col].split=true;
-        branch->col[col].first=st->nc;
-        branch->col[col].ctor=ctor;
-        if(c->fields>MATRIX_COLUMNS-st->nc) fail("pattern column limit");
         if(t[ty].k!=PI) fail("missing branch type");
-        Id method_type=t[ty].a;
-        unsigned n=env,ih[FIELDS]={0};
-        for(unsigned j=0;j<c->fields;j++) {
-            if(n+2>=DEPTH) fail("branch binder limit");
-            unsigned field=branch->nc++;
-            branch->col[field]=(MatchColumn){.slot=n,.parent=col};
-            if(j>=c->fields-c->ndim) {
-                surface_domain[n++]=node(INTERVAL,0,0);
-                continue;
-            }
-            if(t[method_type].k!=PI) fail("missing field type");
-            surface_domain[n++]=t[method_type].a;
-            method_type=t[method_type].b;
-            unsigned rec=rec_field_group(c->domain[j],g,NULL,NULL);
-            if(rec) {
-                if(t[method_type].k!=PI) fail("missing hypothesis type");
-                {
-                    if(branch->nh>=MATRIX_COLUMNS) fail("hypothesis limit");
-                    MatchHyp *h=&branch->ih[branch->nh++];
-                    ih[j]=n+1;
-                    h->plan=plan;
-                    h->column=col;
-                    h->child=field;
-                    h->slot=n;
-                    h->ngen=ngen;
-                    memcpy(h->gen,gen,ngen*sizeof *gen);
-                    memcpy(h->moving,moving,sizeof moving);
-                }
-                surface_domain[n++]=t[method_type].a;
-                method_type=t[method_type].b;
-            }
-        }
-        if(sd->nindex) refine_columns(branch,col,sd,c,args,levels,env,n,moving);
-        unsigned after_fields=n;
-        if(n+ngen>=DEPTH) fail("generalized binder limit");
-        for(unsigned i=0;i<ngen;i++) {
-            unsigned j=gen[i];
-            unsigned from=st->col[j].slot;
-            surface_domain[n]=j<columns ?
-                matrix_instance(branch,matrix_domain[j],j,n,NULL) :
-                walk(surface_domain[from],0,false,n-from,0);
-            branch->col[j].slot=n++;
-        }
-        Id method=matrix_tree(depth+1,n);
-        for(unsigned j=env;j<n;j++) surface_domain[j]=0;
-        while(n>after_fields) { --n; method=node(LAM,0,method); }
-        method=memo_value(plan,method,ih,n,ctor);
-        if(c->ndim) {
-            n-=c->ndim;
-            method=node(PLAM,c->ndim-1,method);
-        }
-        while(n>env) { --n; method=node(LAM,0,method); }
+        MethodBindings bindings={0};
+        Id method=matrix_method(depth,env,col,ctor,t[ty].a,gen,ngen,plan,args,levels,moving,&bindings);
+        method=close_method(method,plan,&bindings,env,ctor);
         result=app(result,method);
         ty=instantiate(t[ty].b,method);
     }
@@ -1056,6 +1081,7 @@ static Id matrix_clause(Id signature,unsigned base,const char *function,size_t i
     int first=matrix_line(buf),second=matrix_line(pending);
     if(first<0 || (second<0 && first!=MATRIX_PATTERNS) || (first<2 && second<2)) return 0;
     if(!matrix_signature(signature,base) || (matrix_operator>=0 && columns!=2)) return 0;
+    start_patterns();
     read_matrix();
     preferred_column=recursion_column();
     MatchState *st=&branches[0];

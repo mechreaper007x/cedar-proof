@@ -208,6 +208,24 @@ indexed_matrix() {
 [[ $(indexed_matrix '' | ./cedar --surface --nf out) == 's (s z)' ]]
 indexed_matrix '{n = m}' | ./cedar --surface
 if indexed_matrix '{n = s m}' | ./cedar --surface 2>/dev/null; then exit 1; fi
+mutual_functions() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'abbrev mutual' '  f : N → N → N' '  f a z = a' \
+        "  f a (s n) = $1" '  g : N → N' '  g z = z' '  g (s n) = f (s z) n' \
+        'abbrev value : N' 'value = f z (s (s z))'
+}
+[[ $(mutual_functions 's (g n)' | ./cedar --surface --nf value) == 's (s z)' ]]
+for call in 'g (s n)' 'f z (s n)' 'g (λ x. x)' 'g a' 'f z n n'; do
+    if mutual_functions "$call" | ./cedar --surface 2>/dev/null; then exit 1; fi
+done
+mutual_deep() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'mutual' '  f : N → N' '  f z = z' '  f (s z) = z' \
+        '  f (s (s n)) = s (g n)' '  g : N → N' '  g z = z' '  g (s n) = f n' \
+        'proof : Id N (f (s (s (s z)))) (s z)' "$@" 'proof = refl'
+}
+mutual_deep 'unfolding f' | ./cedar --surface
+if mutual_deep | ./cedar --surface 2>/dev/null; then exit 1; fi
 function_children() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'data Tree : Type 0 where' '  leaf : Tree' '  up : Tree → Tree' \

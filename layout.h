@@ -133,7 +133,9 @@ static void mutual_data_block(void) {
     block_count=block_next=0;
     block_offset=0;
     block_header[0]=0;
-    while(read_source() && pending[0]==' ') {
+    /* The first member is already in lookahead, so the caller can
+       distinguish functions from data before changing the layout. */
+    for(;pending[0]==' ';read_source()) {
         line=physical;
         size_t lead=strspn(pending," ");
         if(!indent) indent=lead;
@@ -220,9 +222,23 @@ static bool read_line(void) {
     module_depth=pending_depth;
     module_arity=module_depth ? modules[module_depth-1].arity : 0;
     start=physical;
-    if(surface && !strncmp(pending,"mutual",6) && !pending[6+strspn(pending+6," ")]) {
-        mutual_data_block();
-        return true;
+    if(surface) {
+        const char *key=pending;
+        bool abbrev=!strncmp(key,"abbrev ",7);
+        if(abbrev) key+=7+strspn(key+7," ");
+        if(!strncmp(key,"mutual",6) && !key[6+strspn(key+6," ")]) {
+            strcpy(buf,pending);
+            if(!read_source() || pending[0]!=' ') parse_error("empty mutual block");
+            const char *member=pending+strspn(pending," ");
+            if(!abbrev && (!strncmp(member,"data ",5) || !strncmp(member,"pub data ",9)))
+                mutual_data_block();
+            else {
+                line=start;
+                pos=buf;
+                next();
+            }
+            return true;
+        }
     }
     strcpy(buf,pending);
     size_t lead=strspn(buf," ");

@@ -61,6 +61,7 @@ static bool surface_infix_lhs,matrix_active;
 static Name matrix_function;
 static Id matrix_call(unsigned env,unsigned d);
 static Id matrix_refinement(unsigned slot,unsigned env);
+static Id block_call(const char *key,unsigned env,unsigned d);
 static Id matrix_infix(Id a,Id b,unsigned env);
 /* Only the written signature is needed while parsing its clauses.
    Keep binder visibility outside the kernel's term representation. */
@@ -990,8 +991,11 @@ static Id simple(unsigned env,unsigned d) {
             --skip;
         }
     }
-    if(matrix_active && !skip && !strcmp(s,matrix_function))
-        return matrix_call(env,d);
+    if(matrix_active && !skip) {
+        Id call=block_call(s,env,d);
+        if(call) return call;
+        if(!strcmp(s,matrix_function)) return matrix_call(env,d);
+    }
     if(recursive_slots && !skip && !strcmp(s,recursive_name))
         return recursive_case_call(env,d);
     {
@@ -2139,6 +2143,7 @@ static Id expr(unsigned env,unsigned d) {
 #include "declarations.h"
 #include "normal.h"
 #include "surface.h"
+#include "block.h"
 static void init_prim(void) {
     prim_label_0=intern_label("0");
     prim_label_1=intern_label("1");
@@ -2252,6 +2257,11 @@ int main(int argc,char **argv) {
         if(take("data")) { more=datatype(); continue; }
         if(take("record")) { more=record_decl(); continue; }
         bool transparent=surface && take("abbrev");
+        if(surface && take("mutual")) {
+            function_block(transparent);
+            more=read_line();
+            continue;
+        }
         if(surface && (is("unfolding") || is("unfoldable") || is("instance")))
             fail("unsupported surface declaration");
         if(!surface && take("symbol")) {
