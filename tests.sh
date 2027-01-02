@@ -498,6 +498,23 @@ implicit_data() {
 implicit_data 'abbrev same : Eq {N} z z' 'same = rf' | ./cedar --surface
 if implicit_data 'abbrev wrong : Eq {N} z (s z)' 'wrong = rf' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if implicit_data | ./cedar 2>/dev/null; then exit 1; fi
+surface_points() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'data V (A : Type 0) : N → Type 0 where' '  nil : V A z' \
+        '  cons : {n : N} → A → V A n → V A (s n)' \
+        'abbrev one : V N (s z)' 'one = cons {n = z} z nil' \
+        'abbrev two : V N (s (s z))' 'two = cons z one' \
+        'abbrev copy : V N (s z)' 'copy = cons z nil' \
+        'abbrev keep : {A : Type 0} → A → A' 'keep x = x' \
+        'abbrev apply : (N → N) → N' 'apply f = f z' \
+        'abbrev result : N' 'result = keep {A = N} (apply s)' "$@"
+}
+[[ $(surface_points | ./cedar --surface --nf result) == 's z' ]]
+[[ $(surface_points | ./cedar --surface --nf copy) == 'cons {n = z} z nil' ]]
+[[ $(surface_points | ./cedar --surface --nf two) == 'cons {n = s z} z (cons {n = z} z nil)' ]]
+if surface_points 'bad : V N (s z)' 'bad = cons {other = z} z nil' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if surface_points 'bad : V N (s z)' 'bad = cons {n = s z} z nil' | ./cedar --surface 2>/dev/null; then exit 1; fi
+if surface_points 'bad : V N (s z)' 'bad = cons z one' | ./cedar --surface 2>/dev/null; then exit 1; fi
 polymorphic_paths() {
     printf '%s\n' 'data Bit : Type 0 where' '  on off : Bit' \
         'infix 4 ◌≡◌' 'abbrev ◌≡◌ {l} : {A : Type l} → A → A → Type l' \

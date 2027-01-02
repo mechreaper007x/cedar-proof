@@ -340,13 +340,31 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         while(env>base_env) { --env; ctx[env]=saved_ctx[env-base_env]; }
         if(precedence) putchar(')');
         return;
-    case APP:
+    case APP: {
+        unsigned field=0;
+        Id fn=e.a;
+        if(surface) {
+            while(t[fn].k==APP && field<MEMBER_LIMIT) { ++field; fn=t[fn].a; }
+            if(t[fn].k==LAPPLY) fn=t[fn].a;
+        }
+        bool hidden=surface && t[fn].k==CTOR && !data[t[fn].b].ndim &&
+                    field<data[t[fn].b].fields && data[t[fn].b].hidden[field];
         if(precedence>1) putchar('(');
         render(e.a,env,1,d+1);
         putchar(' ');
-        render(e.b,env,2,d+1);
+        if(hidden) {
+            unsigned hint=t[binder_at(t[fn].a,field)].hint;
+            putchar('{');
+            if(hint && hint<=label_count) {
+                fprint_name(labels[hint-1]);
+                fputs(" = ",stdout);
+            }
+            render(e.b,env,0,d+1);
+            putchar('}');
+        } else render(e.b,env,2,d+1);
         if(precedence>1) putchar(')');
         return;
+    }
     case PROJ:
         render(e.a,env,2,d+1);
         printf(".%s",labels[e.b]);

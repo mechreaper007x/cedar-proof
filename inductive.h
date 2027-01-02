@@ -24,6 +24,8 @@ typedef struct {
     unsigned sort_pos;
     unsigned ndim;
     Id boundary;
+    /* Visibility affects surface parsing and readback only. */
+    bool hidden[MEMBER_LIMIT];
 } Data;
 static Data data[DEFINITIONS];
 typedef struct {

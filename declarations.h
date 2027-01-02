@@ -580,7 +580,11 @@ static bool datatype(void) {
         s->sort_pos=si;
         Id kind=node(U,slevel[si],0);
         for(unsigned k=snindex[si];k;k--) kind=pi(sindextype[si][k-1],kind);
-        for(unsigned j=nparam;j;j--) kind=pi(paramtype[j-1],kind);
+        for(unsigned j=nparam;j;j--) {
+            kind=pi(paramtype[j-1],kind);
+            if(surface && param_local[j-1][0])
+                t[kind].hint=(uint16_t)(intern_label(param_local[j-1])+1);
+        }
         g->sorts[si]=count;
         globals[count]=node(SORT,kind,count);
         ++count;
@@ -625,7 +629,10 @@ static bool datatype(void) {
         c->nlevel=0; c->sortlevel=0; c->group_id=gid; c->sort_pos=0;
         c->ndim=0; c->boundary=0;
         CofCtx ctor_saved_cof=cur_cof;
+        implicit_count=0;
+        reading_signature=surface;
         Id type=declaration_expr(nparam);
+        reading_signature=false;
         const char *owner=signature_owner(type,g);
         checking=owner;
         check_result_scope(type,g,nparam);
@@ -636,6 +643,7 @@ static bool datatype(void) {
             Id field=t[result].a;
             unsigned f=c->fields;
             if(f==MEMBER_LIMIT) fail("field limit");
+            c->hidden[f]=surface && implicit_pi(result);
             if(t[head(field,0)].k==INTERVAL) {
                 seen_dim=true;
                 ++c->ndim;

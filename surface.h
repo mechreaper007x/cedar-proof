@@ -309,6 +309,7 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
    each implicit parameter occurs directly in its result spine.
    Repeated positions are checked by conversion in the final judgment. */
 static Id specialize_result(Id body,Id expected,unsigned env) {
+    body=specialize_point(body,expected,env);
     Term f=t[body];
     /* Path constructors carry uniform parameters in the kernel spine.
        Recover only a completely omitted prefix from the declared sort. */

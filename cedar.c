@@ -1492,6 +1492,7 @@ static Id callback_domain_call(Id fn,Id *value,unsigned env) {
     *value=cb;
     return app(infer_call_level(fn,input,env),input);
 }
+#include "points.h"
 static Id spine(unsigned env,unsigned d) {
     const char *start=surface && identifier() ? pos-strlen(tok) : NULL;
     bool paren=is("(");
@@ -1512,6 +1513,8 @@ static Id spine(unsigned env,unsigned d) {
         ? &data[t[root].b] : NULL;
     x=insert_uniform(x,sort,&args,env);
     Term named=t[root];
+    bool point=surface && !paren && named.k==CTOR && !data[named.b].ndim;
+    uint8_t slots[MEMBER_LIMIT];
     Id signature=surface && !paren &&
         (named.k==GLOBAL || named.k==PARAM || named.k==SEALED) &&
         !implicit_prefix[named.b] && !middle_implicit[named.b] ? named.a : 0;
@@ -1563,13 +1566,30 @@ static Id spine(unsigned env,unsigned d) {
                 continue;
             }
         }
+        if(point && args>=MEMBER_LIMIT) parse_error("constructor arity");
+        unsigned field=point && args ? slots[args-1]+1u : 0;
+        if(point && !written_implicit)
+            slots[args]=(uint8_t)point_field(root,field,false,NULL);
         if(is("[")) arg=v_arg(env,d+1);
         else if(surface && is("{")) {
             next();
+            Name key;
+            bool assigned=argument_name(key);
+            if(point) slots[args]=(uint8_t)point_field(root,field,true,assigned ? key : NULL);
+            else if(assigned) {
+                bool hidden=(sort && args<sort->nparam && groups[sort->group_id-1].implicit_param[args]) ||
+                    ((f.k==GLOBAL || f.k==PARAM || f.k==SEALED) &&
+                     (args<implicit_prefix[f.b] || (args && args==middle_implicit[f.b])));
+                if(!hidden || !binder_named(f.a,args,key)) fail("implicit argument name mismatch");
+            }
             arg=expr(env,d+1);
             need("}");
         } else arg=atom(env,d+1);
-        if(t[arg].k==CTOR && !data[t[arg].b].ndim && data[t[arg].b].fields) fail("constructor arity");
+        if(t[arg].k==CTOR && !data[t[arg].b].ndim && data[t[arg].b].fields) {
+            if(!surface) fail("constructor arity");
+            Id ty=operand_type(x,env);
+            arg=specialize_point(arg,ty && t[ty].k==PI ? t[ty].a : 0,env);
+        }
         if(surface && !args && !paren &&
            (t[root].k==GLOBAL || t[root].k==PARAM || t[root].k==SEALED)) {
             unsigned index=t[root].b;
@@ -1618,7 +1638,10 @@ static Id spine(unsigned env,unsigned d) {
     }
     if(!paren && t[root].k==CTOR && !data[t[root].b].ndim) {
         Data *rc=&data[t[root].b];
-        if(args!=rc->fields) parse_error("constructor arity");
+        if(args!=rc->fields) {
+            if(!point) parse_error("constructor arity");
+            x=finish_point(x,slots,args,env,0);
+        }
     }
     while(take("@")) {
         Id coords=0;
