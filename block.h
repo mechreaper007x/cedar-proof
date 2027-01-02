@@ -7,7 +7,7 @@ typedef struct {
     Name name;
     Id type,sort,label,body;
     unsigned first,end,subject,arity,ngen,gen[MATRIX_ARGS];
-    unsigned fixed[MATRIX_ARGS],prefix,middle;
+    unsigned fixed[MATRIX_ARGS],index[MATRIX_ARGS],prefix,middle;
     uint64_t implicit_mask;
     bool leading;
 } BlockMember;
@@ -68,18 +68,39 @@ static MutualGroup *member_subject(BlockMember *m,MutualGroup *group) {
         if(t[root].k!=SORT || chain) continue;
         Data *s=&data[t[root].b];
         MutualGroup *g=pattern_group(root);
-        if(!g || (group && group!=g) || s->nindex || s->nlevel || arity!=s->nparam)
+        if(!g || (group && group!=g) || s->nlevel || arity!=s->nparam+s->nindex)
             continue;
+        bool bad=false;
+        for(unsigned k=0;k<arity;k++) {
+            if(t[args[k]].k!=VAR || t[args[k]].a>=j) {
+                if(k<s->nparam) fail("expected variable data parameter");
+                bad=true;
+                break;
+            }
+            unsigned pos=j-1-t[args[k]].a;
+            if(m->fixed[pos] || m->index[pos]) {
+                if(k<s->nparam) fail("repeated data parameter");
+                bad=true;
+                break;
+            }
+            if(k<s->nparam) m->fixed[pos]=k+1;
+            else {
+                Id db=t[args[k]].a;
+                for(unsigned p=0;p<s->nparam;p++)
+                    if(scan_vars_set(args[p],0,&db,1,0)) { bad=true; break; }
+                if(bad) break;
+                m->index[pos]=k-s->nparam+1;
+            }
+        }
+        if(bad) {
+            memset(m->fixed,0,sizeof m->fixed);
+            memset(m->index,0,sizeof m->index);
+            continue;
+        }
         m->subject=j;
         m->sort=root;
-        for(unsigned k=0;k<arity;k++) {
-            if(t[args[k]].k!=VAR || t[args[k]].a>=j) fail("expected variable data parameter");
-            unsigned pos=j-1-t[args[k]].a;
-            if(m->fixed[pos]) fail("repeated data parameter");
-            m->fixed[pos]=k+1;
-        }
         for(unsigned k=0;k<columns;k++)
-            if(k!=j && !m->fixed[k]) m->gen[m->ngen++]=k;
+            if(k!=j && !m->fixed[k] && !m->index[k]) m->gen[m->ngen++]=k;
         return g;
     }
     reject_as("NotStructural","no shared recursion argument");
@@ -98,18 +119,24 @@ static MatchState *enter_member(BlockMember *m) {
     memset(st,0,sizeof *st);
     st->nc=columns;
     for(unsigned i=m->first;i<m->end;i++) st->rows[st->nr++]=i;
-    for(unsigned j=0;j<columns;j++) if(m->fixed[j]) {
-        st->col[j].slot=m->fixed[j]-1;
-        st->col[j].fixed=true;
+    unsigned np=data[t[m->sort].b].nparam;
+    for(unsigned j=0;j<columns;j++) {
+        if(m->fixed[j]) {
+            st->col[j].slot=m->fixed[j]-1;
+            st->col[j].fixed=true;
+        } else if(m->index[j]) {
+            st->col[j].slot=np+m->index[j]-1;
+            st->col[j].fixed=true;
+        }
     }
     return st;
 }
 
-static Id member_component(BlockMember *m,unsigned np) {
+static Id member_component(BlockMember *m,unsigned np,unsigned ni) {
     MatchState *st=enter_member(m);
-    st->col[m->subject].slot=np;
+    st->col[m->subject].slot=np+ni;
     Id domains[MATRIX_ARGS];
-    unsigned env=np+1;
+    unsigned env=np+ni+1;
     for(unsigned i=0;i<m->ngen;i++) {
         unsigned k=m->gen[i];
         domains[i]=matrix_instance(st,matrix_domain[k],k,env,NULL);
@@ -161,7 +188,7 @@ static Id block_call(const char *key,unsigned env,unsigned d) {
         if(m->fixed[j]) {
             if(args[j] && !same_pattern_term(args[j],var(env-m->fixed[j]),0))
                 reject_as("NotStructural","shared parameter changed");
-        } else if(!args[j]) reject_as("Unsolved","missing mutual argument");
+        } else if(!m->index[j] && !args[j]) reject_as("Unsolved","missing mutual argument");
     }
     for(unsigned i=0;i<leaf->nh;i++) {
         MatchHyp *h=&leaf->ih[i];
@@ -183,6 +210,24 @@ static Id block_call(const char *key,unsigned env,unsigned d) {
             while(t[ty].k==PI) ty=t[ty].b;
             while(t[ty].k==APP) ty=t[ty].a;
             if(ty!=m->sort) continue;
+            Id indices[2*FIELDS],croot;
+            unsigned nindices=0,np_m=data[t[m->sort].b].nparam;
+            bool idx_ok=true;
+            for(unsigned j=0;j<m->arity;j++) {
+                if(!m->index[j] || !args[j]) continue;
+                if(!nindices) {
+                    unsigned slot=leaf->col[h->child].slot;
+                    Id child_ty=walk(surface_domain[slot],0,false,env-slot,0);
+                    for(unsigned p=0;p<width;p++) child_ty=instantiate(t[child_ty].b,inputs[p]);
+                    nindices=appl_args(child_ty,indices,2*FIELDS,&croot,NULL);
+                }
+                unsigned ip=np_m+m->index[j]-1;
+                if(ip>=nindices || !same_pattern_term(indices[ip],args[j],0)) {
+                    idx_ok=false;
+                    break;
+                }
+            }
+            if(!idx_ok) continue;
             Id ih=var(env-1-h->slot);
             if(!k) for(unsigned j=0;j<width;j++) ih=app(ih,inputs[j]);
             if(h->plan->size>1) ih=node(PROJ,ih,h->plan->label[k]);
@@ -208,14 +253,22 @@ static Id block_eliminator(Id sort,unsigned level,Id *motives,MutualGroup *g,Id 
 }
 
 static Id member_body(BlockMember *m,Id elim,MemoPlan *plan) {
-    unsigned np=data[t[m->sort].b].nparam;
+    Data *s=&data[t[m->sort].b];
+    unsigned np=s->nparam,ni=s->nindex;
     for(unsigned k=0;k<np;k++) {
         unsigned pos=0;
         while(pos<m->arity && m->fixed[pos]!=k+1) ++pos;
         if(pos==m->arity) fail("missing shared parameter");
         elim=walk(elim,np-1-k,true,var(m->arity-1-pos),0);
     }
-    Id body=app(elim,var(m->arity-1-m->subject));
+    Id body=elim;
+    for(unsigned k=0;k<ni;k++) {
+        unsigned pos=0;
+        while(pos<m->arity && m->index[pos]!=k+1) ++pos;
+        if(pos==m->arity) fail("missing index argument");
+        body=app(body,var(m->arity-1-pos));
+    }
+    body=app(body,var(m->arity-1-m->subject));
     if(plan->size>1) body=node(PROJ,body,plan->label[0]);
     body=node(PROJ,body,m->label);
     for(unsigned i=0;i<m->ngen;i++) body=app(body,var(m->arity-1-m->gen[i]));
@@ -233,27 +286,32 @@ static void compile_block(MutualGroup *g) {
     Id motives[MAX_GROUP_SORTS],elims[MAX_GROUP_SORTS],ty=0;
     unsigned member_level[BLOCK_MEMBERS]={0};
     for(unsigned sp=0;sp<g->nsorts;sp++) {
+        Data *sd=&data[g->sorts[sp]];
+        unsigned ni=sd->nindex;
         Id sort=globals[g->sorts[sp]],row=node(ROW,0,0);
-        if(data[g->sorts[sp]].nindex || data[g->sorts[sp]].nlevel)
-            fail("unsupported mutual family");
+        if(sd->nlevel) fail("unsupported mutual family");
+        if(np+ni+1>=DEPTH) fail("mutual parameter limit");
+        for(unsigned k=0;k<ni;k++) surface_domain[np+k]=sd->indextype[k];
         Id subject=sort;
-        for(unsigned j=0;j<np;j++) subject=app(subject,var(np-1-j));
-        surface_domain[np]=subject;
+        for(unsigned j=0;j<np;j++) subject=app(subject,var(np+ni-1-j));
+        for(unsigned k=0;k<ni;k++) subject=app(subject,var(ni-1-k));
+        surface_domain[np+ni]=subject;
         unsigned before=0;
         for(unsigned i=0;i<member_count;i++) if(members[i].sort==sort) ++before;
         for(unsigned i=member_count;i;i--) {
             BlockMember *m=&members[i-1];
             if(m->sort!=sort) continue;
-            Id component=member_component(m,np);
-            member_level[i-1]=goal_universe(component,np+1);
+            Id component=member_component(m,np,ni);
+            member_level[i-1]=goal_universe(component,np+ni+1);
             Id db=0;
             if(plan->size>1 && scan_vars_set(component,0,&db,1,0)) plan->size=1;
             component=walk(component,0,false,--before,0);
             row=node(ROW,node(FIELD,component,m->label),row);
         }
         Id bundle=memo_type(plan,row);
-        motives[sp]=node(LAM,0,bundle);
-        surface_domain[np]=0;
+        for(unsigned k=0;k<=ni;k++) bundle=node(LAM,0,bundle);
+        motives[sp]=bundle;
+        for(unsigned k=0;k<=ni;k++) surface_domain[np+k]=0;
     }
     /* One recursion serves the whole mutual block, so every member's
        result type must inhabit the same universe (matches §11.9.3, 2). */
@@ -266,7 +324,8 @@ static void compile_block(MutualGroup *g) {
     }
     for(unsigned sp=0;sp<g->nsorts;sp++)
         elims[sp]=block_eliminator(globals[g->sorts[sp]],level,motives,g,&ty);
-    unsigned moving[MATRIX_ARGS]={0};
+    Id p_args[FIELDS];
+    for(unsigned k=0;k<np;k++) p_args[k]=var(np-1-k);
     for(unsigned ci=0;ci<g->nctors;ci++) {
         unsigned ctor=g->ctors[ci];
         if(t[ty].k!=PI) fail("missing mutual branch type");
@@ -276,9 +335,12 @@ static void compile_block(MutualGroup *g) {
         for(unsigned j=member_count;j;j--) {
             BlockMember *m=&members[j-1];
             if(m->sort!=data[ctor].owner) continue;
+            unsigned moving[MATRIX_ARGS]={0};
+            for(unsigned k=0;k<m->arity;k++)
+                if(m->index[k]) moving[k]=np+m->index[k];
             enter_member(m);
             Id body=matrix_method(0,np,m->subject,ctor,t[ty].a,m->gen,m->ngen,
-                                  plan,NULL,NULL,moving,&bindings);
+                                  plan,p_args,NULL,moving,&bindings);
             rec=node(REC,node(FIELD,body,m->label),rec);
             method=true;
         }

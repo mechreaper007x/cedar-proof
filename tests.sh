@@ -247,7 +247,14 @@ higher_universes() {
         'swap_line z = λ i j. z' \
         'swap_line (s n) = λ i j. s (swap_line n j i)' \
         'abbrev elim_line : (A : Type 0) → A → N → (i : 𝕀) → A' \
-        'elim_line A a n = elim n [ z ↦ λ i. a | s (k → h) ↦ λ i. h i ]' "$@"
+        'elim_line A a n = elim n [ z ↦ λ i. a | s (k → h) ↦ λ i. h i ]' \
+        'mutual' '  data Even : N → Type 0 where' '    ez : Even z' \
+        '    es : {n : N} → Odd n → Even (s n)' \
+        '  data Odd : N → Type 0 where' '    os : {n : N} → Even n → Odd (s n)' \
+        'abbrev mutual' '  depthE : {n : N} → Even n → N' '  depthE ez = z' \
+        '  depthE (es o) = s (depthO o)' '  depthO : {n : N} → Odd n → N' \
+        '  depthO (os e) = s (depthE e)' \
+        'abbrev d2 : N' 'd2 = depthE (es (os ez))' "$@"
 }
 nested_scrutinee() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
