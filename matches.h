@@ -164,12 +164,13 @@ static Id surface_rhs(unsigned env,Id goal,unsigned d) {
         if(!sort) fail_at("CannotInfer",__func__,line,checking,"cannot infer scrutinee");
     }
     sort=head(sort,0);
-    Id root,chain,params[2*FIELDS];
+    Id root,chain,params[2*FIELDS]={0};
     unsigned arity=appl_args(sort,params,2*FIELDS,&root,&chain);
     MutualGroup *g=pattern_group(sort);
     if(!g) fail("expected data scrutinee");
     Data *s=&data[t[root].b];
-    if(arity!=s->nparam+s->nindex) fail("scrutinee arity");
+    unsigned uniform=s->nparam;
+    if(uniform>arity || arity-uniform!=s->nindex) fail("scrutinee arity");
     unsigned level=goal_universe(goal,env);
     unsigned levels[FIELDS],nl=chain ? collect_levels(chain,levels,FIELDS) : 0;
     if(nl!=s->nlevel) fail("scrutinee level arity");
@@ -204,7 +205,7 @@ static Id surface_rhs(unsigned env,Id goal,unsigned d) {
     Id result=eliminator(root,level);
     if(nl) result=node(ELIM,subst_levels(t[result].a,s->levelatom,levels,nl,0),t[result].b);
     Id ty=t[result].a;
-    for(unsigned j=0;j<s->nparam;j++) {
+    for(unsigned j=0;j<uniform;j++) {
         result=app(result,params[j]);
         ty=instantiate(t[ty].b,params[j]);
     }
@@ -240,7 +241,7 @@ static Id surface_rhs(unsigned env,Id goal,unsigned d) {
     }
     pos=end;
     next();
-    for(unsigned j=s->nparam;j<arity;j++) result=app(result,params[j]);
+    for(unsigned j=uniform;j<arity;j++) result=app(result,params[j]);
     result=app(result,subject);
     while(env>outer) {
         surface_domain[--env]=0;

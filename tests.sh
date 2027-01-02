@@ -28,6 +28,8 @@ surface_tuple() {
         'abbrev test : Bit' 'test = let p = dup dep.2.0 in p.1' "$@"
 }
 [[ $(surface_tuple | ./cedar --surface --nf test) == off ]]
+[[ $(surface_tuple | ./cedar --surface --nf dep) == '(on, refl, (off, on))' ]]
+[[ $(surface_tuple 'record Wrap : Type 0 where' '  0 : Bit' 'abbrev w : Wrap' 'w = record { 0 = on }' | ./cedar --surface --nf w) == 'record {0 = on}' ]]
 if surface_tuple 'bad : (x : Bit) × Id Bit x off' 'bad = (on, refl)' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if surface_tuple 'bad : Bit × Bit' 'bad = (on, off, on)' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if surface_tuple 'bad : Bit' 'bad = let p = dup Bit in on' | ./cedar --surface 2>/dev/null; then exit 1; fi

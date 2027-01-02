@@ -900,7 +900,8 @@ static bool record_decl(void) {
         if(surface) (void)take("pub");
         if(s->fields==MEMBER_LIMIT) fail("field limit");
         Name field;
-        name(field);
+        if(surface && isdigit((unsigned char)*tok)) field_name(field);
+        else name(field);
         unsigned env=s->nparam+s->fields;
         for(unsigned j=0;j<env;j++)
             if(!strcmp(local[j],field)) fail("duplicate record name");

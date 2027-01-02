@@ -136,6 +136,17 @@ static Id cof_dim_rep(Id x,unsigned env) {
     }
     return x;
 }
+/* In surface syntax only records with two or more consecutive
+   numeric labels can use a tuple. Preserve names on all other rows. */
+static bool numeric_tuple(Id id) {
+    unsigned n=0;
+    for(Id r=id;t[r].a;r=t[r].b) {
+        char label_text[16];
+        snprintf(label_text,sizeof label_text,"%u",n++);
+        if(strcmp(labels[t[t[r].a].b],label_text)) return false;
+    }
+    return n>=2;
+}
 static void render(Id id,unsigned env,unsigned precedence,unsigned d);
 static void render_v_face(Id axis,Id term,unsigned env,unsigned d) {
     unsigned coord;
@@ -734,16 +745,18 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         if(precedence>1) putchar(')');
         return;
     }
-    case REC:
-        fputs("record {",stdout);
+    case REC: {
+        bool tuple=surface && numeric_tuple(id);
+        fputs(tuple ? "(" : "record {",stdout);
         for(Id r=id;t[r].a;r=t[r].b) {
             Term field=t[t[r].a];
-            if(r!=id) fputs("; ",stdout);
-            printf("%s = ",labels[field.b]);
+            if(r!=id) fputs(tuple ? ", " : "; ",stdout);
+            if(!tuple) printf("%s = ",labels[field.b]);
             render(field.a,env,0,d+1);
         }
-        putchar('}');
+        putchar(tuple ? ')' : '}');
         return;
+    }
     default: fail("unsupported normal form");
     }
 }
