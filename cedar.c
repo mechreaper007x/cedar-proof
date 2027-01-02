@@ -1564,6 +1564,20 @@ static Id infix_function(const SurfaceFixity *fixity) {
 static Id operand_type(Id x,unsigned env) {
     Term e=t[x];
     if(e.k==U) return node(U,level_shift(e.a,1),0);
+    if(e.k==ASC) return e.a;
+    if(e.k==AT && t[e.b].k!=ENDS) {
+        Id ty=operand_type(e.a,env);
+        if(!ty) return 0;
+        Term path=t[head(ty,0)];
+        return path.k==PATH ? instantiate(path.a,e.b) : 0;
+    }
+    if(e.k==LET && t[e.a].k==ASC && env<DEPTH) {
+        Id saved=surface_domain[env];
+        surface_domain[env]=t[e.a].a;
+        Id ty=operand_type(e.b,env+1);
+        surface_domain[env]=saved;
+        return ty ? instantiate(ty,e.a) : 0;
+    }
     if(e.k==APP) {
         Id args[FIELDS],base,levels_arg;
         unsigned n=appl_args(x,args,FIELDS,&base,&levels_arg);
@@ -1706,7 +1720,10 @@ static Id expr(unsigned env,unsigned d) {
         Id value=expr(env,d+1);
         need("in");
         strcpy(local[env],binder);
+        Id saved=surface_domain[env];
+        surface_domain[env]=type;
         Id body=expr(env+1,d+1);
+        surface_domain[env]=saved;
         return node(LET,node(ASC,type,value),body);
     }
     if(take("λ")) {

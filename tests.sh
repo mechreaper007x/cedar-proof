@@ -284,6 +284,19 @@ partial_callback 0 | ./cedar --surface
 rc=0
 msg=$(partial_callback 1 | ./cedar --surface 2>&1) || rc=$?
 [[ $rc == 1 && $msg == *'cofibration not entailed'* ]]
+./cedar --surface <<'ANTT'
+data Bit : Type 0 where
+  on off : Bit
+abbrev keep : {A : Type 0} → A → A
+keep a = a
+abbrev use : {A B : Type 0} → (A → B) → A → B
+use f x = f x
+abbrev at : (p : Path Bit on off) → Bit
+at p = keep (p 0)
+abbrev test : Bit
+test = use (λ x. let y : Bit = x in keep y) on
+ANTT
+surface_reject 'data Bit : Type 0 where' '  on : Bit' 'abbrev keep : {A : Type 0} → A → A' 'keep a = a' 'abbrev bad : Bit' 'bad = let y : Bit = Type 0 in keep y'
 two_types() {
     printf '%s\n' 'data Bit : Type 0 where' '  on off : Bit' \
         'data Unit : Type 0 where' '  unit : Unit' \
