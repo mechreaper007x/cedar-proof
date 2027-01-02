@@ -448,9 +448,9 @@ static Id surface_clause(Id expected) {
     need("=");
     for(unsigned j=0;j<n;j++) surface_domain[j]=domains[j];
     Id body=(where_indent() || ends_where(strlen(buf))) ? where_body(n,expected) : expr(n,0);
-    for(unsigned j=0;j<n;j++) surface_domain[j]=0;
     if(tok[0]) fail("extra body input");
     body=specialize_result(body,expected,n);
+    for(unsigned j=0;j<n;j++) surface_domain[j]=0;
     body=extension_lambda(body,expected,0);
     while(n) {
         --n;
