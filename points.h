@@ -225,6 +225,20 @@ static void rigid_match(Id formal,Id actual,unsigned base,unsigned nvars,
     }
 }
 
+/* A 1-dimensional path constructor stores its boundary outside its
+   function type. Expose it as a 1D cube for implicit matching, and
+   eta-expand it only where a Path type is expected. */
+static Id path_ctor_cube(Id term) {
+    if(t[term].k!=CTOR) return 0;
+    Data *c=&data[t[term].b];
+    Data *owner=&data[t[c->owner].b];
+    if(owner->nlevel || owner->nparam || c->ndim!=1 || c->fields!=1 || !c->boundary) return 0;
+    return node(CUBE,0,node(ENDS,c->result,c->boundary));
+}
+static Id eta_path_ctor(Id term,Id expected) {
+    if(!expected || !path_ctor_cube(term)) return term;
+    return t[head(expected,0)].k==PATH ? node(PLAM,0,app(term,var(0))) : term;
+}
 /* Solve a block of `n` consecutive implicit binders from up to two
    explicit operand types (plus any declared universe parameters when
    `fn == root`). Returns 0 if any hidden argument remains unsolved. */

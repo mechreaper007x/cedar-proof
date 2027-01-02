@@ -2023,9 +2023,19 @@ static Id operator_application(Id fn,Id left,Id right,unsigned env) {
         if(!type) fail("cannot infer operator domain");
         fn=app(infer_call_level(fn,type,env),type);
     } else if(surface && (f.k==GLOBAL || f.k==SEALED || f.k==PARAM) && implicit_prefix[f.b]) {
-        Id solved=solve_hidden_block(fn,fn,f.a,implicit_prefix[f.b],
-                                     operand_type(left,env),operand_type(right,env),env);
+        Id lty=path_ctor_cube(left),rty=path_ctor_cube(right);
+        if(!lty) lty=operand_type(left,env);
+        if(!rty) rty=operand_type(right,env);
+        Id solved=solve_hidden_block(fn,fn,f.a,implicit_prefix[f.b],lty,rty,env);
         if(solved) fn=solved;
+    }
+    if(surface && (path_ctor_cube(left) || path_ctor_cube(right))) {
+        Id fty=operand_type(fn,env);
+        if(fty && t[fty].k==PI) {
+            left=eta_path_ctor(left,t[fty].a);
+            fty=instantiate(t[fty].b,left);
+            if(t[fty].k==PI) right=eta_path_ctor(right,t[fty].a);
+        }
     }
     return app(app(fn,left),right);
 }
