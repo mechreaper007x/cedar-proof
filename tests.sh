@@ -108,6 +108,19 @@ nested_matrix() {
 if nested_matrix 'both (s m) (s n)' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if nested_matrix 'both m n' 'bad : N → N' 'bad z = z' 'bad (s z) = z' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if nested_matrix 'both m n' 'bad : N → N' 'bad (s z) = z' 'bad _ = z' 'bad z = z' | ./cedar --surface 2>/dev/null; then exit 1; fi
+varying_prefix() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'data L : Type 0 where' '  nil : L' '  cons : N → L → L' \
+        'abbrev bump : L → N → N' 'bump nil a = a' 'bump (cons x xs) z = x' \
+        "bump (cons x xs) (s n) = bump (cons (s x) nil) $1" \
+        'abbrev two : N' 'two = s (s z)' \
+        'abbrev bumped : N' 'bumped = bump (cons z nil) two' \
+        'abbrev skipped : N' 'skipped = bump nil two'
+}
+for form in bumped skipped; do
+    [[ $(varying_prefix n | ./cedar --surface --nf "$form") == 's (s z)' ]]
+done
+if varying_prefix '(s n)' | ./cedar --surface 2>/dev/null; then exit 1; fi
 below_cases() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'abbrev third : N → N' 'third z = z' 'third (s z) = z' 'third (s (s z)) = z' \
@@ -607,6 +620,17 @@ if indexed_splits 'k : (x : N) → Id N x x → N' 'k x refl = x' | ./cedar --su
 if indexed_splits 'bad : (n : N) → V N n → N' 'bad n nil = z' 'bad n (cons {m} a xs) = bad n xs' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if indexed_splits 'bad : (n : N) → V N n → N' 'bad n nil = z' 'bad n (cons {m} a xs) = bad z xs' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if indexed_splits 'bad : Id N measured z' 'bad = refl' | ./cedar --surface 2>/dev/null; then exit 1; fi
+# A constructor result indexed by a field accepts a hypothesis at
+# that same index, even if the scrutinee is indexed by a constructor.
+fixed_indices() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'data E : N → Type 0 where' '  base : {n : N} → E n' \
+        '  loop : {n : N} → E n → E n' '  bind : {n : N} → E (s n) → E n' \
+        'f : (k : N) → E (s k) → N' \
+        "f k e = elim e [ base ↦ z | loop (x → ih) ↦ ih | bind $1 ↦ z ]"
+}
+fixed_indices x | ./cedar --surface
+if fixed_indices '(x → ih)' | ./cedar --surface 2>/dev/null; then exit 1; fi
 nonempty_vectors() {
     surface_points 'abbrev first : (n : N) → V N (s n) → N' \
         'first n (cons x xs) = x' \

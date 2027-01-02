@@ -284,7 +284,61 @@ static unsigned memo_descendant(const MatchState *st,const MatchHyp *h,unsigned 
     }
     return col;
 }
+/* Find a column whose recursive field is passed by every call.
+   This affects split order only. Hypothesis lookup at the leaf
+   still compares every kept argument and checks structural descent. */
+static bool direct_child(unsigned p,const char *key) {
+    if(!mp[p].ctor) return false;
+    unsigned ref=ctor_named(mp[p].name);
+    if(!ref) return false;
+    Data *c=&data[ref-1];
+    MutualGroup *g=&groups[c->group_id-1];
+    unsigned child=mp[p].child;
+    for(unsigned j=0;j<c->fields && child;j++,child=mp[child].next)
+        if(!mp[child].ctor && strcmp(key,"_") && !strcmp(key,mp[child].name) &&
+           rec_field_group(c->domain[j],g,NULL,NULL)==1) return true;
+    return false;
+}
+static unsigned preferred_column;
+static unsigned recursion_column(void) {
+    if(columns<2 || matrix_operator>=0) return MATRIX_COLUMNS;
+    uint32_t possible=UINT32_MAX;
+    bool call=false;
+    for(unsigned i=0;i<num_rows;i++) {
+        strcpy(buf,bodies+mr[i].offset);
+        pos=buf;
+        next();
+        while(tok[0]) {
+            if(!is(matrix_function)) { next(); continue; }
+            call=true;
+            char *saved=pos;
+            next();
+            for(unsigned j=0;j<columns;j++) {
+                uint32_t bit=UINT32_C(1)<<j;
+                if(!(possible&bit) || !direct_child(mr[i].patterns[j],tok))
+                    possible&=~bit;
+                if(take("(")) {
+                    unsigned depth=1;
+                    while(depth && tok[0]) {
+                        if(is("(")) ++depth;
+                        else if(is(")")) --depth;
+                        next();
+                    }
+                } else if(tok[0]) next();
+            }
+            pos=saved;
+            next();
+        }
+    }
+    if(call) for(unsigned i=0;i<columns;i++)
+        if(possible&(UINT32_C(1)<<i)) return i;
+    return MATRIX_COLUMNS;
+}
 static unsigned choose_column(const MatchState *st) {
+    /* An earlier variable pattern can be specialized into multiple
+       branches. This lets the actual decreasing argument be split
+       before a changing one, even when the former has a catch-all. */
+    if(st==branches && preferred_column<columns) return preferred_column;
     unsigned first=MATRIX_COLUMNS,exact=MATRIX_COLUMNS;
     for(unsigned col=0;col<st->nc;col++) {
         if(st->col[col].split) continue;
@@ -564,6 +618,7 @@ static Id matrix_clause(Id signature,unsigned base,const char *function,size_t i
     int first=matrix_line(buf),second=matrix_line(pending);
     if(first<0 || second<0 || (first<2 && second<2)) return 0;
     read_matrix();
+    preferred_column=recursion_column();
     MatchState *st=&branches[0];
     memset(st,0,sizeof *st);
     for(unsigned i=base;i<matrix_start+columns;i++) {

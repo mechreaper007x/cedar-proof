@@ -223,7 +223,10 @@ static Id surface_rhs(unsigned env,Id goal,unsigned d) {
         } while(!is("["));
         if(nm!=1 && nm!=g->nsorts) fail("wrong number of motives");
     } else {
-        if(s->nindex==1 && plain_index(params[uniform])) {
+        /* A family whose constructors all return fresh field indices
+           has no conflict to eliminate, even at an index such as s n.
+           Keep the constant motive and check the named hypotheses. */
+        if(s->nindex==1 && plain_index(params[uniform]) && !field_indices(g,s->sort_pos)) {
             fixed=true;
             if(lambda) {
                 Id db=0;
