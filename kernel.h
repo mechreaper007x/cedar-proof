@@ -312,7 +312,16 @@ static Id walk_term(Id x, unsigned c, bool sub, Id n, unsigned d) {
     }
     Id a=(e.k==LAM) ? e.a : walk_cached(e.a,c+(e.k==PATH),sub,n,d+1);
     Id b=walk_cached(e.b,c+(e.k==PI || e.k==LAM || e.k==LET || e.k==ROW),sub,n,d+1);
-    return a==e.a && b==e.b ? x : copy_hint(node(e.k,a,b),x);
+    if(a==e.a && b==e.b) return x;
+    Id result=copy_hint(node(e.k,a,b),x);
+    /* Rows are linked incrementally when parsed, so node() cannot
+       assume their tails are final. A row rebuilt by substitution
+       has a complete tail. Record closedness only when every field
+       is already closed, even without using the row's binders. */
+    if(e.k==ROW && a && b && t[a].k==FIELD && !t[a].bound &&
+       t[b].k==ROW && (!t[b].a || !t[b].bound))
+        t[result].bound=0;
+    return result;
 }
 static Id instantiate(Id body,Id arg) {
     return walk(body,0,true,arg,0);
@@ -1323,9 +1332,17 @@ static bool equal_type(Id a,Id b,unsigned env,unsigned d) {
         Id saved[DEPTH];
         CofCtx saved_cof=cur_cof;
         ok=true;
+        Id prev_a=0,prev_b=0;
         while(t[ra].a && t[rb].a) {
             Term fa=t[t[ra].a], fb=t[t[rb].a];
-            if(fa.b!=fb.b || e>=DEPTH || !equal_type(fa.a,fb.a,e,d+1)) { ok=false; break; }
+            /* Weakening by an ordinary record field preserves a
+               comparison of the same two closed subtrees. Labels
+               and the two row lengths still agree positionally. */
+            bool shared=prev_a && fa.a==prev_a && fb.a==prev_b &&
+                        !t[fa.a].bound && !t[fb.a].bound;
+            if(fa.b!=fb.b || e>=DEPTH || (!shared && !equal_type(fa.a,fb.a,e,d+1))) { ok=false; break; }
+            prev_a=fa.a;
+            prev_b=fb.a;
             saved[e-env]=ctx[e];
             (void)cof_push_env(e);
             ctx[e++]=fa.a;
@@ -2953,11 +2970,18 @@ static Id infer(Id x,unsigned env,unsigned d) {
     case ROW: {
         unsigned level=level_const(0);
         CofCtx saved_cof=cur_cof;
+        Id previous=0;
         for(Id r=x;t[r].a;r=t[r].b) {
             if(env>=DEPTH) fail("record depth");
             Id field=t[t[r].a].a;
-            unsigned k=universe(field,env,d+1);
-            level=level_join(level,k);
+            /* Repeating the very same closed field type adds no
+               universe constraint. Open fields must be rechecked
+               because the same index may refer to a new binder. */
+            if(!previous || field!=previous || t[field].bound) {
+                unsigned k=universe(field,env,d+1);
+                level=level_join(level,k);
+            }
+            previous=field;
             (void)cof_push_env(env);
             ctx[env++]=field;
         }

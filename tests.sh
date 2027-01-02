@@ -515,6 +515,33 @@ operator_patterns() {
 }
 [[ $(operator_patterns | ./cedar --surface --nf ns) == 's z ∷ s (s z) ∷ s z ∷ []' ]]
 [[ $(operator_patterns | ./cedar --surface --nf total) == 's z' ]]
+captured_patterns() {
+    operator_patterns
+    printf '%s\n' 'abbrev pick {l} : {A : Type l} → L A → L A' \
+        'pick [] = []' 'pick (x ∷ []) = []' 'pick (x ∷ y ∷ xs) = y ∷ pick xs' \
+        'abbrev picked : L N' 'picked = pick (z ∷ s z ∷ z ∷ [])' \
+        'abbrev outer : N → N → N' 'outer k n = go n' '  where' \
+        '    go : N → N' '    go z = k' '    go (s z) = k' \
+        '    go (s (s m)) = s (go m)' \
+        'abbrev from-outer : N' 'from-outer = outer (s z) (s (s z))'
+}
+[[ $(captured_patterns | ./cedar --surface --nf picked) == 's z ∷ []' ]]
+[[ $(captured_patterns | ./cedar --surface --nf from-outer) == 's (s z)' ]]
+# A chain of shared closed products has linear source size. A check
+# must still reject the wrong first argument of the final family.
+shared_products() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'abbrev dup : {T : Type 0} → T → T × T' 'dup a = (a , a)' \
+        'data Box (n : N) {T : Type 0} (v : T) : Type 0 where' '  mk : Box n v' \
+        'abbrev start : {T : Type 0} (v : T) → Box z v' 'start v = mk' 'f : N → N'
+    printf 'f v0 = '
+    for ((i=1;i<=23;i++)); do printf 'let v%d = dup v%d in ' "$i" "$((i-1))"; done
+    printf 'let witness : Box %s v23 = start v23 in z\n' "$1"
+}
+shared_products z | ./cedar --surface
+rc=0
+shared_failure=$(shared_products '(s z)' | ./cedar --surface --diagnostic-tsv 2>&1) || rc=$?
+[[ $rc == 1 && $shared_failure == *'TypeMismatch'* ]]
 surface_points() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'data V (A : Type 0) : N → Type 0 where' '  nil : V A z' \

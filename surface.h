@@ -470,6 +470,7 @@ static Id specialize_result(Id body,Id expected,unsigned env) {
     return body;
 }
 #include "matches.h"
+#include "matrix.h"
 /* Elaborate one variable-only clause against its declared telescope.
    De Bruijn indices include unnameable proof slots. A face in a proof
    domain is already scoped over exactly the preceding binders. */
@@ -509,9 +510,9 @@ static Id where_body(unsigned base,Id expected) {
         if(strspn(pending," ")!=indent || !read_line()) parse_error("missing local equation");
         name(def);
         if(strcmp(key,def)) parse_error("wrong local equation");
-        Id rest=type,value=0;
+        Id rest=type,value=matrix_clause(type,n,key,indent);
         unsigned end=n;
-        while(!is("=")) {
+        while(!value && !is("=")) {
             if(end+1>=DEPTH) fail("where parameter limit");
             if(t[rest].k!=PI || dom_sort(t[rest].a)!=DOM_TERM)
                 fail("expected ordinary local parameter");
@@ -557,9 +558,8 @@ static Id where_body(unsigned base,Id expected) {
     }
     return body;
 }
-#include "matrix.h"
 static Id surface_clause(Id expected) {
-    Id matrix=matrix_clause(expected);
+    Id matrix=matrix_clause(expected,0,names[count],0);
     if(matrix) return matrix;
     Id domains[DEPTH];
     bool path_binder[DEPTH]={false};

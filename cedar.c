@@ -58,6 +58,7 @@ typedef struct {
 static SurfaceFixity surface_fixities[64];
 static unsigned surface_fixity_count;
 static bool surface_infix_lhs,matrix_active;
+static Name matrix_function;
 static Id matrix_call(unsigned env,unsigned d);
 static Id matrix_infix(Id a,Id b,unsigned env);
 /* Only the written signature is needed while parsing its clauses.
@@ -967,7 +968,7 @@ static Id simple(unsigned env,unsigned d) {
             --skip;
         }
     }
-    if(matrix_active && !skip && !strcmp(s,names[count]))
+    if(matrix_active && !skip && !strcmp(s,matrix_function))
         return matrix_call(env,d);
     if(recursive_slots && !skip && !strcmp(s,recursive_name))
         return recursive_case_call(env,d);
@@ -1662,7 +1663,10 @@ static Id spine(unsigned env,unsigned d) {
            (t[root].k==GLOBAL || t[root].k==PARAM || t[root].k==SEALED)) {
             unsigned index=t[root].b;
             infer_pair=implicit_prefix[index]==2 && !written_implicit && x==root;
-            if(leading_type[index] && !written_implicit) {
+            Id solved=!written_implicit && implicit_prefix[index] ?
+                hidden_from_operand(x,root,arg,env) : 0;
+            if(solved) { x=solved; infer_pair=false; }
+            else if(leading_type[index] && !written_implicit) {
                 Id type=operand_type(arg,env);
                 if(!type) fail("cannot infer call domain");
                 x=app(infer_call_level(x,type,env),type);
@@ -1796,6 +1800,14 @@ static Id operand_type(Id x,unsigned env) {
     if(e.k==APP) {
         Id args[FIELDS],base,levels_arg;
         unsigned n=appl_args(x,args,FIELDS,&base,&levels_arg);
+        if(t[base].k==CTOR && data[t[data[t[base].b].owner].b].nparam) {
+            static unsigned nesting;
+            if(nesting>=48) return 0;
+            ++nesting;
+            Id inferred=point_sort(base,args,n,levels_arg,env);
+            --nesting;
+            return inferred;
+        }
         Id ty;
         if(levels_arg) {
             Term f=t[base];
@@ -1868,7 +1880,7 @@ static Id infix_expression(unsigned env,unsigned d,uint64_t minimum,Name binder)
             if(following>=0 && surface_fixities[following].precedence==fixity.precedence)
                 fail("non-associative operator chain");
         }
-        if(matrix_active && !strcmp(fixity.name,names[count]))
+        if(matrix_active && !strcmp(fixity.name,matrix_function))
             left=matrix_infix(left,right,env);
         else if(recursive_slots && !recursive_base && !strcmp(fixity.name,recursive_name)) {
             if(recursive_left && moving_index[recursive_left-1])

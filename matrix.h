@@ -37,6 +37,8 @@ static unsigned num_patterns,num_rows,columns;
 static char bodies[LINE*8];
 static Id matrix_result;
 static int matrix_operator;
+static unsigned matrix_start;
+static size_t matrix_indent;
 
 /* Limit this path to independent argument types. A dependent
    telescope needs index equations or a motive that generalizes it. */
@@ -48,7 +50,15 @@ static bool matrix_independent(Id type,unsigned n) {
     for(unsigned i=0;i<n;i++) arguments[i]=i;
     return !scan_vars_set(type,0,arguments,n,0);
 }
-static bool matrix_signature(Id sig) {
+static bool matrix_signature(Id sig,unsigned base) {
+    /* Module variables, enclosing locals, and omitted leading implicits
+       are fixed. Dependence on these is allowed throughout the tree. */
+    matrix_start=base;
+    while(t[sig].k==PI && (matrix_start<module_arity || implicit_pi(sig))) {
+        if(matrix_start>=DEPTH || dom_sort(t[sig].a)!=DOM_TERM) return false;
+        ++matrix_start;
+        sig=t[sig].b;
+    }
     columns=0;
     for(;t[sig].k==PI;sig=t[sig].b) {
         if(columns==MATRIX_ARGS || implicit_pi(sig) || dom_sort(t[sig].a)!=DOM_TERM ||
@@ -56,7 +66,7 @@ static bool matrix_signature(Id sig) {
         ++columns;
     }
     matrix_result=sig;
-    return columns && matrix_independent(sig,columns);
+    return columns && matrix_start+columns<DEPTH && matrix_independent(sig,columns);
 }
 
 static unsigned ctor_named(const char *key) {
@@ -70,7 +80,7 @@ static unsigned ctor_named(const char *key) {
 /* Count constructors only on an equation of this function. Leave
    lookahead, the current token and the physical input line untouched. */
 static int matrix_line(char *text) {
-    if(!*text || *text==' ') return -1;
+    if(!*text || strspn(text," ")!=matrix_indent) return -1;
     Name saved;
     strcpy(saved,tok);
     char *p=pos;
@@ -79,7 +89,7 @@ static int matrix_line(char *text) {
     int ct=0;
     bool found=false;
     if(matrix_operator<0) {
-        if(!is(names[count])) goto done;
+        if(!is(matrix_function)) goto done;
         next();
         if(is(":")) goto done;
         found=true;
@@ -155,8 +165,9 @@ static void read_matrix(void) {
     do {
         if(num_rows==MATRIX_ROWS) fail("clause limit");
         if(num_rows) {
-            if(!read_line() || module_depth) fail("missing clause");
-            if(matrix_operator<0) need(names[count]);
+            unsigned scope=module_depth;
+            if(!read_line() || module_depth!=scope) fail("missing clause");
+            if(matrix_operator<0) need(matrix_function);
         }
         MatchRow *row=&mr[num_rows++];
         row->used=false;
@@ -171,7 +182,7 @@ static void read_matrix(void) {
         row->offset=(unsigned)used_bytes;
         memcpy(bodies+used_bytes,pos,len);
         used_bytes+=len;
-    } while(!pending_depth && matrix_line(pending)>=0);
+    } while(pending_depth==module_depth && matrix_line(pending)>=0);
 }
 
 /* Column indices are stable down the tree. A variable at an ancestor
@@ -373,7 +384,7 @@ static Id matrix_leaf(MatchState *st,unsigned env) {
     unsigned row=st->rows[0];
     mr[row].used=true;
     line=mr[row].line;
-    for(unsigned i=0;i<env;i++) local[i][0]=0;
+    for(unsigned i=matrix_start;i<env;i++) local[i][0]=0;
     Id bindings[MATRIX_COLUMNS];
     unsigned n=env;
     for(unsigned j=0;j<st->nc;j++) {
@@ -398,11 +409,12 @@ static Id matrix_leaf(MatchState *st,unsigned env) {
     next();
     leaf=st;
     matrix_active=true;
-    Id body=surface_rhs(n,matrix_result,0);
+    Id goal=walk(matrix_result,0,false,n-(matrix_start+columns),0);
+    Id body=surface_rhs(n,goal,0);
     matrix_active=false;
     leaf=NULL;
     if(tok[0]) parse_error("extra clause input");
-    body=extension_lambda(specialize_result(body,matrix_result,n),matrix_result,0);
+    body=extension_lambda(specialize_result(body,goal,n),goal,0);
     while(n>env) {
         surface_domain[--n]=0;
         body=node(LET,bindings[n-env],body);
@@ -455,9 +467,14 @@ static Id matrix_tree(unsigned depth,unsigned env) {
     unsigned gen[MATRIX_ARGS],ngen=0;
     for(unsigned j=0;j<columns;j++)
         if(!st->col[j].split && j!=root_column(st,col)) gen[ngen++]=j;
-    Id codomain=matrix_result;
-    for(unsigned i=ngen;i;i--)
-        codomain=pi(surface_domain[st->col[gen[i-1]].slot],codomain);
+    /* A column's domain lives just before its slot. Move it under
+       each new field and generalized binder, preserving the prefix. */
+    Id codomain=walk(matrix_result,0,false,env+ngen-(matrix_start+columns),0);
+    for(unsigned i=ngen;i;i--) {
+        unsigned from=st->col[gen[i-1]].slot;
+        Id dom=walk(surface_domain[from],0,false,env+i-1-from,0);
+        codomain=pi(dom,codomain);
+    }
     Id result=eliminator(root,goal_universe(codomain,env));
     if(nl) result=node(ELIM,subst_levels(t[result].a,sd->levelatom,levels,nl,0),t[result].b);
     Id ty=t[result].a;
@@ -467,7 +484,7 @@ static Id matrix_tree(unsigned depth,unsigned env) {
     }
     MemoPlan *plan=&memo_plans[depth];
     plan_paths(plan,st,col,g);
-    Id motive=node(LAM,0,memo_type(plan,codomain));
+    Id motive=node(LAM,0,walk(memo_type(plan,codomain),0,false,1,0));
     result=app(result,motive);
     ty=instantiate(t[ty].b,motive);
 
@@ -516,7 +533,8 @@ static Id matrix_tree(unsigned depth,unsigned env) {
         if(n+ngen>=DEPTH) fail("generalized binder limit");
         for(unsigned i=0;i<ngen;i++) {
             unsigned j=gen[i];
-            surface_domain[n]=surface_domain[st->col[j].slot];
+            unsigned from=st->col[j].slot;
+            surface_domain[n]=walk(surface_domain[from],0,false,n-from,0);
             branch->col[j].slot=n++;
         }
         Id method=matrix_tree(depth+1,n);
@@ -537,30 +555,35 @@ static Id matrix_tree(unsigned depth,unsigned env) {
     return result;
 }
 
-static Id matrix_clause(Id signature) {
-    if(module_arity || pending_depth || !matrix_signature(signature)) return 0;
-    matrix_operator=surface_infix_lhs ? surface_fixity_for_name(names[count]) : -1;
+static Id matrix_clause(Id signature,unsigned base,const char *function,size_t indent) {
+    if(pending_depth!=module_depth || !matrix_signature(signature,base)) return 0;
+    strcpy(matrix_function,function);
+    matrix_indent=indent;
+    matrix_operator=!indent && surface_infix_lhs ? surface_fixity_for_name(function) : -1;
     if(matrix_operator>=0 && columns!=2) return 0;
     int first=matrix_line(buf),second=matrix_line(pending);
     if(first<0 || second<0 || (first<2 && second<2)) return 0;
     read_matrix();
     MatchState *st=&branches[0];
     memset(st,0,sizeof *st);
-    for(unsigned i=0;i<columns;i++) {
+    for(unsigned i=base;i<matrix_start+columns;i++) {
         surface_domain[i]=t[signature].a;
         signature=t[signature].b;
-        st->col[i].slot=i;
+        if(i<module_arity) strcpy(local[i],module_names[i]);
+        else if(i<matrix_start) local[i][0]=0;
+        else st->col[i-matrix_start].slot=i;
     }
     st->nc=columns;
     st->nr=num_rows;
     for(unsigned j=0;j<num_rows;j++) st->rows[j]=j;
-    Id result=matrix_tree(0,columns);
+    Id result=matrix_tree(0,matrix_start+columns);
+    matrix_function[0]=0;
     for(unsigned j=0;j<num_rows;j++) {
         if(mr[j].used) continue;
         line=mr[j].line;
         fail("unreachable clause");
     }
-    for(unsigned j=columns;j;j--) {
+    for(unsigned j=matrix_start+columns;j>base;j--) {
         surface_domain[j-1]=0;
         result=node(LAM,0,result);
     }

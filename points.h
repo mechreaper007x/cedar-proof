@@ -55,6 +55,62 @@ static Id rigid_candidate(Id pattern,Id actual,unsigned index,unsigned d) {
     return 0;
 }
 
+/* Infer uniform parameters of a point from its supplied fields.
+   This is a candidate type for further elaboration only. The kernel
+   checks all fields, including repetitions and universe constraints. */
+static Id point_sort(Id ctor,Id *args,unsigned n,Id chain,unsigned env) {
+    Data *c=&data[t[ctor].b];
+    Data *s=&data[t[c->owner].b];
+    if(c->ndim || n!=c->fields || !groups[s->group_id-1].complete) return 0;
+    Id params[FIELDS]={0};
+    unsigned missing=s->nparam;
+    for(unsigned i=0;i<n && missing;i++) {
+        Id type=operand_type(args[i],env);
+        if(!type) continue;
+        for(unsigned j=0;j<s->nparam;j++) {
+            if(params[j]) continue;
+            Id v=rigid_candidate(c->domain[i],type,i+s->nparam-1-j,0);
+            if(v) { params[j]=v; --missing; }
+        }
+    }
+    if(missing) return 0;
+    Id result=subst_params_fields(c->result,n,params,s->nparam,args);
+    if(!s->nlevel) return chain ? 0 : result;
+    unsigned levels[FIELDS];
+    if(chain) {
+        if(collect_levels(chain,levels,FIELDS)!=s->nlevel) return 0;
+    } else for(unsigned i=0;i<s->nlevel;i++) {
+        unsigned atom=level_var(s->levelatom[i]);
+        unsigned j=0;
+        while(j<s->nparam && (t[s->paramtype[j]].k!=U || t[s->paramtype[j]].a!=atom)) ++j;
+        if(j==s->nparam) return 0;
+        Id kind=operand_type(params[j],env);
+        if(!kind || t[kind].k!=U) return 0;
+        levels[i]=t[kind].a;
+    }
+    return subst_levels(result,s->levelatom,levels,s->nlevel,0);
+}
+
+/* The first explicit argument of e.g. {A} {n} -> V A n -> ...
+   can solve several hidden arguments at once. Respect a written
+   level application and leave non-rigid positions to other rules. */
+static Id hidden_from_operand(Id fn,Id root,Id value,unsigned env) {
+    unsigned n=implicit_prefix[t[root].b];
+    if(!n || n>FIELDS) return 0;
+    Id next=binder_at(t[root].a,n);
+    if(!next || t[t[next].a].k!=APP) return 0;
+    Id actual=operand_type(value,env);
+    if(!actual) return 0;
+    Id first=t[t[root].a].a;
+    for(unsigned i=0;i<n;i++) {
+        Id v=rigid_candidate(t[next].a,actual,n-i-1,0);
+        if(!v) return 0;
+        if(!i && fn==root && t[first].k==U) fn=infer_call_level(fn,v,env);
+        fn=app(fn,v);
+    }
+    return fn;
+}
+
 /* Arguments are supplied in declaration order. For a fully explicit
    spine no reconstruction is needed. A compact spine with no written
    hidden fields can be revisited once its expected type is known. */
