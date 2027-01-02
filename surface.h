@@ -119,6 +119,7 @@ static MutualGroup *pattern_group(Id type) {
 }
 
 static Id specialize_result(Id body,Id expected,unsigned env);
+static Id surface_rhs(unsigned env,Id goal,unsigned d);
 
 /* Replace the scrutinee in the motive with a term in the branch
    context. Extra slots include both fields and induction hypotheses. */
@@ -237,7 +238,7 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
             rest=t[rest].b;
         }
         need("=");
-        Id method=extension_lambda(specialize_result(expr(n,0),rest,n),rest,0);
+        Id method=extension_lambda(specialize_result(surface_rhs(n,rest,0),rest,n),rest,0);
         recursive_name=NULL;
         recursive_base=recursive_prefix=recursive_slots=0;
         if(tok[0]) fail("extra clause input");
@@ -366,6 +367,7 @@ static Id specialize_result(Id body,Id expected,unsigned env) {
     for(unsigned j=0;j<n;j++) body=app(body,solutions[j]);
     return body;
 }
+#include "matches.h"
 /* Elaborate one variable-only clause against its declared telescope.
    De Bruijn indices include unnameable proof slots. A face in a proof
    domain is already scoped over exactly the preceding binders. */
@@ -427,7 +429,7 @@ static Id where_body(unsigned base,Id expected) {
         }
         if(!value) {
             need("=");
-            value=expr(end,0);
+            value=surface_rhs(end,rest,0);
             if(tok[0]) parse_error("extra local equation input");
             value=extension_lambda(specialize_result(value,rest,end),rest,0);
             while(end>n) {
@@ -444,7 +446,7 @@ static Id where_body(unsigned base,Id expected) {
     strcpy(tok,token);
     line=start=outer_line;
     Id result_type=walk(expected,0,false,n-base,0);
-    Id body=expr(n,0);
+    Id body=surface_rhs(n,result_type,0);
     body=extension_lambda(specialize_result(body,result_type,n),result_type,0);
     while(n>base) {
         surface_domain[--n]=0;
@@ -515,7 +517,7 @@ static Id surface_clause(Id expected) {
     }
     need("=");
     for(unsigned j=0;j<n;j++) surface_domain[j]=domains[j];
-    Id body=(where_indent() || ends_where(strlen(buf))) ? where_body(n,expected) : expr(n,0);
+    Id body=(where_indent() || ends_where(strlen(buf))) ? where_body(n,expected) : surface_rhs(n,expected,0);
     if(tok[0]) fail("extra body input");
     body=specialize_result(body,expected,n);
     for(unsigned j=0;j<n;j++) surface_domain[j]=0;

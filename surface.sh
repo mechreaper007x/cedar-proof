@@ -167,6 +167,7 @@ cubical/DimensionLetBoundTwin.antt no
 opaque/ASharedSolutionGoesAlongWithAClausesQuestionUnderALine.antt no
 opaque/ASharedSolutionNeedsASymbolThatItsTelescopeLeavesOut.antt no
 records/Tuples.antt match
+clauses/RecursiveCallVariesADimensionAtAHigherInductiveMatchTwin.antt no
 BASELINE
 # Require the axiom policy and conditional verdict together.
 for source in TheEscapedWordIsAName AnAxiomAtTwoLevels AnAxiomOnAnUnfoldingLineIsIdle \
@@ -197,4 +198,5 @@ axioms/ABlocksDimensionLeadsAnAxiomsType.antt
 core/ALambdaOverADimensionStatesNoType.antt
 records/EmptyRecordWithNothingExpected.antt
 records/RecordValueWithNothingExpected.antt
+core/AnEliminatorOfAHigherTypeIsNotInverted.antt
 REJECTIONS

@@ -65,6 +65,17 @@ circle_case() {
 }
 circle_case z | ./cedar --surface
 if circle_case 's z' | ./cedar --surface 2>/dev/null; then exit 1; fi
+flat_elim() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'abbrev dbl : N → N' 'dbl n = elim n [ | s (p → h) ↦ s (s h) | z ↦ z ]' \
+        'abbrev pred : N → N' 'pred = elim [ z ↦ z | s p ↦ p ]' \
+        'abbrev out : N' 'out = elim (dbl (s z)) [ z ↦ z | s k ↦ k ]' "$@"
+}
+[[ $(flat_elim | ./cedar --surface --nf out) == 's z' ]]
+flat_elim 'abbrev id : N → N' 'id x = elim x as (λ _. N) [ z ↦ x | s a ↦ x ]' | ./cedar --surface
+for bad in 'z ↦ z' 'z ↦ z | z ↦ z' 'z ↦ x | s a ↦ a' 'z ↦ N | s a ↦ a'; do
+    if flat_elim 'broken : N → N' "broken x = elim x [ $bad ]" | ./cedar --surface 2>/dev/null; then exit 1; fi
+done
 surface_bool() {
     printf '%s\n' 'data Bool : Type 0 where' '  yes no : Bool' \
         'abbrev id : Bool → Bool' 'id x = x' 'abbrev answer : Bool' 'answer = id no'

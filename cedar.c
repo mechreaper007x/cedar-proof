@@ -13,6 +13,7 @@ static bool surface;
 static unsigned recursive_slots,recursive_prefix,recursive_base;
 static const char *recursive_name;
 static bool recursive_slot[DEPTH];
+static unsigned case_blocked[DEPTH];
 static char buf[LINE], *pos;
 static bool is(const char *s) { return !strcmp(tok,s); }
 static bool letter(unsigned char c) { return isalpha(c) || c=='_'; }
@@ -867,7 +868,12 @@ static Id simple(unsigned env,unsigned d) {
     Id found=0;
     for(unsigned i=env;i;i--) {
         if(!strcmp(local[i-1],s)) {
-            if(!skip) { found=node(VAR,env-i,0); goto resolved_name; }
+            if(!skip) {
+                if(case_blocked[i-1])
+                    fail_at("ScrutineeInCase",__func__,line,checking,"scrutinee used in case");
+                found=node(VAR,env-i,0);
+                goto resolved_name;
+            }
             --skip;
         }
     }

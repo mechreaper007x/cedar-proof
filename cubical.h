@@ -213,7 +213,8 @@ static Id move_to_0_at(Id x,unsigned idx,unsigned depth,unsigned d) {
     step(d);
     if(!x || !idx) return x;
     Term e=t[x];
-    if(e.k==U || e.k>=POINT) return x;
+    /* Compound cubical forms also occur after POINT in the enum. */
+    if(!e.bound) return x;
     if((e.k==ROW || e.k==REC) && !e.a) return x;
     if(e.k==VAR) {
         if(e.a==idx+depth) return node(VAR,depth,0);

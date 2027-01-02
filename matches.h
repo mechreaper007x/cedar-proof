@@ -1,0 +1,214 @@
+/* Local surface eliminations are checked against a known goal. The
+   kernel still checks all motives and methods of the resulting ELIM. */
+static unsigned goal_universe(Id goal,unsigned env) {
+    if(env>=DEPTH) fail("match context limit");
+    Id saved[DEPTH];
+    CofCtx outer=cur_cof;
+    for(unsigned i=0;i<env;i++) {
+        Id domain=surface_domain[i];
+        if(!domain) fail("missing match domain");
+        saved[i]=ctx[i];
+        ctx[i]=dom_sort(domain)==DOM_DIM ? 0 : domain;
+        (void)cof_push_env(i);
+    }
+    unsigned level=formation(goal,env,0);
+    cur_cof=outer;
+    for(unsigned i=0;i<env;i++) ctx[i]=saved[i];
+    if(level==LARGE) fail("unsupported elimination motive");
+    return level;
+}
+
+static Id constant_motive(Id type,unsigned indices) {
+    Id term=walk(type,0,false,indices+1,0);
+    for(unsigned i=0;i<=indices;i++) term=node(LAM,0,term);
+    return term;
+}
+
+static Id prim_unit(unsigned level) {
+    for(unsigned i=0;i<prelude_count;i++)
+        if(!strcmp(names[i],"Unit"))
+            return node(LAPPLY,globals[i],node(ENDS,node(LEVEL,level,0),0));
+    fail("missing prelude unit");
+}
+
+static void case_name(unsigned base,unsigned slot) {
+    if(take("_")) { local[slot][0]=0; return; }
+    name(local[slot]);
+    for(unsigned i=base;i<slot;i++)
+        if(!strcmp(local[i],local[slot])) fail("duplicate case binder");
+    for(unsigned i=prelude_count;i<count;i++)
+        if(t[globals[i]].k==CTOR && !strcmp(local[slot],names[i]))
+            fail("nested case pattern");
+}
+
+/* Keep the input positions instead of copying expressions. Dependency
+   order is the declaration order even when cases are written differently.
+   Only a bracket at the outermost level ends the current elimination. */
+static char *case_table(MutualGroup *g,unsigned owner,bool all,char **cases) {
+    need("[");
+    if(is("]")) return pos;
+    (void)take("|");
+    do {
+        Name key;
+        char *args=pos;
+        name(key);
+        unsigned k=0;
+        while(k<g->nctors && strcmp(key,names[g->ctors[k]])) k++;
+        if(k==g->nctors || (!all && g->ctor_owner[k]!=owner)) fail("wrong constructor in case");
+        if(cases[k]) fail("duplicate case");
+        cases[k]=args;
+        unsigned brackets=0;
+        while(tok[0]) {
+            if(!brackets && (is("|") || is("]"))) break;
+            if(is("[")) ++brackets;
+            else if(is("]")) --brackets;
+            next();
+        }
+    } while(take("|"));
+    if(!is("]")) parse_error("unterminated cases");
+    return pos;
+}
+
+static Id flat_method(Id method_type,MutualGroup *g,unsigned ci,char *args,
+                      unsigned env,unsigned owner,bool all,unsigned d) {
+    Data *c=&data[g->ctors[ci]];
+    if(args) { pos=args; next(); }
+    unsigned n=env;
+    for(unsigned i=0;i<c->fields;i++) {
+        if(n+2>=DEPTH) fail("case depth limit");
+        unsigned target=0;
+        bool rec=rec_field_group(c->domain[i],g,NULL,&target)!=0;
+        bool hyp=args && take("(");
+        if(hyp && (!rec || (!all && target!=owner))) fail("invalid induction hypothesis");
+        if(args) case_name(env,n);
+        if(i>=c->fields-c->ndim) {
+            surface_domain[n++]=node(INTERVAL,0,0);
+            continue;
+        }
+        if(t[method_type].k!=PI) fail("invalid method telescope");
+        surface_domain[n++]=t[method_type].a;
+        method_type=t[method_type].b;
+        if(rec) {
+            if(hyp) { need("→"); case_name(env,n); need(")"); }
+            else local[n][0]=0;
+            if(t[method_type].k!=PI) fail("invalid induction hypothesis");
+            surface_domain[n++]=t[method_type].a;
+            method_type=t[method_type].b;
+        }
+    }
+    Id body;
+    if(args) {
+        need("↦");
+        if(c->ndim) {
+            if(t[method_type].k==PATH) method_type=t[method_type].a;
+            else if(t[method_type].k==CUBE) method_type=t[t[method_type].b].a;
+            else fail("invalid path method");
+        }
+        Id result=head(method_type,0);
+        body=surface_rhs(n,result,d+1);
+        if(!is("|") && !is("]")) parse_error("extra case input");
+        body=extension_lambda(specialize_result(body,result,n),result,0);
+    } else body=node(REC,0,0);
+    for(unsigned i=env;i<n;i++) surface_domain[i]=0;
+    if(c->ndim) { n-=c->ndim; body=node(PLAM,c->ndim-1,body); }
+    while(n>env) { --n; body=node(LAM,0,body); }
+    return body;
+}
+
+static Id surface_rhs(unsigned env,Id goal,unsigned d) {
+    if(!take("elim")) return expr(env,d);
+    if(d>=32 || env+1>=DEPTH) fail("nested elimination limit");
+    unsigned outer=env;
+    bool lambda=is("[");
+    Id subject,sort;
+    if(lambda) {
+        while(implicit_pi(goal)) {
+            if(env+1>=DEPTH) fail("match implicit limit");
+            local[env][0]=0;
+            surface_domain[env++]=t[goal].a;
+            goal=t[goal].b;
+        }
+        if(t[goal].k!=PI) fail("expected elimination argument");
+        local[env][0]=0;
+        surface_domain[env++]=t[goal].a;
+        goal=t[goal].b;
+        subject=var(0);
+        sort=walk(surface_domain[env-1],0,false,1,0);
+    } else {
+        subject=atom(env,0);
+        sort=operand_type(subject,env);
+        if(!sort) fail_at("CannotInfer",__func__,line,checking,"cannot infer scrutinee");
+    }
+    sort=head(sort,0);
+    Id root,chain,params[2*FIELDS];
+    unsigned arity=appl_args(sort,params,2*FIELDS,&root,&chain);
+    MutualGroup *g=pattern_group(sort);
+    if(!g) fail("expected data scrutinee");
+    Data *s=&data[t[root].b];
+    if(arity!=s->nparam+s->nindex) fail("scrutinee arity");
+    unsigned level=goal_universe(goal,env);
+    unsigned levels[FIELDS],nl=chain ? collect_levels(chain,levels,FIELDS) : 0;
+    if(nl!=s->nlevel) fail("scrutinee level arity");
+    Id motives[MAX_GROUP_SORTS]={0};
+    bool written=take("as");
+    unsigned nm=0;
+    if(written) {
+        do {
+            if(nm>=g->nsorts) fail("too many motives");
+            motives[nm++]=atom(env,0);
+        } while(!is("["));
+        if(nm!=1 && nm!=g->nsorts) fail("wrong number of motives");
+    } else {
+        /* For an index-free variable subject, abstract just that
+           variable. The original context, including the subject,
+           remains outside the motive. Compound subjects stay fixed. */
+        if(s->nindex) fail("indexed elimination needs a written motive");
+        if(t[subject].k==VAR) {
+            unsigned k=t[subject].a;
+            Id body=move_to_0(walk(goal,k+1,false,1,0),k,0);
+            motives[0]=node(LAM,0,body);
+        } else motives[0]=constant_motive(goal,0);
+        nm=1;
+    }
+    bool all=nm==g->nsorts;
+    if(!all) {
+        motives[s->sort_pos]=motives[0];
+        for(unsigned j=0;j<g->nsorts;j++)
+            if(j!=s->sort_pos)
+                motives[j]=constant_motive(prim_unit(level),data[g->sorts[j]].nindex);
+    }
+    Id result=eliminator(root,level);
+    if(nl) result=node(ELIM,subst_levels(t[result].a,s->levelatom,levels,nl,0),t[result].b);
+    Id ty=t[result].a;
+    for(unsigned j=0;j<s->nparam;j++) {
+        result=app(result,params[j]);
+        ty=instantiate(t[ty].b,params[j]);
+    }
+    for(unsigned j=0;j<g->nsorts;j++) {
+        result=app(result,motives[j]);
+        ty=instantiate(t[ty].b,motives[j]);
+    }
+    char *cases[CASES]={0};
+    char *end=case_table(g,s->sort_pos,all,cases);
+    bool hide=!written && t[subject].k==VAR;
+    unsigned slot=hide ? env-1-t[subject].a : 0;
+    if(hide) ++case_blocked[slot];
+    for(unsigned ci=0;ci<g->nctors;ci++) {
+        if(!cases[ci] && (all || g->ctor_owner[ci]==s->sort_pos))
+            fail("missing constructor case");
+        if(t[ty].k!=PI) fail("missing method type");
+        Id method=flat_method(t[ty].a,g,ci,cases[ci],env,s->sort_pos,all,d);
+        result=app(result,method);
+        ty=instantiate(t[ty].b,method);
+    }
+    if(hide) --case_blocked[slot];
+    pos=end;
+    next();
+    for(unsigned j=s->nparam;j<arity;j++) result=app(result,params[j]);
+    result=app(result,subject);
+    while(env>outer) {
+        surface_domain[--env]=0;
+        result=node(LAM,0,result);
+    }
+    return result;
+}
