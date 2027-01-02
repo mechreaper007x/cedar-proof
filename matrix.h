@@ -98,19 +98,11 @@ static unsigned new_pattern(const char *key) {
     mp[p].ctor=ctor_named(key)!=0;
     return p;
 }
+static unsigned operator_pattern(unsigned depth,uint64_t minimum);
 static unsigned read_pattern(unsigned depth,bool fields) {
     if(depth>=MATRIX_DEPTH) fail("pattern depth limit");
     if(take("(")) {
-        unsigned left=read_pattern(depth+1,true);
-        int op=surface_fixity(tok);
-        if(op>=0) {
-            unsigned p=new_pattern(surface_fixities[op].name);
-            if(!mp[p].ctor) fail("expected constructor operator");
-            next();
-            mp[p].child=left;
-            mp[left].next=read_pattern(depth+1,true);
-            left=p;
-        }
+        unsigned left=operator_pattern(depth+1,0);
         need(")");
         return left;
     }
@@ -127,6 +119,27 @@ static unsigned read_pattern(unsigned depth,bool fields) {
     }
     return p;
 }
+static unsigned operator_pattern(unsigned depth,uint64_t minimum) {
+    unsigned left=read_pattern(depth,true);
+    for(;;) {
+        int index=surface_fixity(tok);
+        if(index<0 || index==matrix_operator || surface_fixities[index].precedence<minimum)
+            return left;
+        SurfaceFixity op=surface_fixities[index];
+        unsigned p=new_pattern(op.name);
+        if(!mp[p].ctor) fail("expected constructor operator");
+        next();
+        mp[p].child=left;
+        uint64_t limit=(uint64_t)op.precedence+(op.associativity!=2);
+        mp[left].next=operator_pattern(depth+1,limit);
+        if(!op.associativity) {
+            int next_op=surface_fixity(tok);
+            if(next_op>=0 && surface_fixities[next_op].precedence==op.precedence)
+                fail("non-associative pattern chain");
+        }
+        left=p;
+    }
+}
 static void read_matrix(void) {
     num_patterns=1;
     num_rows=0;
@@ -142,7 +155,7 @@ static void read_matrix(void) {
         row->line=line;
         for(unsigned j=0;j<columns;j++) {
             if(matrix_operator>=0 && j==1) need(surface_fixities[matrix_operator].token);
-            row->patterns[j]=read_pattern(0,matrix_operator>=0);
+            row->patterns[j]=matrix_operator>=0 ? operator_pattern(0,0) : read_pattern(0,false);
         }
         if(!is("=")) parse_error("expected clause body");
         size_t len=strlen(pos)+1;

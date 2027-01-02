@@ -6,6 +6,7 @@ static Name scope[DEPTH];
    next(), identifier(), name(), and simple(). All other names round-trip
    through decode_name's quoted representation. */
 static bool bare_normal_name(const char *s) {
+    if(surface && (!strcmp(s,"[]") || surface_fixity_for_name(s)>=0)) return true;
     static const char *const reserved[]={
         "_","Type","in","let","the","elim","record","Sub","in_s","out_s",
         "Ext","Path","PathP","coe","fcoe","tcoe","V","vin","vproj","box",
@@ -196,6 +197,27 @@ static bool render_point(Id term,unsigned env,unsigned precedence,unsigned d) {
     }
     if(precedence>1) putchar(')');
     return true;
+}
+static int binary_constructor(Id term) {
+    if(t[term].k!=APP || t[t[term].a].k!=APP) return -1;
+    Id fn=t[t[term].a].a;
+    if(t[fn].k!=CTOR) return -1;
+    Data *c=&data[t[fn].b];
+    if(c->fields!=2 || c->ndim || c->hidden[0] || c->hidden[1]) return -1;
+    return surface_fixity_for_name(names[t[fn].b]);
+}
+static void render_operand(Id term,SurfaceFixity parent,unsigned side,unsigned env,unsigned d) {
+    int idx=binary_constructor(head(term,0));
+    /* Ordinary applications bind more tightly than an infix operator.
+       Equal precedence may omit parentheses on the associative side. */
+    unsigned prec=1;
+    if(idx>=0) {
+        SurfaceFixity child=surface_fixities[idx];
+        if(child.precedence<parent.precedence ||
+           (child.precedence==parent.precedence &&
+            (parent.associativity!=side || child.associativity!=side))) prec=2;
+    }
+    render(term,env,prec,d+1);
 }
 static void render_v_face(Id axis,Id term,unsigned env,unsigned d) {
     unsigned coord;
@@ -390,7 +412,19 @@ static void render(Id id,unsigned env,unsigned precedence,unsigned d) {
         if(precedence) putchar(')');
         return;
     case APP:
-        if(surface && render_point(id,env,precedence,d)) return;
+        if(surface) {
+            int index=binary_constructor(id);
+            if(index>=0) {
+                SurfaceFixity op=surface_fixities[index];
+                if(precedence>1) putchar('(');
+                render_operand(t[e.a].b,op,1,env,d);
+                printf(" %s ",op.token);
+                render_operand(e.b,op,2,env,d);
+                if(precedence>1) putchar(')');
+                return;
+            }
+            if(render_point(id,env,precedence,d)) return;
+        }
         if(precedence>1) putchar('(');
         render(e.a,env,1,d+1);
         putchar(' ');

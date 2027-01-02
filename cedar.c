@@ -1282,8 +1282,28 @@ static Id higher_call(Id fn,Id callback,Id value,unsigned env) {
     }
     if(t[domain].k!=PI) return 0;
     Term input=t[t[domain].a],output=t[t[domain].b],arg=t[t[rest].a],result=t[t[rest].b];
-    if(input.k!=VAR || input.a!=1 || output.k!=VAR || output.a!=1 ||
-       arg.k!=VAR || arg.a!=2 || result.k!=VAR || result.a!=2) return 0;
+    if(input.k!=VAR || input.a!=1 || output.k!=VAR || output.a!=1) return 0;
+    /* A non-dependent callback states both type arguments, even
+       when they occur under type constructors in the remaining spine.
+       Resolve each prenex universe from its own domain annotation. */
+    Id cb_type=operand_type(callback,env);
+    Id zero=0;
+    if(cb_type && t[cb_type].k==PI && !scan_vars_set(t[cb_type].b,0,&zero,1,0)) {
+        Id a=t[cb_type].a,b=instantiate(t[cb_type].b,0);
+        Data *decl=&data[t[fn].b];
+        Id chain=0;
+        if(decl->nlevel>2) return 0;
+        for(unsigned j=0;j<decl->nlevel;j++) {
+            unsigned lev=level_var(decl->levelatom[j]);
+            Id type=t[t[sig].a].a==lev ? a : (t[t[second].a].a==lev ? b : 0);
+            Id kind=type ? operand_type(type,env) : 0;
+            if(!kind || t[kind].k!=U) return 0;
+            chain=node(ENDS,node(LEVEL,t[kind].a,0),chain);
+        }
+        Id head=chain ? node(LAPPLY,fn,chain) : fn;
+        return app(app(app(app(head,a),b),callback),value);
+    }
+    if(arg.k!=VAR || arg.a!=2 || result.k!=VAR || result.a!=2) return 0;
     Id a=operand_type(value,env);
     if(!a) return 0;
     Term cb=t[callback];

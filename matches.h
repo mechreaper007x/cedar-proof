@@ -223,14 +223,14 @@ static Id surface_rhs(unsigned env,Id goal,unsigned d) {
         if(nm!=1 && nm!=g->nsorts) fail("wrong number of motives");
     } else {
         if(s->nindex && !(lambda && env>outer+1)) {
-            Id db=t[subject].a;
-            if(!field_indices(g,s->sort_pos) ||
-               (t[subject].k==VAR && scan_vars_set(goal,0,&db,1,0)))
-                fail("index requires an equation");
+            if(!field_indices(g,s->sort_pos)) fail("index requires an equation");
             fixed=true;
             motives[0]=constant_motive(goal,s->nindex);
         } else {
-            motives[0]=t[subject].k==VAR ? abstract_slot(goal,t[subject].a) : constant_motive(goal,0);
+            /* Only the lambda form introduces a variable in the goal.
+               For elim e [ ... ], an outer occurrence of e stays fixed
+               even when e is written as a bare local name (matches 12.3). */
+            motives[0]=lambda ? abstract_slot(goal,0) : constant_motive(goal,0);
             for(unsigned j=arity;j>uniform;j--) {
                 Id v=params[j-1],db=t[v].a;
                 if(t[v].k!=VAR || !db || db>=env-outer)

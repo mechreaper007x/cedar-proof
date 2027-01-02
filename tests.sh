@@ -498,6 +498,19 @@ implicit_data() {
 implicit_data 'abbrev same : Eq {N} z z' 'same = rf' | ./cedar --surface
 if implicit_data 'abbrev wrong : Eq {N} z (s z)' 'wrong = rf' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if implicit_data | ./cedar 2>/dev/null; then exit 1; fi
+operator_patterns() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'infixr 5 ◌∷◌' 'data L {l} (A : Type l) : Type l where' \
+        '  [] : L A' '  ◌∷◌ : A → L A → L A' \
+        'abbrev map {l k} : {A : Type l} {B : Type k} → (A → B) → L A → L B' \
+        'map f [] = []' 'map f (x ∷ xs) = f x ∷ map f xs' \
+        'abbrev pairs : L N → N' 'pairs [] = z' 'pairs (x ∷ []) = z' \
+        'pairs (x ∷ y ∷ rest) = s (pairs rest)' \
+        'abbrev ns : L N' 'ns = map s (z ∷ s z ∷ z ∷ [])' \
+        'abbrev total : N' 'total = pairs ns'
+}
+[[ $(operator_patterns | ./cedar --surface --nf ns) == 's z ∷ s (s z) ∷ s z ∷ []' ]]
+[[ $(operator_patterns | ./cedar --surface --nf total) == 's z' ]]
 surface_points() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'data V (A : Type 0) : N → Type 0 where' '  nil : V A z' \
@@ -515,6 +528,18 @@ surface_points() {
 if surface_points 'bad : V N (s z)' 'bad = cons {other = z} z nil' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if surface_points 'bad : V N (s z)' 'bad = cons {n = s z} z nil' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if surface_points 'bad : V N (s z)' 'bad = cons z one' | ./cedar --surface 2>/dev/null; then exit 1; fi
+# The lambda form can refine its freshly introduced argument.
+# Without a written motive, eliminating an outer variable leaves
+# the goal constant, even if its name occurs on both sides.
+follow_goal() {
+    flat_elim 'abbrev id : N → N' 'id z = z' 'id (s k) = s (id k)' \
+        'step : (x y : N) → Id N x y → Id N (s x) (s y)' 'step x y refl = refl' \
+        'proof : (n : N) → Id N (id n) n' \
+        "proof $1 [ z ↦ refl | s (k → h) ↦ step (id k) k h ]"
+}
+follow_goal '= elim' | ./cedar --surface
+follow_goal 'n = elim n as (λ i. Id N (id i) i)' | ./cedar --surface
+if follow_goal 'n = elim n' | ./cedar --surface 2>/dev/null; then exit 1; fi
 indexed_splits() {
     surface_points 'abbrev size : (n : N) → V N n → N' \
         'size n nil = n' 'size n (cons {m} x xs) = s (size m xs)' \
