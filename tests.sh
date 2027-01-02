@@ -297,6 +297,16 @@ abbrev test : Bit
 test = use (λ x. let y : Bit = x in keep y) on
 ANTT
 surface_reject 'data Bit : Type 0 where' '  on : Bit' 'abbrev keep : {A : Type 0} → A → A' 'keep a = a' 'abbrev bad : Bit' 'bad = let y : Bit = Type 0 in keep y'
+annotated_callback() {
+    printf '%s\n' 'data Bit : Type 0 where' '  on : Bit' \
+        'data Unit : Type 0 where' '  unit : Unit' \
+        'abbrev run : {A B : Type 0} → (A → B) → A → B' 'run f a = f a' \
+        'abbrev answer : Bit' "answer = run (λ (x : $1). on) on"
+}
+[[ $(annotated_callback Bit | ./cedar --surface --nf answer) == on ]]
+rc=0
+annotated_callback Unit | ./cedar --surface 2>/dev/null || rc=$?
+[[ $rc == 1 ]]
 two_types() {
     printf '%s\n' 'data Bit : Type 0 where' '  on off : Bit' \
         'data Unit : Type 0 where' '  unit : Unit' \

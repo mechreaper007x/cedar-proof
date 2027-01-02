@@ -254,8 +254,25 @@ static Id surface_cases(Id type,Id sort,MutualGroup *g,unsigned prefix,Id *domai
 /* A bare definition can specialize to a known application when
    each implicit parameter occurs directly in its result spine.
    Repeated positions are checked by conversion in the final judgment. */
-static Id specialize_result(Id body,Id expected) {
+static Id specialize_result(Id body,Id expected,unsigned env) {
     Term f=t[body];
+    /* A partial call with an untyped lambda can take its missing
+       domain from the expected function type. In the result of
+       {A} -> callback -> A -> R, A is one binder behind callback. */
+    if(f.k==APP && t[f.b].k==LAM && t[expected].k==PI) {
+        Term fn=t[f.a];
+        if((fn.k==GLOBAL || fn.k==PARAM || fn.k==SEALED) &&
+           implicit_prefix[fn.b]==1 && t[t[fn.a].a].k==U) {
+            Term arg=t[t[fn.a].b];
+            if(arg.k==PI && t[arg.a].k==PI && t[arg.b].k==PI) {
+                Term input=t[t[arg.b].a];
+                if(input.k==VAR && input.a==1) {
+                    Id domain=t[expected].a;
+                    return app(app(infer_call_level(f.a,domain,env),domain),f.b);
+                }
+            }
+        }
+    }
     if(f.k!=GLOBAL && f.k!=SEALED && f.k!=PARAM) return body;
     unsigned n=implicit_prefix[f.b];
     if(!n || n>FIELDS || t[expected].k!=APP) return body;
@@ -344,7 +361,7 @@ static Id where_body(unsigned base,Id expected) {
             need("=");
             value=expr(end,0);
             if(tok[0]) parse_error("extra local equation input");
-            value=extension_lambda(specialize_result(value,rest),rest,0);
+            value=extension_lambda(specialize_result(value,rest,end),rest,0);
             while(end>n) {
                 surface_domain[--end]=0;
                 value=node(LAM,0,value);
@@ -360,7 +377,7 @@ static Id where_body(unsigned base,Id expected) {
     line=start=outer_line;
     Id result_type=walk(expected,0,false,n-base,0);
     Id body=expr(n,0);
-    body=extension_lambda(specialize_result(body,result_type),result_type,0);
+    body=extension_lambda(specialize_result(body,result_type,n),result_type,0);
     while(n>base) {
         surface_domain[--n]=0;
         body=node(LET,bindings[n],body);
@@ -433,7 +450,7 @@ static Id surface_clause(Id expected) {
     Id body=(where_indent() || ends_where(strlen(buf))) ? where_body(n,expected) : expr(n,0);
     for(unsigned j=0;j<n;j++) surface_domain[j]=0;
     if(tok[0]) fail("extra body input");
-    body=specialize_result(body,expected);
+    body=specialize_result(body,expected,n);
     body=extension_lambda(body,expected,0);
     while(n) {
         --n;

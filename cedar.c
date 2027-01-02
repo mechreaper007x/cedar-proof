@@ -1228,15 +1228,25 @@ static Id lambda_call(Id fn,unsigned env,unsigned d) {
     }
     Id value=atom(env,d+1);
     Id a=operand_type(value,env);
-    if(!a) fail("cannot infer callback input");
     Name last;
     strcpy(last,tok);
     char *end=pos;
     pos=begin;
     strcpy(tok,first);
     for(unsigned j=0;j<width;j++) {
-        if(take("_")) local[env+j][0]=0;
-        else name(local[env+j]);
+        bool annotated=!j && take("(");
+        Name binder;
+        if(take("_")) binder[0]=0;
+        else name(binder);
+        if(annotated) {
+            need(":");
+            /* Supply the written type as the implicit argument so the
+               kernel checks both the lambda and the later value at it. */
+            a=expr(env,d+1);
+            need(")");
+        }
+        if(!a) fail("cannot infer callback input");
+        strcpy(local[env+j],binder);
         surface_domain[env+j]=walk(a,0,false,j,0);
     }
     need(".");
