@@ -16,7 +16,7 @@ static unsigned recursive_slots,recursive_prefix,recursive_base,recursive_left;
 static Id clause_pi[DEPTH];
 static const char *recursive_name;
 static bool recursive_slot[DEPTH];
-static unsigned case_blocked[DEPTH],case_reentered[DEPTH],allow_blocked_call;
+static unsigned case_blocked[DEPTH],case_reentered[DEPTH],allow_blocked_call,blocked_ref_count;
 static void check_recursive_capture(unsigned field) {
     if(case_reentered[field])
         fail_at("ScrutineeInCase",__func__,line,checking,"recursive field is a re-entered scrutinee");
@@ -976,8 +976,11 @@ static Id simple(unsigned env,unsigned d) {
     for(unsigned i=env;i;i--) {
         if(!strcmp(local[i-1],s)) {
             if(!skip) {
-                if(case_blocked[i-1] && !allow_blocked_call)
-                    fail_at("ScrutineeInCase",__func__,line,checking,"scrutinee used in case");
+                if(case_blocked[i-1]) {
+                    if(!allow_blocked_call)
+                        fail_at("ScrutineeInCase",__func__,line,checking,"scrutinee used in case");
+                    ++blocked_ref_count;
+                }
                 if(matrix_active) {
                     Id value=matrix_refinement(i-1,env);
                     if(value) return value;

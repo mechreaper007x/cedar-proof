@@ -231,6 +231,13 @@ nested_scrutinee() {
 rc=0
 bad_nested_scrut=$(nested_scrutinee 'f m m' | ./cedar --diagnostic-tsv --surface 2>&1) || rc=$?
 [[ $rc == 1 && $bad_nested_scrut == *'ScrutineeInCase'* ]]
+rc=0
+bad_field_scrut=$(printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+    'data P : Type 0 where' '  mk : N → N → P' \
+    'abbrev f : P → N' 'f (mk z n) = n' \
+    'f (mk (s m) n) = elim n [ z ↦ z | s (k → hk) ↦ f (mk m n) ]' \
+    | ./cedar --diagnostic-tsv --surface 2>&1) || rc=$?
+[[ $rc == 1 && $bad_field_scrut == *'ScrutineeInCase'* ]]
 higher_universes | ./cedar --surface
 if higher_universes 'bad : Id (N → N) z z' 'bad = refl' | ./cedar --surface 2>/dev/null; then exit 1; fi
 if higher_universes 'bad : same N z (s z)' 'bad = λ i. z' | ./cedar --surface 2>/dev/null; then exit 1; fi

@@ -205,7 +205,7 @@ static Id flat_method(Id method_type,MutualGroup *g,unsigned ci,char *args,const
         Id result=head(method_type,0);
         body=surface_rhs(n,result,d+1);
         if(!is("|") && !is("]")) parse_error("extra case input");
-        body=extension_lambda(specialize_result(body,result,n),result,0);
+        body=extension_lambda(specialize_result(body,method_type,n),result,0);
     } else body=node(REC,0,0);
     for(unsigned i=env;i<n;i++) surface_domain[i]=0;
     if(c->ndim) { n-=c->ndim; body=node(PLAM,c->ndim-1,body); }

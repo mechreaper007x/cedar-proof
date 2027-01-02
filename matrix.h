@@ -694,7 +694,7 @@ static bool matches_kept(const MatchState *st,MatchHyp *h,unsigned col,
     }
     return !t[term].a;
 }
-static Id matrix_recursive(const Id *args,unsigned arity,unsigned env) {
+static Id matrix_recursive(const Id *args,unsigned arity,unsigned env,const bool *arg_blocked) {
     if(arity!=columns || arity>MATRIX_ARGS) fail("recursive call arity");
     for(unsigned i=0;i<leaf->nh;i++) {
         MatchHyp *h=&leaf->ih[i];
@@ -737,6 +737,15 @@ static Id matrix_recursive(const Id *args,unsigned arity,unsigned env) {
             if(!ok) continue;
             if(case_reentered[leaf->col[h->child].slot])
                 fail_at("ScrutineeInCase",__func__,line,checking,"recursive field is a re-entered scrutinee");
+            if(arg_blocked) for(unsigned j=0;j<arity;j++) {
+                if(!arg_blocked[j]) continue;
+                /* A blocked scrutinee may appear only as a bare variable
+                   directly at the hypothesis's decreasing column, where it
+                   is replaced by the IH instead of surviving into the term. */
+                if(j!=h->column || t[args[j]].k!=VAR ||
+                   env-1-t[args[j]].a!=leaf->col[h->child].slot)
+                    fail_at("ScrutineeInCase",__func__,line,checking,"scrutinee used in case");
+            }
             Id call=var(env-1-h->slot);
             /* A direct function field consumes its arguments before
                its tuple projection. A deeper function is projected
@@ -758,6 +767,8 @@ static Id matrix_call(unsigned env,unsigned d) {
     unsigned arity=columns;
     if(arity>MATRIX_ARGS) fail("recursive call arity");
     Id args[MATRIX_ARGS]={0};
+    bool arg_blocked[MATRIX_ARGS]={false};
+    unsigned outer_blocked=blocked_ref_count;
     ++allow_blocked_call;
     for(unsigned j=0;j<arity;j++) {
         Id binder=matrix_binder[j];
@@ -769,7 +780,9 @@ static Id matrix_call(unsigned env,unsigned d) {
             if(argument_name(key) && !binder_named(binder,0,key))
                 fail("implicit argument name mismatch");
         }
+        unsigned before=blocked_ref_count;
         if(!take("_")) args[j]=hidden ? expr(env,d+1) : atom(env,d+1);
+        arg_blocked[j]=blocked_ref_count!=before;
         if(hidden) need("}");
     }
     --allow_blocked_call;
@@ -788,19 +801,14 @@ static Id matrix_call(unsigned env,unsigned d) {
         Id dom=matrix_instance(leaf,matrix_domain[j],j,env,args);
         args[j]=specialize_point(args[j],dom,env);
     }
-    Id call=matrix_recursive(args,arity,env);
-    if(!allow_blocked_call) for(unsigned slot=0;slot<env;slot++) {
-        if(!case_blocked[slot]) continue;
-        Id db=env-1-slot;
-        if(scan_vars_set(call,0,&db,1,0))
-            fail_at("ScrutineeInCase",__func__,line,checking,"scrutinee used in case");
-    }
+    Id call=matrix_recursive(args,arity,env,arg_blocked);
+    blocked_ref_count=outer_blocked;
     return call;
 }
 static Id matrix_infix(Id a,Id b,unsigned env) {
     if(columns!=2) fail("binary recursive call expected");
     Id args[]={a,b};
-    return matrix_recursive(args,2,env);
+    return matrix_recursive(args,2,env,NULL);
 }
 
 static Id matrix_leaf(MatchState *st,unsigned env) {
