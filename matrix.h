@@ -781,7 +781,15 @@ static Id matrix_call(unsigned env,unsigned d) {
                 fail("implicit argument name mismatch");
         }
         unsigned before=blocked_ref_count;
-        if(!take("_")) args[j]=hidden ? expr(env,d+1) : atom(env,d+1);
+        if(!take("_")) {
+            /* Only a bare identifier directly in a call argument may refer
+               to a blocked scrutinee; compound expressions such as `mk m n`
+               or `elim n [...]` must fail immediately as ScrutineeInCase. */
+            bool bare=!hidden && !is("(") && identifier() && !is("elim");
+            if(bare) ++allow_blocked_call;
+            args[j]=hidden ? expr(env,d+1) : atom(env,d+1);
+            if(bare) --allow_blocked_call;
+        }
         arg_blocked[j]=blocked_ref_count!=before;
         if(hidden) need("}");
     }

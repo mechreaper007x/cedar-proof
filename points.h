@@ -101,6 +101,135 @@ static Id point_sort(Id ctor,Id *args,unsigned n,Id chain,unsigned env) {
     return subst_levels(result,s->levelatom,levels,s->nlevel,0);
 }
 
+/* Lower free variables out of `base` enclosing binders when none of
+   those bound variables occurs in `x`. */
+static Id lower_vars(Id x,unsigned base,unsigned d) {
+    if(!base || !x) return x;
+    for(unsigned i=0;i<base;i++) {
+        Id z=i;
+        if(scan_vars_set(x,0,&z,1,0)) return 0;
+    }
+    for(unsigned i=0;i<base;i++) x=walk(x,0,true,node(STAR,0,0),d);
+    return x;
+}
+
+/* Match `formal` against `actual` (with `nvars` unknowns at de Bruijn
+   indices `base + (nvars - 1 - slot)`) to collect candidate values.
+   Unfolds outer type aliases only; never guesses through arbitrary
+   functions. Every candidate is checked by the kernel. */
+static void rigid_match(Id formal,Id actual,unsigned base,unsigned nvars,
+                        Id *sol,unsigned d) {
+    step(d);
+    if(!formal || !actual) return;
+    if(t[formal].k==VAR && t[formal].a>=base && t[formal].a<base+nvars) {
+        unsigned slot=nvars-1-(t[formal].a-base);
+        if(!sol[slot]) {
+            Id lowered=lower_vars(actual,base,d+1);
+            if(lowered) sol[slot]=lowered;
+        }
+        return;
+    }
+    if(base==1 && t[formal].k==APP && t[t[formal].b].k==VAR && !t[t[formal].b].a &&
+       t[t[formal].a].k==VAR && t[t[formal].a].a>=base && t[t[formal].a].a<base+nvars) {
+        unsigned slot=nvars-1-(t[t[formal].a].a-base);
+        if(!sol[slot]) {
+            Id zero=0;
+            if(!scan_vars_set(actual,0,&zero,1,0)) {
+                Id shifted=lower_vars(actual,1,d+1);
+                if(shifted) sol[slot]=node(LAM,0,walk(shifted,0,false,1,0));
+            } else if(t[actual].k==APP && t[t[actual].b].k==VAR && !t[t[actual].b].a &&
+                      !scan_vars_set(t[actual].a,0,&zero,1,0)) {
+                sol[slot]=lower_vars(t[actual].a,1,d+1);
+            } else {
+                sol[slot]=node(LAM,0,actual);
+            }
+        }
+        return;
+    }
+    for(unsigned steps=0;steps<16 && t[formal].k==APP && t[t[formal].a].k==LAM &&
+        (t[t[formal].a].a&3u)!=DOM_PROOF;steps++)
+        formal=instantiate(t[t[formal].a].b,t[formal].b);
+    for(unsigned steps=0;steps<16 && t[actual].k==APP && t[t[actual].a].k==LAM &&
+        (t[t[actual].a].a&3u)!=DOM_PROOF;steps++)
+        actual=instantiate(t[t[actual].a].b,t[actual].b);
+    if(t[formal].k==VAR && t[formal].a>=base && t[formal].a<base+nvars) {
+        unsigned slot=nvars-1-(t[formal].a-base);
+        if(!sol[slot]) {
+            Id lowered=lower_vars(actual,base,d+1);
+            if(lowered) sol[slot]=lowered;
+        }
+        return;
+    }
+    Id fh=head(formal,d+1), ah=head(actual,d+1);
+    if(t[fh].k==PATH && t[ah].k==PATH) {
+        rigid_match(t[fh].a,t[ah].a,base+1,nvars,sol,d+1);
+        rigid_match(t[t[fh].b].a,t[t[ah].b].a,base,nvars,sol,d+1);
+        rigid_match(t[t[fh].b].b,t[t[ah].b].b,base,nvars,sol,d+1);
+        return;
+    }
+    if(t[fh].k==PI && t[ah].k==PI && dom_sort(t[fh].a)==dom_sort(t[ah].a)) {
+        rigid_match(t[fh].a,t[ah].a,base,nvars,sol,d+1);
+        rigid_match(t[fh].b,t[ah].b,base+1,nvars,sol,d+1);
+        return;
+    }
+    Id fs[FIELDS],as[FIELDS],froot,aroot,fl,al;
+    unsigned fn=appl_args(fh,fs,FIELDS,&froot,&fl);
+    unsigned an=appl_args(ah,as,FIELDS,&aroot,&al);
+    if(fn && fn==an && froot==aroot && (t[froot].k==SORT || t[froot].k==RSORT || t[froot].k==CTOR)) {
+        for(unsigned i=0;i<fn;i++)
+            rigid_match(fs[i],as[i],base,nvars,sol,d+1);
+    }
+}
+
+/* Solve a block of `n` consecutive implicit binders from up to two
+   explicit operand types (plus any declared universe parameters when
+   `fn == root`). Returns 0 if any hidden argument remains unsolved. */
+static Id solve_hidden_block(Id fn,Id root,Id sig,unsigned n,Id left_ty,Id right_ty,unsigned env) {
+    if(!n || n>FIELDS) return 0;
+    Id doms[FIELDS],sol[FIELDS]={0},rest=sig;
+    for(unsigned i=0;i<n;i++) {
+        if(t[rest].k!=PI) return 0;
+        doms[i]=t[rest].a;
+        rest=t[rest].b;
+    }
+    if(t[rest].k!=PI) return 0;
+    if(left_ty) rigid_match(t[rest].a,left_ty,0,n,sol,0);
+    if(right_ty && t[t[rest].b].k==PI)
+        rigid_match(t[t[rest].b].a,right_ty,1,n,sol,0);
+    for(unsigned i=0;i<n;i++) if(!sol[i]) return 0;
+    if(fn==root && (t[root].k==GLOBAL || t[root].k==PARAM || t[root].k==SEALED)) {
+        Data *decl=&data[t[root].b];
+        if(decl->nlevel) {
+            if(decl->nlevel>FIELDS) return 0;
+            bool known[FIELDS]={false};
+            unsigned vals[FIELDS]={0},missing=decl->nlevel;
+            for(unsigned i=0;i<n && missing;i++) {
+                Id dom=doms[i];
+                for(unsigned k=0;k<i;k++) dom=walk(dom,i-1-k,true,sol[k],0);
+                Id tail=dom;
+                while(t[tail].k==PI) tail=t[tail].b;
+                if(t[tail].k!=U) continue;
+                for(unsigned j=0;j<decl->nlevel;j++) {
+                    if(known[j] || t[tail].a!=level_var(decl->levelatom[j])) continue;
+                    Id kind=t[dom].k==U ? operand_type(sol[i],env) : family_kind(dom,sol[i],env);
+                    if(kind && t[kind].k==U) {
+                        vals[j]=t[kind].a;
+                        known[j]=true;
+                        --missing;
+                    }
+                }
+            }
+            if(missing) return 0;
+            Id chain=0;
+            for(unsigned j=0;j<decl->nlevel;j++)
+                chain=node(ENDS,node(LEVEL,vals[j],0),chain);
+            fn=node(LAPPLY,fn,chain);
+        }
+    }
+    for(unsigned i=0;i<n;i++) fn=app(fn,sol[i]);
+    return fn;
+}
+
 /* The first explicit argument of e.g. {A} {n} -> V A n -> ...
    can solve several hidden arguments at once. Respect a written
    level application and leave non-rigid positions to other rules. */
@@ -108,17 +237,22 @@ static Id hidden_from_operand(Id fn,Id root,Id value,unsigned env) {
     unsigned n=implicit_prefix[t[root].b];
     if(!n || n>FIELDS) return 0;
     Id next=binder_at(t[root].a,n);
-    if(!next || t[t[next].a].k!=APP) return 0;
+    if(!next) return 0;
     Id actual=operand_type(value,env);
     if(!actual) return 0;
-    Id first=t[t[root].a].a;
-    for(unsigned i=0;i<n;i++) {
-        Id v=rigid_candidate(t[next].a,actual,n-i-1,0);
-        if(!v) return 0;
-        if(!i && fn==root && t[first].k==U) fn=infer_call_level(fn,v,env);
-        fn=app(fn,v);
+    if(t[t[next].a].k==APP) {
+        Id first=t[t[root].a].a;
+        Id out=fn;
+        bool ok=true;
+        for(unsigned i=0;i<n;i++) {
+            Id v=rigid_candidate(t[next].a,actual,n-i-1,0);
+            if(!v) { ok=false; break; }
+            if(!i && out==root && t[first].k==U) out=infer_call_level(out,v,env);
+            out=app(out,v);
+        }
+        if(ok) return out;
     }
-    return fn;
+    return solve_hidden_block(fn,root,t[root].a,n,actual,0,env);
 }
 
 /* Arguments are supplied in declaration order. For a fully explicit

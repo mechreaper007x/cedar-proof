@@ -1781,6 +1781,21 @@ static Id spine(unsigned env,unsigned d) {
                 continue;
             }
         }
+        if(surface && !paren && !written_implicit && args &&
+           (t[root].k==GLOBAL || t[root].k==PARAM || t[root].k==SEALED)) {
+            unsigned applied=0,hidden_n=0;
+            for(Id p=x;t[p].k==APP;p=t[p].a) ++applied;
+            Id b=binder_at(t[root].a,applied);
+            while(b && implicit_pi(b)) {
+                ++hidden_n;
+                b=binder_at(t[root].a,applied+hidden_n);
+            }
+            if(hidden_n) {
+                Id rem=operand_type(x,env),actual=operand_type(arg,env);
+                Id solved=rem && actual ? solve_hidden_block(x,root,rem,hidden_n,actual,0,env) : 0;
+                if(solved) { x=solved; args=applied+hidden_n; pending_middle=false; }
+            }
+        }
         pending_middle=surface && !paren && !written_implicit && args && args<FIELDS &&
             (f.k==GLOBAL || f.k==PARAM || f.k==SEALED) && middle_implicit[f.b]==args;
         if(sort && !written_implicit && groups[sort->group_id-1].complete)
@@ -2007,6 +2022,10 @@ static Id operator_application(Id fn,Id left,Id right,unsigned env) {
         if(!type) type=operand_type(right,env);
         if(!type) fail("cannot infer operator domain");
         fn=app(infer_call_level(fn,type,env),type);
+    } else if(surface && (f.k==GLOBAL || f.k==SEALED || f.k==PARAM) && implicit_prefix[f.b]) {
+        Id solved=solve_hidden_block(fn,fn,f.a,implicit_prefix[f.b],
+                                     operand_type(left,env),operand_type(right,env),env);
+        if(solved) fn=solved;
     }
     return app(app(fn,left),right);
 }

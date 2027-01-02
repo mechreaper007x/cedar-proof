@@ -497,27 +497,55 @@ static Id specialize_result(Id body,Id expected,unsigned env) {
     }
     if(f.k!=GLOBAL && f.k!=SEALED && f.k!=PARAM) return body;
     unsigned n=implicit_prefix[f.b];
-    if(!n || n>FIELDS || t[expected].k!=APP) return body;
+    if(!n || n>FIELDS) return body;
+    for(unsigned steps=0;steps<16 && t[expected].k==APP && t[t[expected].a].k==LAM &&
+        (t[t[expected].a].a&3u)!=DOM_PROOF;steps++)
+        expected=instantiate(t[t[expected].a].b,t[expected].b);
     Id result=f.a;
     for(unsigned j=0;j<n;j++) result=t[result].b;
     Id formal[FIELDS],actual[FIELDS],solutions[FIELDS]={0},fh,ah,fl,al;
-    unsigned arity=appl_args(result,formal,FIELDS,&fh,&fl);
-    if(!arity || arity!=appl_args(expected,actual,FIELDS,&ah,&al) || fh!=ah)
-        return body;
-    for(unsigned j=0;j<arity;j++) {
-        Term v=t[formal[j]];
-        if(v.k!=VAR || v.a>=n) continue;
-        unsigned slot=n-1-v.a;
-        if(!solutions[slot]) solutions[slot]=actual[j];
+    unsigned arity=t[expected].k==APP ? appl_args(result,formal,FIELDS,&fh,&fl) : 0;
+    if(arity && arity==appl_args(expected,actual,FIELDS,&ah,&al) && fh==ah) {
+        for(unsigned j=0;j<arity;j++) {
+            Term v=t[formal[j]];
+            if(v.k!=VAR || v.a>=n) continue;
+            unsigned slot=n-1-v.a;
+            if(!solutions[slot]) solutions[slot]=actual[j];
+        }
+        bool complete=true;
+        for(unsigned j=0;j<n;j++) if(!solutions[j]) { complete=false; break; }
+        if(complete) {
+            Data *decl=&data[f.b];
+            if(decl->nlevel) {
+                if(decl->nlevel!=1 || !fl || !al || t[fl].b || t[al].b ||
+                   t[t[fl].a].a!=level_var(decl->levelatom[0])) return body;
+                body=node(LAPPLY,body,al);
+            }
+            for(unsigned j=0;j<n;j++) body=app(body,solutions[j]);
+            return body;
+        }
     }
-    for(unsigned j=0;j<n;j++) if(!solutions[j]) return body;
-    Data *decl=&data[f.b];
-    if(decl->nlevel) {
-        if(decl->nlevel!=1 || !fl || !al || t[fl].b || t[al].b ||
-           t[t[fl].a].a!=level_var(decl->levelatom[0])) return body;
-        body=node(LAPPLY,body,al);
+    Id rh=head(result,0),eh=head(expected,0);
+    if(t[rh].k==PATH && t[eh].k==PATH) {
+        memset(solutions,0,sizeof solutions);
+        rigid_match(rh,eh,0,n,solutions,0);
+        for(unsigned j=0;j<n;j++) if(!solutions[j]) return body;
+        Data *decl=&data[f.b];
+        if(decl->nlevel) {
+            if(decl->nlevel!=1) return body;
+            Id dom=f.a;
+            Id kind=0;
+            for(unsigned j=0;j<n && !kind;j++) {
+                if(t[dom].k!=PI) break;
+                if(t[t[dom].a].k==U && t[t[dom].a].a==level_var(decl->levelatom[0]))
+                    kind=operand_type(solutions[j],env);
+                dom=t[dom].b;
+            }
+            if(!kind || t[kind].k!=U) return body;
+            body=node(LAPPLY,body,node(ENDS,node(LEVEL,t[kind].a,0),0));
+        }
+        for(unsigned j=0;j<n;j++) body=app(body,solutions[j]);
     }
-    for(unsigned j=0;j<n;j++) body=app(body,solutions[j]);
     return body;
 }
 #include "matches.h"
