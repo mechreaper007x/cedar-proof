@@ -36,7 +36,8 @@ static MatchRow mr[MATRIX_ROWS];
 static MatchState branches[MATRIX_DEPTH+1],*leaf;
 static unsigned num_patterns,num_rows,columns;
 static char bodies[LINE*8];
-static Id matrix_result,matrix_domain[MATRIX_ARGS];
+static Id matrix_result,matrix_domain[MATRIX_ARGS],matrix_binder[MATRIX_ARGS];
+static bool matrix_hidden;
 static uint32_t matrix_dependencies[MATRIX_ARGS];
 static int matrix_operator;
 static unsigned matrix_start;
@@ -44,6 +45,7 @@ static size_t matrix_indent;
 
 /* Determine which arguments are fixed by a dependent telescope. */
 static bool matrix_independent(Id type,unsigned n) {
+    if(n>MATRIX_ARGS) return false;
     /* An unknown scope bound can be a closed level application or
        record. Ask the binder-aware traversal before rejecting it. */
     if(!n || !t[type].bound) return true;
@@ -55,14 +57,15 @@ static bool matrix_signature(Id sig,unsigned base) {
     /* Module variables, enclosing locals, and omitted leading implicits
        are fixed. Dependence on these is allowed throughout the tree. */
     matrix_start=base;
-    while(t[sig].k==PI && (matrix_start<module_arity || implicit_pi(sig))) {
+    while(t[sig].k==PI && (matrix_start<module_arity || (!matrix_hidden && implicit_pi(sig)))) {
         if(matrix_start>=DEPTH || dom_sort(t[sig].a)!=DOM_TERM) return false;
         ++matrix_start;
         sig=t[sig].b;
     }
     columns=0;
     for(;t[sig].k==PI;sig=t[sig].b) {
-        if(columns==MATRIX_ARGS || implicit_pi(sig) || dom_sort(t[sig].a)!=DOM_TERM) return false;
+        if(columns==MATRIX_ARGS || dom_sort(t[sig].a)!=DOM_TERM) return false;
+        matrix_binder[columns]=sig;
         Id dom=t[sig].a;
         uint32_t deps=0;
         if(!matrix_independent(dom,columns)) for(unsigned i=0;i<columns;i++) {
@@ -95,26 +98,37 @@ static int matrix_line(char *text) {
     pos=text;
     next();
     int ct=0;
-    bool found=false,tuple=false;
+    bool found=false,tuple=false,hidden_ctor=false;
     if(matrix_operator<0) {
         if(!is(matrix_function)) goto done;
         next();
         if(is(":")) goto done;
         found=true;
     }
-    while(tok[0] && !is("=")) {
-        if(is(":") || is("{")) { found=false; break; }
+    unsigned braces=0,parens=0;
+    while(tok[0] && (braces || !is("="))) {
+        if(is(":")) { found=false; break; }
+        if(is("(")) ++parens;
+        if(is(")") && parens) --parens;
+        if(is("{")) {
+            if(!parens) matrix_hidden=true;
+            ++braces;
+        }
+        if(is("}") && braces) --braces;
         if(is(",")) tuple=true;
         int op=surface_fixity(tok);
         if(op>=0 && op==matrix_operator) found=true;
-        else if(ctor_named(op<0 ? tok : surface_fixities[op].name)) ++ct;
+        else if(ctor_named(op<0 ? tok : surface_fixities[op].name)) {
+            ++ct;
+            hidden_ctor|=braces!=0;
+        }
         next();
     }
 done:
     if(!is("=")) found=false;
     pos=p;
     strcpy(tok,saved);
-    return !found ? -1 : tuple ? MATRIX_PATTERNS : ct;
+    return !found ? -1 : (tuple || hidden_ctor) ? MATRIX_PATTERNS : ct;
 }
 
 static unsigned new_pattern(const char *key) {
@@ -148,11 +162,20 @@ static unsigned read_pattern(unsigned depth,bool fields) {
     Name key;
     name(key);
     unsigned p=new_pattern(key);
-    if(fields && mp[p].ctor) {
-        Data *c=&data[ctor_named(key)-1];
+    if(mp[p].ctor) {
+        unsigned index=ctor_named(key)-1;
+        Data *c=&data[index];
         unsigned *tail=&mp[p].child;
         for(unsigned j=0;j<c->fields;j++) {
-            *tail=read_pattern(depth+1,false);
+            if(c->hidden[j]) {
+                if(fields && enter_hidden_field(globals[index],j)) {
+                    *tail=operator_pattern(depth+1,0);
+                    need("}");
+                } else *tail=new_pattern("_");
+            } else {
+                if(!fields) break;
+                *tail=read_pattern(depth+1,false);
+            }
             tail=&mp[*tail].next;
         }
     }
@@ -168,9 +191,18 @@ static unsigned operator_pattern(unsigned depth,uint64_t minimum) {
         unsigned p=new_pattern(op.name);
         if(!mp[p].ctor) fail("expected constructor operator");
         next();
-        mp[p].child=left;
         uint64_t limit=(uint64_t)op.precedence+(op.associativity!=2);
-        mp[left].next=operator_pattern(depth+1,limit);
+        unsigned right=operator_pattern(depth+1,limit);
+        Data *c=&data[ctor_named(op.name)-1];
+        unsigned *tail=&mp[p].child,visible=0;
+        for(unsigned j=0;j<c->fields;j++) {
+            if(c->hidden[j]) *tail=new_pattern("_");
+            else if(++visible==1) *tail=left;
+            else if(visible==2) *tail=right;
+            else fail("constructor operator arity");
+            tail=&mp[*tail].next;
+        }
+        if(visible!=2) fail("constructor operator arity");
         if(!op.associativity) {
             int next_op=surface_fixity(tok);
             if(next_op>=0 && surface_fixities[next_op].precedence==op.precedence)
@@ -195,7 +227,16 @@ static void read_matrix(void) {
         row->line=line;
         for(unsigned j=0;j<columns;j++) {
             if(matrix_operator>=0 && j==1) need(surface_fixities[matrix_operator].token);
-            row->patterns[j]=matrix_operator>=0 ? operator_pattern(0,0) : read_pattern(0,false);
+            Id binder=matrix_binder[j];
+            if(omitted_pattern(binder)) row->patterns[j]=new_pattern("_");
+            else if(implicit_pi(binder)) {
+                need("{");
+                Name key;
+                if(argument_name(key) && !binder_named(binder,0,key))
+                    fail("implicit argument name mismatch");
+                row->patterns[j]=operator_pattern(0,0);
+                need("}");
+            } else row->patterns[j]=matrix_operator>=0 ? operator_pattern(0,0) : read_pattern(0,false);
         }
         if(!is("=")) parse_error("expected clause body");
         size_t len=strlen(pos)+1;
@@ -370,6 +411,19 @@ static unsigned recursion_column(void) {
             next();
             for(unsigned j=0;j<columns;j++) {
                 uint32_t bit=UINT32_C(1)<<j;
+                if(implicit_pi(matrix_binder[j])) {
+                    possible&=~bit;
+                    if(!omitted_pattern(matrix_binder[j])) {
+                        unsigned braces=1;
+                        next();
+                        while(braces && tok[0]) {
+                            if(is("{")) ++braces;
+                            if(is("}")) --braces;
+                            next();
+                        }
+                    }
+                    continue;
+                }
                 if(!(possible&bit) || !direct_child(mr[i].patterns[j],tok))
                     possible&=~bit;
                 if(take("(")) {
@@ -533,10 +587,32 @@ static Id at_column(const MatchState *st,const Id *args,unsigned col) {
     return term;
 }
 
+/* A constructor with independent ordinary fields can expose them as
+   separate motive arguments. Otherwise an inner recursion could use
+   an outer hypothesis still closed over the original field's value. */
+static unsigned sibling_fields(MatchColumn c) {
+    if(!c.split || c.tuple) return 0;
+    Data *ctor=&data[c.ctor];
+    MutualGroup *g=&groups[ctor->group_id-1];
+    if(ctor->ndim || data[t[ctor->owner].b].nindex) return 0;
+    for(unsigned i=0;i<ctor->fields;i++)
+        if(rec_field_group(ctor->domain[i],g,NULL,NULL) ||
+           !matrix_independent(ctor->domain[i],i)) return 0;
+    return ctor->fields;
+}
 static bool matches_kept(const MatchState *st,MatchHyp *h,unsigned col,
                          Id term,Id replacement,unsigned env) {
     for(unsigned i=0;i<h->ngen;i++) if(h->gen[i]==col) return true;
     MatchColumn c=st->col[col];
+    unsigned fields=col==h->column ? 0 : sibling_fields(c);
+    if(fields) {
+        for(unsigned i=fields;i;i--) {
+            if(t[term].k!=APP || !matches_kept(st,h,c.first+i-1,t[term].b,replacement,env))
+                return false;
+            term=t[term].a;
+        }
+        return term==globals[c.ctor];
+    }
     if(!c.tuple)
         return same_pattern_term(column_value(st,col,env,h->column,replacement),term,0);
     if(t[term].k!=REC || !numeric_tuple(term)) return false;
@@ -593,7 +669,34 @@ static Id matrix_call(unsigned env,unsigned d) {
     unsigned arity=columns;
     if(arity>MATRIX_ARGS) fail("recursive call arity");
     Id args[MATRIX_ARGS]={0};
-    for(unsigned j=0;j<arity;j++) args[j]=atom(env,d+1);
+    for(unsigned j=0;j<arity;j++) {
+        Id binder=matrix_binder[j];
+        if(omitted_pattern(binder)) continue;
+        bool hidden=implicit_pi(binder);
+        if(hidden) {
+            need("{");
+            Name key;
+            if(argument_name(key) && !binder_named(binder,0,key))
+                fail("implicit argument name mismatch");
+        }
+        if(!take("_")) args[j]=hidden ? expr(env,d+1) : atom(env,d+1);
+        if(hidden) need("}");
+    }
+    /* Fill a missing argument only from a rigid occurrence in a
+       later operand's type. The actual instantiated domains are used
+       to complete constructor spines before comparing kept arguments. */
+    for(unsigned j=arity;j;j--) {
+        unsigned i=j-1;
+        for(unsigned k=j;k<arity && !args[i];k++) {
+            Id actual=operand_type(args[k],env);
+            args[i]=rigid_candidate(matrix_domain[k],actual,k-1-i,0);
+        }
+        if(!args[i]) reject_as("Unsolved","recursive argument needs a constraint");
+    }
+    for(unsigned j=0;j<arity;j++) {
+        Id dom=matrix_instance(leaf,matrix_domain[j],j,env,args);
+        args[j]=specialize_point(args[j],dom,env);
+    }
     return matrix_recursive(args,arity,env);
 }
 static Id matrix_infix(Id a,Id b,unsigned env) {
@@ -710,8 +813,9 @@ static void generalize_columns(MatchState *st,unsigned col,unsigned subject,
                                unsigned *gen,unsigned *n) {
     MatchColumn c=st->col[col];
     if(col==subject || c.fixed) return;
-    if(c.tuple) {
-        for(unsigned i=0;i<c.tuple;i++)
+    unsigned fields=c.tuple ? c.tuple : sibling_fields(c);
+    if(fields) {
+        for(unsigned i=0;i<fields;i++)
             generalize_columns(st,c.first+i,subject,gen,n);
     } else if(!c.split) {
         if(*n==MATRIX_ARGS) fail("generalization limit");
@@ -850,13 +954,14 @@ static Id matrix_tree(unsigned depth,unsigned env) {
 }
 
 static Id matrix_clause(Id signature,unsigned base,const char *function,size_t indent) {
-    if(pending_depth!=module_depth || !matrix_signature(signature,base)) return 0;
+    if(pending_depth!=module_depth) return 0;
     strcpy(matrix_function,function);
     matrix_indent=indent;
     matrix_operator=!indent && surface_infix_lhs ? surface_fixity_for_name(function) : -1;
-    if(matrix_operator>=0 && columns!=2) return 0;
+    matrix_hidden=false;
     int first=matrix_line(buf),second=matrix_line(pending);
     if(first<0 || (second<0 && first!=MATRIX_PATTERNS) || (first<2 && second<2)) return 0;
+    if(!matrix_signature(signature,base) || (matrix_operator>=0 && columns!=2)) return 0;
     read_matrix();
     preferred_column=recursion_column();
     MatchState *st=&branches[0];

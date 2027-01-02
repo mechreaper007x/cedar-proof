@@ -155,6 +155,36 @@ dependent_matrix() {
 [[ $(dependent_matrix x | ./cedar --surface --nf other) == 'yes' ]]
 if dependent_matrix z | ./cedar --surface 2>/dev/null; then exit 1; fi
 if dependent_matrix x 'bad : B' 'bad = out no z z' | ./cedar --surface 2>/dev/null; then exit 1; fi
+# Both recursive axes vary. The inner call must use its current
+# wrapper field when it invokes the outer induction hypothesis.
+sibling_fields() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'data W : Type 0 where' '  wrap : N → W' \
+        'abbrev add : N → N → N' 'add z y = y' 'add (s x) y = s (add x y)' \
+        'abbrev f : W → N → N' 'f (wrap m) z = m' \
+        'f (wrap z) (s n) = f (wrap z) n' \
+        'f (wrap (s m)) (s n) = s (add (f (wrap (s m)) n) (f (wrap m) (s n)))' \
+        'abbrev result : N' 'result = f (wrap (s (s z))) (s z)'
+}
+[[ $(sibling_fields | ./cedar --surface --nf result) == 's (s (s (s (s z))))' ]]
+hidden_matrix() {
+    printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
+        'data V : N → Type 0 where' '  make : (n : N) → V n' \
+        'abbrev pack : (n : N) → V n' 'pack n = make n' \
+        'abbrev go : {n : N} → V n → N → N' \
+        'go {n = z} v m = m' 'go {n = s n} v z = s n' \
+        "go {n = s n} v (s m) = $1" \
+        'data Box : Type 0 where' '  box : {n : N} → V n → Box' \
+        'abbrev view : Box → N' 'view (box {n = z} v) = z' \
+        'view (box {n = s n} v) = n' \
+        'abbrev sample : N' 'sample = go (pack (s z)) (s z)' \
+        'abbrev out : N' 'out = view (box (pack sample))'
+}
+[[ $(hidden_matrix 'go (pack (s (s n))) m' | ./cedar --surface --nf sample) == 's (s z)' ]]
+[[ $(hidden_matrix 'go {n = s (s n)} (pack (s (s n))) m' | ./cedar --surface --nf out) == 's z' ]]
+for bad in 'go {bad = n} v m' 'go {n = z} v m' 'go v (s m)'; do
+    if hidden_matrix "$bad" | ./cedar --surface 2>/dev/null; then exit 1; fi
+done
 function_children() {
     printf '%s\n' 'data N : Type 0 where' '  z : N' '  s : N → N' \
         'data Tree : Type 0 where' '  leaf : Tree' '  up : Tree → Tree' \
