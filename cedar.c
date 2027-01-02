@@ -1513,7 +1513,8 @@ static Id spine(unsigned env,unsigned d) {
         if(surface && !pair && !written_implicit &&
            (t[arg].k==VAR || t[arg].k==POINT) &&
            (t[x].k==GLOBAL || t[x].k==PARAM || t[x].k==SEALED || t[x].k==VAR ||
-            (infer_pair && args==2 && t[x].k==APP)))
+            (t[x].k==APP && ((infer_pair && args==2) ||
+             (t[root].k==VAR && args<FIELDS)))))
             domain=operand_type(x,env);
         if(domain && t[head(domain,d+1)].k==PATH) x=node(AT,x,arg);
         else x=pair ? pair : app(x,arg);

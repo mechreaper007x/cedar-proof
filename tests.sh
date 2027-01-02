@@ -242,6 +242,8 @@ surface_reject() {
 surface_reject 'data Bool : Type 0 where' '  yes yes : Bool'
 surface_reject 'data Bool : Type 0 where' '  yes no : Bool' 'abbrev bad : Bool → Bool' 'bad yes = no'
 surface_reject 'axiom postulate : Type 0'
+surface_reject 'data Bit : Type 0 where' '  on : Bit' 'abbrev bad : (h : Bit → Bit → Bit) → Bit' 'bad h = h on 0'
+surface_reject 'data Bit : Type 0 where' '  on : Bit' 'abbrev bad : (h : Bit → Path Bit on on) → Bit' 'bad h = h on on'
 surface_reject 'abbrev outer : Type 1' 'outer = Type 0 where'
 surface_reject 'abbrev outer : Type 1' 'outer = Type 0 where' '  unused : Type 0' '  unused = Type 0'
 surface_reject 'mod _ (A : Type 0) where' '  abbrev escaped : Type 0' 'escaped = A'
@@ -291,6 +293,8 @@ abbrev keep : {A : Type 0} → A → A
 keep a = a
 abbrev use : {A B : Type 0} → (A → B) → A → B
 use f x = f x
+abbrev readPath : (h : Bit → Path Bit on off) → (i : 𝕀) → Bit
+readPath h i = h on i
 abbrev at : (p : Path Bit on off) → Bit
 at p = keep (p 0)
 abbrev test : Bit
