@@ -120,6 +120,7 @@ core/ALevelsSolutionRenewsTheBudgetOfAttempts.antt no
 core/ASolutionRenewsTheBudgetOfAttempts.antt no
 core/ImplicitSolvedBeforeItsLevel.antt match
 core/ImplicitsAliasedBeforeSolved.antt match
+core/ImplicitsInferred.antt match
 core/LevelAtTheBound.antt no
 core/SharedRowsUnderFailedAttempts.antt no
 core/SolvedLevel.antt no
